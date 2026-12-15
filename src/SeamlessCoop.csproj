@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <Version>1.7.2</Version>
+    <ModType>mod</ModType>
+    <ModMain>SeamlessCoop.CoopMod</ModMain>
+    <GenerateSinglePakFile>true</GenerateSinglePakFile>
+    <NoWarn>$(NoWarn);CA1416;CS0414;CS9107</NoWarn>
+    <DCCM_MDK_ROOT Condition="'$(DCCM_MDK_ROOT)' == ''">$(MSBuildThisFileDirectory)../.work/dccm/core/mdk</DCCM_MDK_ROOT>
+    <DCCM_ROOT>$(DCCM_MDK_ROOT)/../../</DCCM_ROOT>
+  </PropertyGroup>
+  <Import Project="$(DCCM_MDK_ROOT)/build/build.props" />
+  <ItemGroup>
+    <ProjectReference Include="../bridge/SeamlessCoop.Achievements.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="Steamworks.NET" Private="false" HintPath="$(DCCM_MDK_ROOT)/../host/Steamworks.NET.dll" />
+    <InternalsVisibleTo Include="SeamlessCoop.ProtocolReplay.Tests" />
+    <PackAssets Include="Locales/**/*.mo" RootInPak="SeamlessCoopLang" />
+  </ItemGroup>
+  <Import Project="$(DCCM_MDK_ROOT)/build/build.targets" />
+</Project>

@@ -1,0 +1,19 @@
+.work/
+**/bin/
+**/obj/
+dist/
+*.user
+.vs/
+**/TestResults/
+*.suo
+
+# Private test runs, local tools and player data
+/reports/
+*.CT
+*.log
+*.dmp
+*.progress
+*.before-import
+user_*.dat
+.env
+.env.*

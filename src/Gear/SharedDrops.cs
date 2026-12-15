@@ -1,0 +1,281 @@
+using dc.en;
+using dc.en.inter;
+using dc.tool;
+using SeamlessCoop.Mobs.MobsSynchronization;
+using SeamlessCoop.MultiplayerModUI.lifeUI;
+using Serilog;
+
+namespace SeamlessCoop;
+
+// All entity/hero access is on the game thread. Only the bounded wire inbox is
+// touched by the transport. Keep drops in their map across a visit to a sub-room.
+internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
+{
+    private static SharedDrops? _current;
+    private readonly NetNode _net = net;
+    private readonly Guid _session = session;
+    private readonly long _run = run;
+    private readonly int _attempt = net.Attempt;
+    private readonly DropAuthority _authority = new();
+    private readonly Queue<DropEvent> _local = new();
+    private readonly HashSet<int> _connected = new();
+    private readonly Dictionary<Guid, GroundItem> _items = new();
+    private readonly HashSet<Guid> _gone = new();
+    private readonly List<InventItem> _removed = new();
+    private readonly List<ItemDrop> _candidates = new();
+    private int _map;
+    private dc.pr.Level? _level;
+    private bool _creating;
+
+    private sealed class GroundItem(DropEvent offer, ItemDrop? actor)
+    {
+        public DropEvent Offer = offer;
+        public ItemDrop? Actor = actor;
+        public bool Failed;
+        public bool Landed;
+        public long CheckAt = Environment.TickCount64 + 600;
+    }
+
+    private static bool Same(HaxeProxy.Runtime.HaxeProxyBase? a, HaxeProxy.Runtime.HaxeProxyBase? b) =>
+        WorldSync.SameRuntimeObject(a, b);
+
+    private static SharedDrops? Live => _current is { _net.IsAlive: true, _creating: false } s &&
+        !WorldSync.IsMainLevelTransitionActive && ReferenceEquals(s._net, LobbySession.NetRef) ? s : null;
+
+    internal static void Install()
+    {
+        Hook_Hero.dropAndUpdateItem += (orig, hero, item) =>
+        {
+            var actual = orig(hero, item);
+            if (Live is { } s && Same(hero, WorldSync.me) && GearItems.Equipment(actual))
+                s._removed.Add(actual);
+            return actual;
+        };
+        Hook_Inventory.remove += (orig, inv, item) =>
+        {
+            if (Live is { } s && Same(inv, WorldSync.me?.inventory) && GearItems.Equipment(item) && Held(item))
+                s._removed.Add(item);
+            orig(inv, item);
+        };
+        Hook_ItemDrop.initItem += (orig, actor, item) =>
+        {
+            // Match the input before the game converts legendary variants. Some
+            // forced swaps construct the drop first, then remove the inventory item.
+            var s = Live;
+            bool candidate = s != null && GearItems.Equipment(item) &&
+                (s._removed.Any(x => Same(x, item)) || Held(item));
+            var result = orig(actor, item);
+            if (candidate) s!._candidates.Add(actor);
+            return result;
+        };
+        dc.pr.Hook_Level.onDispose += (orig, level) =>
+        {
+            try { _current?.ForgetLevel(level); }
+            catch (Exception ex) { Log.Debug(ex, "[Drops] level cleanup"); }
+            orig(level);
+        };
+        InstallPickup();
+    }
+
+    private void ForgetLevel(dc.pr.Level level)
+    {
+        // A sub-room can be disposed while a different room is active. Only
+        // release entities actually owned by the outgoing level.
+        foreach (var (id, ground) in _items.ToArray())
+        {
+            if (ground.Actor == null || !Same(ground.Actor._level, level)) continue;
+            if (_pending?.Id == id) Finish(false);
+            _items.Remove(id);
+            _gone.Add(id);
+            _authority.Retire(id);
+        }
+        if (Same(_level, level)) _level = null;
+    }
+
+    private static bool Held(InventItem item)
+    {
+        var items = WorldSync.me?.inventory?.items;
+        if (items == null) return false;
+        for (int i = 0; i < items.length; i++)
+            if (items.getDyn(i) is InventItem owned && Same(owned, item)) return true;
+        return false;
+    }
+
+    internal static void Tick()
+    {
+        try
+        {
+            var node = LobbySession.NetRef;
+            if (node is not { IsAlive: true } || !LobbySession.IsInActualRun())
+            {
+                _current = null;
+                return;
+            }
+            if (WorldSync.IsMainLevelTransitionActive || WorldSync.me?._level is not { } level) return;
+            var launch = node.IsHost ? RunLaunchCoordinator.GetCurrentHostDescriptor()
+                                     : RunLaunchCoordinator.GetCurrentRemoteDescriptor();
+            if (launch == null || !CoopParty.IsPlayer(node.id)) return;
+            if (_current == null || !ReferenceEquals(_current._net, node) ||
+                _current._session != launch.SessionId || _current._run != launch.RunId || _current._attempt != node.Attempt)
+                _current = new(node, launch.SessionId, launch.RunId);
+            _current.Update(level);
+        }
+        catch (Exception ex) { Log.Warning(ex, "[Drops] skipped frame"); }
+    }
+
+    private void Update(dc.pr.Level level)
+    {
+        if (!Same(_level, level))
+        {
+            if (_pending != null) Finish(false);
+            _level = level;
+            _map = MobsSynchronization.ComputeLevelIdentityToken(level);
+        }
+        _removed.Clear();
+        foreach (var d in _candidates)
+        {
+            try
+            {
+                if (d.destroyed || !Same(d._level, level) || !GearItems.Equipment(d.item) ||
+                    Held(d.item) || Find(d) != null || !_net.HasRemote) continue;
+                var offer = new DropEvent(_session, _run, _map, Guid.NewGuid(), DropOp.Offer, _net.id,
+                    X: d.cx + d.xr, Y: d.cy + d.yr, Gear: GearItems.Capture(d), Attempt: _attempt);
+                if (!offer.Valid()) continue;
+                _items[offer.Id] = new(offer, d);
+                Submit(offer);
+            }
+            catch (Exception ex) { Log.Warning(ex, "[Drops] inventory drop skipped"); }
+        }
+        _candidates.Clear();
+
+        long now = Environment.TickCount64;
+        for (int i = 0; i < 128 && _net.TryReadDrop(out var packet); i++)
+        {
+            var e = DropEvent.Parse(packet.Wire);
+            if (e == null || e.Session != _session || e.Run != _run || e.Attempt != _attempt) continue;
+            if (_net.IsHost) Decide(packet.Sender, e);
+            else Apply(e);
+        }
+        RetryPendingRequest(now);
+        while (_local.TryDequeue(out var request)) Decide(_net.id, request);
+        foreach (var ground in _items.Values)
+        {
+            var e = ground.Offer;
+            if (e.Map != _map || ground.Failed) continue;
+            if (ground.Actor == null) Spawn(ground, level);
+            if (ground.Actor is not { destroyed: false } actor || !Same(actor._level, level)) continue;
+            if (ground.Landed || now < ground.CheckAt || e.Seat != _net.id) continue;
+            ground.CheckAt = now + 200;
+            if (!actor.landed && Math.Abs(actor.dy) > 0.001) continue;
+            ground.Landed = true;
+            Submit(e with { Op = DropOp.Land, X = actor.cx + actor.xr, Y = actor.cy + actor.yr, Gear = null });
+        }
+    }
+
+    private GroundItem? Find(ItemDrop drop)
+    {
+        foreach (var item in _items.Values)
+            if (item.Offer.Map == _map && Same(item.Actor, drop)) return item;
+        return null;
+    }
+
+    private void Submit(DropEvent e)
+    {
+        if (_net.IsHost) _local.Enqueue(e);
+        else _net.SendDrop(e);
+    }
+
+    private void Decide(int sender, DropEvent e)
+    {
+        if (e.Op == DropOp.Request)
+        {
+            // Check at the decision, even on the first frame after a disconnect.
+            // Periodic polling can incorrectly refuse the next player's pickup.
+            _connected.Clear();
+            _net.CopyConnectedClientIdsTo(_connected);
+            _authority.ReleaseDeparted(_connected);
+            if (sender != _net.id && !_connected.Contains(sender)) return;
+        }
+        if (_authority.Handle(sender, e) is not { } decision) return;
+        _net.SendDrop(decision);
+        Apply(decision);
+    }
+
+    private void Apply(DropEvent e)
+    {
+        // Acknowledgements may arrive after we have already unloaded the item's room.
+        if (e.Op is DropOp.Gone or DropOp.Released) _settlements.Confirm(e);
+        if (e.Op == DropOp.Released) return;
+        if (e.Op == DropOp.Gone)
+        {
+            _gone.Add(e.Id);
+            if (_pending?.Id == e.Id) ClearPending();
+            if (_items.Remove(e.Id, out var gone) && gone.Actor is { destroyed: false } actor)
+                actor.destroy();
+            return;
+        }
+        if (_gone.Contains(e.Id)) return;
+        if (e.Op == DropOp.Offer)
+        {
+            _items.TryAdd(e.Id, new(e, null));
+            return;
+        }
+        if (e.Op == DropOp.Land && _items.TryGetValue(e.Id, out var ground))
+        {
+            if (e.Seat == _net.id || e.Map != ground.Offer.Map) return;
+            ground.Offer = ground.Offer with { X = e.X, Y = e.Y };
+            ground.Landed = true;
+            if (ground.Actor is { destroyed: false } d && e.Map == _map && Inside(d._level, e))
+                Move(d, e);
+            return;
+        }
+        if (e.Seat != _net.id || _pending?.Ticket != e.Ticket || _pending.Id != e.Id) return;
+        if (e.Op == DropOp.Grant) Activate(e);
+        if (e.Op == DropOp.Busy)
+        {
+            ClearPending();
+            MultiplayerUI.PushSystemMessage("队友正在选择这件装备", 2, 0.5);
+        }
+    }
+
+    private static bool Inside(dc.pr.Level level, DropEvent e) =>
+        e.X >= 0 && e.Y >= 0 && e.X < level.map.wid && e.Y < level.map.hei;
+
+    private static void Move(ItemDrop d, DropEvent e)
+    {
+        d.setPosCase((int)e.X, (int)e.Y, e.X - (int)e.X, e.Y - (int)e.Y);
+        d.cancelVelocities();
+    }
+
+    private void Spawn(GroundItem ground, dc.pr.Level level)
+    {
+        var e = ground.Offer;
+        ground.Failed = true;
+        if (!Inside(level, e)) return;
+        _creating = true;
+        ItemDrop? d = null;
+        try
+        {
+            if (GearItems.Restore(e.Gear!) is not { } item)
+            {
+                Log.Warning("[Drops] unknown or unavailable equipment {Kind}", e.Gear!.Kind);
+                return;
+            }
+            bool armory = false;
+            d = new ItemDrop(level, (int)e.X, (int)e.Y, item, false, ref armory);
+            d.init();
+            if (d.destroyed) return;
+            d.allowSale = e.Gear!.AllowSale;
+            if (ground.Landed) Move(d, e);
+            else d.setPosCase((int)e.X, (int)e.Y, e.X - (int)e.X, e.Y - (int)e.Y);
+            ground.Actor = d;
+            ground.Failed = false;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "[Drops] could not materialize {Kind}", e.Gear!.Kind);
+            if (d is { destroyed: false }) d.destroy();
+        }
+        finally { _creating = false; }
+    }
+}

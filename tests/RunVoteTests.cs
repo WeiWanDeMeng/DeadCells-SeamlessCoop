@@ -1,0 +1,108 @@
+using Xunit;
+
+namespace SeamlessCoop.ProtocolReplay.Tests;
+
+public class RunVoteTests
+{
+    [Fact]
+    public void DuplicatesAndAbsentSeatsCannotFillTheSixthSeat()
+    {
+        var ballot = new RunBallot();
+        for (int id = 6; id > 1; --id)
+        {
+            Assert.True(ballot.Apply(id, 63));
+            Assert.False(ballot.Apply(id, 63));
+            Assert.False(ballot.Passed);
+        }
+        Assert.False(ballot.Apply(7, 63));
+        Assert.True(ballot.Apply(1, 63));
+        Assert.True(ballot.Passed);
+        Assert.False(ballot.Apply(1, 63));
+    }
+
+    [Fact]
+    public void DefeatSignalsDoNotOverlapSkipsAndWaitForEveryConnectedSeat()
+    {
+        Assert.True(RunVotes.DefeatStart > 2 * RunVotes.Last);
+        Assert.True(RunVotes.Valid(RunVotes.DefeatStart));
+        Assert.True(RunVotes.Valid(RunVotes.DefeatDone));
+        Assert.False(RunVotes.Valid(RunVotes.DefeatDone + 1));
+
+        var completed = new RunBallot();
+        const int all = 0b111111;
+        foreach (int id in new[] { 2, 2, 6, 4, 1, 3, 1 })
+        {
+            completed.Apply(id, all);
+            Assert.False(completed.Passed);
+        }
+        Assert.True(completed.Apply(1, all & ~(1 << 4)));
+        Assert.True(completed.Passed);
+    }
+
+    [Fact]
+    public void ALeavingSeatLosesItsVote()
+    {
+        var b = new RunBallot();
+        b.Apply(2, 7);
+        b.Apply(1, 7);
+        b.Apply(0, 5);
+        Assert.Equal(1, b.Votes);
+        b.Apply(3, 7);
+        Assert.False(b.Passed);
+        b.Apply(0, 5);
+        Assert.True(b.Passed);
+        Assert.False(RunVotes.ValidState(2, 1));
+        Assert.False(RunVotes.ValidState(0, 0));
+        Assert.False(RunVotes.ValidState(0, 127));
+    }
+
+    [Fact]
+    public void LocalCreditsAreCountedOnceAndNeverAdvertised()
+    {
+        var book = new ProgressBook(new(), new() { ["w:clears"] = 3 });
+        for (int i = 0; i < 3; i++)
+            book.Observe(new() { ["w:clears"] = 4, ["s:kingKilled"] = 1 }, true);
+        Assert.Equal(4, book.Saved["w:clears"]);
+        Assert.Equal("s:kingKilled=1", book.Outgoing.Pack());
+        Assert.Null(Unlocks.Parse("f:win=1"));
+        Assert.Null(Unlocks.Parse("w:clears=4"));
+        Assert.Equal(4, Unlocks.Parse("w:clears=4", localFile: true)!["w:clears"]);
+    }
+
+    [Fact]
+    public void StreakResetsWithoutChangingTheLifetimeCountOrAnyoneElsesSave()
+    {
+        var book = new ProgressBook(new(), new() { ["w:streak"] = 2 });
+        book.Observe(new() { ["w:streak"] = 3, ["w:clears"] = 7 }, true);
+        book.Observe(new() { ["w:streak"] = 1, ["w:clears"] = 7 }, true);
+        Assert.Equal(1, book.Saved["w:streak"]);
+        Assert.Equal(7, book.Saved["w:clears"]);
+        Assert.Empty(book.Outgoing);
+        Assert.Null(Unlocks.Parse("w:streak=100"));
+    }
+
+    [Fact]
+    public void WorldBranchMessagesStaySeparateFromPersonalUnlocks()
+    {
+        var view = new WorldAccess(Guid.NewGuid(), 6, 2, WorldGate.All, "HomKey", StoryView.All);
+        Assert.True(WorldAccess.TryParse(view.Pack(), out var copy));
+        Assert.Equal(view, copy);
+        Assert.False(WorldAccess.TryParse((view with { Story = StoryView.All + 1 }).Pack(), out _));
+        Assert.Null(Unlocks.Parse(view.Pack(), localFile: true));
+        Assert.Null(Unlocks.Parse(view.Pack()));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(500000)]
+    [InlineData(999999)]
+    public void NewSeedExcludesTheCurrentWorld(int seed)
+    {
+        for (int i = 0; i < 500; i++)
+        {
+            int next = LobbySession.NextWorldSeed(seed);
+            Assert.NotEqual(seed, next);
+            Assert.InRange(next, 1, 999999);
+        }
+    }
+}

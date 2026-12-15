@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DCCM_MDK_ROOT Condition="'$(DCCM_MDK_ROOT)' == ''">$(MSBuildThisFileDirectory)../.work/dccm/core/mdk</DCCM_MDK_ROOT>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ModCore" Private="false" HintPath="$(DCCM_MDK_ROOT)/../host/ModCore.dll" />
+    <Reference Include="ModCore.Common" Private="false" HintPath="$(DCCM_MDK_ROOT)/../host/ModCore.Common.dll" />
+    <Reference Include="Serilog" Private="false" HintPath="$(DCCM_MDK_ROOT)/../host/Serilog.dll" />
+  </ItemGroup>
+</Project>

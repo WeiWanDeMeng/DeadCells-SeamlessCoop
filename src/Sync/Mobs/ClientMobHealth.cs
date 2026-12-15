@@ -1,0 +1,35 @@
+namespace SeamlessCoop.Mobs.MobsSynchronization;
+
+// MOBSTATE is ordered. Within one batch a later HP-only delta may omit
+// the last explicit effect / boss phase. "~" is an explicit removal.
+internal readonly record struct MobBatchMetadata(NetNode.MobAnimation Animation, string? WireState)
+{
+    internal MobBatchMetadata Include(in NetNode.MobStateSnapshot state) =>
+        new(Animation.Merge(new(state.AnimPayload, state.Time)),
+            string.IsNullOrEmpty(state.StatePayload) ? WireState : state.StatePayload);
+
+    internal NetNode.MobStateSnapshot Complete(in NetNode.MobStateSnapshot last, string? cachedType) =>
+        last with
+        {
+            Type = string.IsNullOrWhiteSpace(last.Type) ? cachedType ?? string.Empty : last.Type,
+            StatePayload = WireState ?? last.StatePayload ?? string.Empty
+        };
+}
+
+// Only reliable host messages write this value. An older position can carry
+// the newest HP, and a later phase transition can legitimately restore life.
+internal readonly record struct ClientMobHealth(int Life, int MaxLife, long Order)
+{
+    internal ClientMobHealth WithState(in NetNode.MobStateSnapshot state) =>
+        state.HealthOrder < Order
+            ? this with { MaxLife = state.MaxLife }
+            : new(state.Life, state.MaxLife, state.HealthOrder);
+
+    internal bool TryHit(in NetNode.MobHit hit, int fallbackMax, out ClientMobHealth result)
+    {
+        result = this;
+        if (hit.HealthOrder < Order) return false;
+        result = new(Math.Max(0, hit.Hp), MaxLife > 0 ? MaxLife : fallbackMax, hit.HealthOrder);
+        return true;
+    }
+}

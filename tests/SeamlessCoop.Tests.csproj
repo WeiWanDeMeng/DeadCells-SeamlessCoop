@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>SeamlessCoop.ProtocolReplay.Tests</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\src\SeamlessCoop.csproj" />
+    <Reference Include="Steamworks.NET" HintPath="../.work/dccm/core/host/Steamworks.NET.dll" />
+    <Reference Include="Serilog" HintPath="../.work/dccm/core/host/Serilog.dll" />
+    <Reference Include="ModCore" HintPath="../.work/dccm/core/host/ModCore.dll" />
+    <Reference Include="HaxeProxy" HintPath="../.work/dccm/core/host/HaxeProxy.dll" />
+  </ItemGroup>
+</Project>

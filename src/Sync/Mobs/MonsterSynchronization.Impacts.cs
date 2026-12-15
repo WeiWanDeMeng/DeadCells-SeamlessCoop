@@ -1,0 +1,320 @@
+using System.Runtime.CompilerServices;
+using HaxeProxy.Runtime;
+using dc.en;
+using dc.en.mob;
+using dc.tool.atk;
+using ModCore.Utilities;
+using SeamlessCoop.Ghost;
+
+namespace SeamlessCoop.Mobs.MobsSynchronization;
+
+public partial class MobsSynchronization
+{
+    private const string WallEvent = "@elite:horizontalWall";
+    private const string CageEvent = "@elite:cage";
+    // Native Mob.initSkills, build 23762174. Active includes the preview.
+    // Wall cooldown starts at preview, cage cooldown starts at contact.
+    private readonly record struct WallPower(string Id, string Event, int Cooldown, int Active, int Preview);
+    private static readonly WallPower Horizontal = new("horizontalWall", WallEvent, 117440512, 119537664, 121634816);
+    private static readonly WallPower Cage = new("cage", CageEvent, 94371840, 96468992, 98566144);
+
+    private static bool IsElectricSkill(string id) => id is "rotor" or "aoeShock" or "groundShock";
+
+    // Mob.initSkills stores the rotor's angle in one shared Float array.
+    // Both the telegraph and native contact checks must use the same angle.
+    private static dc.hl.types.ArrayBytes_Float? RotorAngle(dc.tool.skill.OldSkill? skill)
+    {
+        if (skill?.dynOnChargeStart?.Target is not Hashlink.UnsafeUtilities.DelegateInfo { self: { } closure } ||
+            closure.GetType().GetField("first")?.GetValue(closure) is not Hashlink.Proxy.Values.HashlinkEnum env ||
+            env.CurrentConstruct.ParamsCount != 3 || env[2] is not Hashlink.Proxy.Objects.HashlinkObject raw ||
+            raw.Type.ToString() != "hl.types.ArrayBytes_Float") return null;
+        var angle = raw.AsHaxe<dc.hl.types.ArrayBytes_Float>();
+        return angle is { length: 1 } ? angle : null;
+    }
+
+    [ThreadStatic] private static double? _rotorPreview;
+
+    private static void PrepareRotor(dc.tool.skill.OldMobSkill skill, int? data)
+    {
+        var prior = _rotorPreview;
+        try
+        {
+            var angle = RotorAngle(skill);
+            _rotorPreview = angle != null && data is >= 1 and <= 6283187
+                ? (data.Value - 1) / 1000000.0 : null;
+            if (skill.prepare(null) && _rotorPreview is double radians)
+                angle!.setDyn(0, radians);
+        }
+        finally { _rotorPreview = prior; }
+    }
+
+    private static void InstallImpactHooks()
+    {
+        dc.Hook_Fx.linePreview += (orig, fx, x, y, angle, length, duration, color, delay, keep) =>
+            orig(fx, x, y, _rotorPreview ?? angle, length, duration, color, delay, keep);
+
+        // These overrides can react before or after Mob.applyAttackResult.
+        // Skipping only the base method still permits a cosmetic replica to
+        // trigger recoil, parry, counter damage or shield wear.
+        Hook_Shield.applyAttackResult += (orig, shield, hit) =>
+        {
+            if (!IsCosmeticStrike(hit)) orig(shield, hit);
+        };
+        Hook_BackShield.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        Hook_Earthquaker.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        Hook_ThrowableMushroom.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        Hook_SpikedSatyr.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        dc.en.mob.boss.Hook_Queen.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        dc.en.mob.boss.Hook_KingsHand.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        Hook_Enforcer.applyAttackResult += OnEnforcerHit;
+
+        // Each machine resolves hazards against its own player. A remote
+        // avatar is still a valid AI target, but is never a second victim.
+        dc.Hook_Entity.applyAttackResult += (orig, victim, hit) =>
+        {
+            // Native skill areas can bypass AttackUtils.hit entirely.
+            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero) return;
+            orig(victim, hit);
+        };
+        Hook__AttackUtils.hit += (orig, hit, victim) =>
+        {
+            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero) return;
+            if (victim is Hero && hit?.source is Mob source &&
+                !WorldSync.SameRuntimeObject(source._level, victim._level)) return;
+            if (victim is KingSkin && hit?.source is Mob { elite: true } &&
+                LobbySession.NetRef is { IsAlive: true, HasRemote: true }) return;
+            orig(hit!, victim);
+        };
+    }
+
+    private static bool IsCosmeticStrike(AttackData hit) =>
+        suppressMobHitSendDepth == 0 && KingWeaponHooks.IsKingWeaponAttack(hit);
+
+    // SpikedSatyr retaliates without a guard status. Other enemies can drop
+    // their guard between the actual contact and the replay. Keep the native
+    // Hero source for unrelated encounters (notably the Collector's flask).
+    private static bool HasDirectionalReaction(Mob mob) =>
+        mob is Shield or BackShield or Earthquaker or Enforcer or ThrowableMushroom or
+            SpikedSatyr or KingsFinger or Buer or dc.en.mob.boss.KingsHand or dc.en.mob.boss.Queen;
+
+    private static void ReplayAcceptedDirectionalHit(Mob mob, int attackerId, double damage)
+    {
+        // A positive result has passed the actual player's directional check.
+        // Rechecking it with the host's position or a delayed replica position
+        // makes a successful backstab recoil on another machine. Tag 7 skips
+        // directional blocking, leaving native mitigation and death intact.
+        const int ignoreBlock = 7;
+        TryResolveClientDirectPlayerCombatTarget(mob, attackerId, out var sender);
+        var hit = AttackUtils.Class.createFromHero(sender, damage, null);
+        hit.addTag(ignoreBlock);
+        AttackUtils.Class.hit(hit, mob);
+    }
+
+    private const string ShieldEvent = "@guard:enforcer";
+
+    private static void OnEnforcerHit(Hook_Enforcer.orig_applyAttackResult orig, Enforcer mob, AttackData hit)
+    {
+        if (IsCosmeticStrike(hit)) return;
+        var net = LobbySession.NetRef;
+        if (suppressMobHitSendDepth != 0 || net is not { IsAlive: true, HasRemote: true } ||
+            !mob.shielded || !hit.isBlocked() || !IsSyncMob(mob) ||
+            !TryGetCurrentLevelIdentityToken(out var generation) ||
+            (!net.IsHost && !IsDamageFromLocalPlayer(hit)))
+        {
+            orig(mob, hit);
+            return;
+        }
+
+        var room = MobRoom(mob._level);
+        if (!net.IsHost && (room < 0 || !IsInHeroRoom(mob))) return;
+        var before = mob.shieldHealth;
+        orig(mob, hit);
+        if (mob.destroyed || mob.life <= 0 || !ReferenceEquals(net, LobbySession.NetRef) ||
+            !TryGetCurrentLevelIdentityToken(out var current) || current != generation) return;
+        var wear = before - mob.shieldHealth;
+        if (wear <= 0 || !double.IsFinite(wear)) return;
+        if (net.IsHost)
+        {
+            SendShieldState(mob);
+            return;
+        }
+        TryGetMobSyncId(mob, out int id);
+        SendClientHit(net, mob, id, generation, new ClientHitIntent(mob.life, wear,
+            GetWorldX(mob), GetWorldY(mob), BuildMobStateTypeSignature(mob), room, GuardOnly: true));
+    }
+
+    private static void ApplyGuestShieldWear(Enforcer mob, double wear)
+    {
+        if (mob.shielded && wear > 0 && double.IsFinite(wear))
+            ReplayShieldWear(mob, System.Math.Min(wear, mob.shieldHealth + 1));
+        if (!mob.destroyed && mob.life > 0) SendShieldState(mob);
+    }
+
+    private static void ReplayShieldWear(Enforcer mob, double wear)
+    {
+        // Native Block consumes finalMissedDmg and plays the shield break.
+        // No attacker here: only the player who hit it gets the native recoil.
+        RunWithSuppressedMobHitSend(() =>
+        {
+            var hit = AttackUtils.Class.createFromHero(null, 1.0, null);
+            hit.hitResult = new dc.HitResult.Block();
+            hit.finalDmg = 0;
+            hit.finalMissedDmg = wear;
+            mob.applyAttackResult(hit);
+        });
+    }
+
+    private static void SendShieldState(Enforcer mob)
+    {
+        // 0 is reserved by the attack packet. 1 = broken, higher = remaining.
+        int remaining = mob.shielded ? (int)System.Math.Clamp(
+            System.Math.Round(mob.shieldHealth * 1000000), 1, int.MaxValue - 1) : 0;
+        TrySendHostMobAttack(mob, ShieldEvent, false, 1 + remaining);
+    }
+
+    private static void ReceiveShieldState(Enforcer mob, int? data)
+    {
+        if (!mob.shielded || mob.life <= 0 || data is not > 0) return;
+        if (data == 1)
+            ReplayShieldWear(mob, mob.shieldHealth + 1);
+        else
+            mob.shieldHealth = (data.Value - 1) / 1000000.0;
+    }
+
+    private static bool EnsureElitePower(Mob mob, string id)
+    {
+        if (mob.life <= 0 || !IsSyncMob(mob) || mob is Boss) return false;
+        if (mob.eliteSkillId?.ToString() == id && mob.eSpecialAtkUpdate != null) return true;
+        if (id is not ("horizontalWall" or "cage") && !IsElectricSkill(id)) return false;
+
+        // The registry's setElite(true) deliberately disables random specials.
+        // Once the host announces a specific power, use the native initializer
+        // with that exact choice. Never invalidate a live or queued attack.
+        if (HasLocalQueuedOrChargingSkill(mob)) return false;
+        const int noElitePower = 102760448;
+        var state = EliteCasts.GetOrCreateValue(mob);
+        if (state.FailedPower == id) return false;
+        state.FailedPower = id;
+        mob.eliteSkillId = id.AsHaxeString();
+        if (!mob.elite)
+        {
+            var oldLife = mob.life;
+            var oldMax = mob.maxLife;
+            mob.setElite(false);
+            if (!mob.destroyed) ApplyAuthoritativeLifeState(mob, oldLife, oldMax);
+        }
+        else
+        {
+            ClearPowerTimer(mob, noElitePower);
+            mob.eSpecialAtkUpdate = null!;
+            mob.eSpecialAtkInterrupt = null!;
+            mob.initSkills();
+        }
+        if (mob.destroyed || mob.eliteSkillId?.ToString() != id || mob.eSpecialAtkUpdate == null)
+            return false;
+        state.FailedPower = null;
+        return true;
+    }
+
+    private static bool HasWallTimer(Mob mob, int key) => mob.cd?.fastCheck?.exists(key) == true;
+
+    private static void ClearPowerTimer(Mob mob, int key)
+    {
+        var cd = mob.cd;
+        if (cd?.fastCheck?.get(key) is not { } timer) return;
+        cd.cdList.remove(timer);
+        cd.fastCheck.remove(key);
+    }
+
+    private sealed class EliteCast
+    {
+        internal string? FailedPower;
+        internal int Number;
+        internal bool Playing;
+    }
+
+    private static readonly ConditionalWeakTable<Mob, EliteCast> EliteCasts = new();
+
+    private static void UpdateEliteWall(Hook_Mob.orig_fixedUpdate orig, Mob mob, bool host, WallPower power)
+    {
+        var cast = EliteCasts.GetOrCreateValue(mob);
+        if (host)
+        {
+            orig(mob);
+            if (mob.destroyed || mob.life <= 0) return;
+            var active = HasWallTimer(mob, power.Active);
+            if (active == cast.Playing) return;
+            cast.Playing = active;
+            if (active) ++cast.Number;
+            TrySendHostMobAttack(mob, power.Event, false, active ? cast.Number : -cast.Number);
+            return;
+        }
+
+        // The native update also rolls the next wall when its cooldown ends.
+        // Let it advance a confirmed cast only, never start a second local one.
+        if (cast.Playing && HasWallTimer(mob, power.Active) &&
+            (power.Event == CageEvent || HasWallTimer(mob, power.Cooldown)))
+        {
+            orig(mob);
+            return;
+        }
+        cast.Playing = false;
+        var update = mob.eSpecialAtkUpdate;
+        mob.eSpecialAtkUpdate = null!;
+        try { orig(mob); }
+        finally
+        {
+            if (!mob.destroyed && mob.eSpecialAtkUpdate == null && mob.eliteSkillId?.ToString() == power.Id)
+                mob.eSpecialAtkUpdate = update;
+        }
+    }
+
+    private static void ReceiveEliteWall(Mob mob, NetNode.MobAttack attack)
+    {
+        if (attack.Data is not int number || number is 0 or int.MinValue ||
+            !IsClient(LobbySession.NetRef) || mob.life <= 0 || mob.cd == null) return;
+        var power = attack.SkillId == CageEvent ? Cage : Horizontal;
+        var cast = EliteCasts.GetOrCreateValue(mob);
+        if (number < 0)
+        {
+            if (-number < cast.Number) return;
+            cast.Number = -number;
+            if (cast.Playing && mob.eliteSkillId?.ToString() == power.Id)
+                mob.eSpecialAtkInterrupt?.Invoke();
+            cast.Playing = false;
+            return;
+        }
+        if (number <= cast.Number || !IsInHeroRoom(mob) || mob._level?.map is not { } map) return;
+        var x = attack.X / PixelsPerCase;
+        var y = attack.Y / PixelsPerCase;
+        if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || y < 0 || x >= map.wid || y >= map.hei ||
+            !EnsureElitePower(mob, power.Id)) return;
+
+        // A previous cooldown can overlap the new preview under jitter.
+        // Clear only this power's timers, never a hero's damage cooldown.
+        ClearPowerTimer(mob, power.Cooldown);
+        ClearPowerTimer(mob, power.Active);
+        ClearPowerTimer(mob, power.Preview);
+        var old = (mob.cx, mob.cy, mob.xr, mob.yr, mob.aTarget);
+        try
+        {
+            // The first call checks target range, stores the world coordinates
+            // and draws a warning. The host already did the range check. Use
+            // a zero distance only for setup, preserving the real combat target.
+            mob.cx = (int)x;
+            // Feet exactly on a platform belong to the open cell above it
+            // (yr == 1). The cage checks ground solidity before drawing.
+            mob.cy = System.Math.Max(0, (int)System.Math.Ceiling(y) - 1);
+            mob.xr = x - mob.cx;
+            mob.yr = y - mob.cy;
+            mob.aTarget = mob;
+            mob.eSpecialAtkUpdate.Invoke();
+            cast.Number = number;
+            cast.Playing = HasWallTimer(mob, power.Active);
+        }
+        finally
+        {
+            (mob.cx, mob.cy, mob.xr, mob.yr, mob.aTarget) = old;
+        }
+    }
+}

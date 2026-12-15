@@ -1,0 +1,24 @@
+Seamless Co-op • Windows x64 • Steam build 23762174
+
+The new mod entry point, Steam lobby flow, co-op profile journal, menu layout,
+portable launcher and packaging are maintained in the SeamlessCoop project.
+
+Parts of the simulation, network protocol, character rendering, enemy and
+interaction sync, localisation resources and replay tests are adapted from
+DeadCellsMultiplayerMod, Copyright (c) 2025 Alexey, under the MIT licence.
+https://github.com/vaiserYT/DeadCellsMultiplayerMod/tree/10d895ba389368f57e496b0b6ec7a9c06dd91984
+See Sync-MIT.txt. No release binary of that mod is installed.
+
+Loader and runtime files from the Dead Cells Core Modding project v35.16.4
+https://github.com/dead-cells-core-modding/core/releases/tag/v35.16.4
+See DCCM-MIT.txt, RectpackSharp.txt and Steamworks.NET.txt.
+Steam client integration requires the user's installed copy of Steam and game.
+Steam is a trademark of Valve Corporation.
+
+.NET runtime 11.0.1 for Windows x64
+https://dotnet.microsoft.com/
+See runtime/LICENSE.txt and runtime/ThirdPartyNotices.txt.
+
+Dead Cells and its game assets remain the property of their respective owners.
+The distribution requires a separately installed game and contains no base
+game executable, save data, maps or original game resource archive.

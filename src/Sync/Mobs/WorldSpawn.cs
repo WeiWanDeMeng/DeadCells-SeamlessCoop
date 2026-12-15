@@ -1,0 +1,91 @@
+using System.Globalization;
+
+namespace SeamlessCoop.Mobs.MobsSynchronization;
+
+internal enum WorldSpawnKind { Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp }
+
+// The fixed map cell survives a statue's release animation, an egg's launch
+// velocity and the first teleport by an elite. Actor coordinates do not.
+internal readonly record struct WorldSpawn(WorldSpawnKind Kind, int X, int Y, int Ordinal = 0)
+{
+    internal const string Marker = "!world:";
+
+    internal string KindToken => Ordinal == 0 ? ((int)Kind).ToString(CultureInfo.InvariantCulture) :
+        FormattableString.Invariant($"{(int)Kind}.{Ordinal}");
+
+    internal string Tag(string type) => FormattableString.Invariant($"{Marker}{KindToken}:{X}:{Y}:{type}");
+
+    internal static bool TryRead(string tag, out WorldSpawn spawn, out string type)
+    {
+        spawn = default;
+        type = "";
+        if (!tag.StartsWith(Marker, StringComparison.Ordinal)) return false;
+        var fields = tag[Marker.Length..].Split(':', 4);
+        if (fields.Length != 4 || !TryCell(fields[0], fields[1], fields[2], out spawn) ||
+            spawn.Kind is not (WorldSpawnKind.Egg or WorldSpawnKind.Statue)) return false;
+        var name = fields[3];
+        if (name.StartsWith(EarlyMobDeaths<object>.Marker, StringComparison.Ordinal))
+            name = name[EarlyMobDeaths<object>.Marker.Length..];
+        if (string.IsNullOrWhiteSpace(name) || name.StartsWith('!')) return false;
+        type = fields[3];
+        return true;
+    }
+
+    internal static bool TryCell(string kind, string x, string y, out WorldSpawn spawn)
+    {
+        spawn = default;
+        ushort ordinal = 0;
+        int dot = kind.IndexOf('.');
+        if (dot >= 0)
+        {
+            if (!ushort.TryParse(kind.AsSpan(dot + 1), NumberStyles.None, CultureInfo.InvariantCulture, out ordinal)
+                || ordinal == 0) return false;
+            kind = kind[..dot];
+        }
+        if (!int.TryParse(kind, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
+            !Enum.IsDefined((WorldSpawnKind)id) || !ShrineCell.TryCell(x, y, out var cell)) return false;
+        if (ordinal > 0 && (WorldSpawnKind)id is not (WorldSpawnKind.Egg or WorldSpawnKind.Statue)) return false;
+        spawn = new((WorldSpawnKind)id, cell.X, cell.Y, ordinal);
+        return true;
+    }
+}
+
+internal readonly record struct WorldSpawnPulse(int Generation, WorldSpawn Cell, int Room = 0)
+{
+    internal string Pack() =>
+        FormattableString.Invariant($"SCWORLD|{Generation}|{Cell.KindToken}|{Cell.X}|{Cell.Y}|{Room}");
+
+    internal static bool TryParse(string payload, out WorldSpawnPulse pulse)
+    {
+        pulse = default;
+        if (payload.Length > 44) return false;
+        var fields = payload.Split('|');
+        if (fields.Length != 5 ||
+            !int.TryParse(fields[4], NumberStyles.None, CultureInfo.InvariantCulture, out int room) ||
+            !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out int generation) ||
+            generation <= 0 || !WorldSpawn.TryCell(fields[1], fields[2], fields[3], out var cell)) return false;
+        pulse = new(generation, cell, room);
+        return true;
+    }
+}
+
+// A statue's final release callback can trail both MOBREG and MOBDIE.
+// An early-death marker reserves the site, but can never create a live actor.
+internal sealed class WorldVisit<T> where T : class
+{
+    internal T? Actor;
+    internal int NetId { get; private set; }
+    internal bool Started;
+    internal bool DeathOnly { get; private set; }
+    internal readonly ShrineVisit Requests = new();
+
+    internal bool Register(int id, bool deathOnly)
+    {
+        if (id <= 0 || NetId > 0 && NetId != id) return false;
+        NetId = id;
+        DeathOnly |= deathOnly;
+        return true;
+    }
+
+    internal bool CanBind(bool dead) => Actor != null && NetId > 0 && (!DeathOnly || dead);
+}

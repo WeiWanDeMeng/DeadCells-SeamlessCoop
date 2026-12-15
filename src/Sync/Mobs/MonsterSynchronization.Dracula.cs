@@ -1,0 +1,106 @@
+using dc.en;
+using dc.en.mob.boss;
+using dc.en.inter;
+using dc.hl.types;
+using HaxeProxy.Runtime;
+
+namespace SeamlessCoop.Mobs.MobsSynchronization;
+
+public partial class MobsSynchronization
+{
+    // Dooku.startAction and DookuBeast.startAction set these fields outside
+    // the skill. Client replays enter the skill directly, without that setup.
+    private static string OldSkillAction(string id) =>
+        id.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal) ? id[OldSkillPreparePacketPrefix.Length..] :
+        id.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal) ? id[OldSkillChargeCompletePacketPrefix.Length..] : id;
+
+    private static bool UsesDirectPrepare(Mob owner, string id) =>
+        owner is Dooku && id == "shadowStep" ||
+        owner is DookuBeast && id is "platformStomp" or "platformStompFromBg";
+
+    // RandDeck is shuffled independently. Match the original local pattern
+    // by dimensions and cells without changing the order of the deck.
+    private static int DraculaGridId(ArrayObj? cells, int width, int height)
+    {
+        if (cells == null || width is <= 0 or > 64 || height is <= 0 or > 32 ||
+            cells.length != width * height) return 0;
+        int key = (height << 8) | width;
+        for (int i = 0; i < cells.length; i++)
+        {
+            if (cells.getDyn(i) is not bool active) return 0;
+            key = unchecked(31 * key + (active ? 1 : 0));
+        }
+        key &= int.MaxValue;
+        return key == 0 ? 1 : key;
+    }
+
+    private static bool EncodeDraculaState(Mob owner, string packet, ref int data, ref int dir)
+    {
+        var id = OldSkillAction(packet);
+        if (owner is Dooku d && id is "shootGrid" or "magmaBall")
+        {
+            data = id == "shootGrid"
+                ? DraculaGridId(d.shootGrid, d.shootGridWid, d.shootGridHei)
+                : DraculaGridId(d.magmaBall, d.magmaBallWid, d.magmaBallHei);
+            if (d.lockedDir is -1 or 1) dir = d.lockedDir;
+            return data > 0;
+        }
+        if (!UsesDirectPrepare(owner, id)) return true;
+        if (owner is Dooku human)
+        {
+            if (human.tcx is <= 0 or > 0x7fff || human.tcy is <= 0 or > 0x7fff) return false;
+            data = (human.tcy << 15) | human.tcx;
+            return true;
+        }
+        var floor = ((DookuBeast)owner).targetStpPf;
+        if (floor is not { destroyed: false } || floor.get_leftX() is < 0 or > 0x7fff ||
+            floor.get_rightX() is <= 0 or > 0x7fff) return false;
+        data = (floor.get_rightX() << 15) | floor.get_leftX();
+        return true;
+    }
+
+    private static bool ApplyDraculaState(Mob owner, string packet, ref int? data)
+    {
+        var id = OldSkillAction(packet);
+        if (owner is Dooku d && id is "shootGrid" or "magmaBall")
+        {
+            var deck = id == "shootGrid" ? d.shootGridPatterns : d.magmaBallPatterns;
+            if (data is not > 0 || deck?.a == null) return false;
+            for (int i = 0; i < deck.size; i++)
+            {
+                if (deck.a.getDyn(i) is not Pattern pattern ||
+                    DraculaGridId(pattern.grid, pattern.wid, pattern.hei) != data.Value) continue;
+                if (id == "shootGrid")
+                    (d.shootGrid, d.shootGridWid, d.shootGridHei) = (pattern.grid, pattern.wid, pattern.hei);
+                else
+                    (d.magmaBall, d.magmaBallWid, d.magmaBallHei) = (pattern.grid, pattern.wid, pattern.hei);
+                data = null;
+                return true;
+            }
+            return false;
+        }
+        if (!UsesDirectPrepare(owner, id)) return true;
+        if (data is not (>= 0x8000 and < 0x40000000)) return false;
+        int a = data.Value & 0x7fff, b = data.Value >> 15;
+        data = null;
+        if (owner is Dooku human)
+        {
+            if (a == 0 || human._level?.map is not { } map || a >= map.wid || b >= map.hei) return false;
+            (human.tcx, human.tcy) = (a, b);
+            return true;
+        }
+
+        // Do not fall back to the nearest platform. A destroyed floor is
+        // preferable to replaying a stomp on an unrelated player.
+        var beast = (DookuBeast)owner;
+        if (b <= a || beast.floatingPlatforms is not { } floors) return false;
+        for (int i = 0; i < floors.length; i++)
+        {
+            if (floors.getDyn(i) is not DookuBreakableFloor { destroyed: false, enabled: true } local ||
+                local.get_leftX() != a || local.get_rightX() != b) continue;
+            beast.targetStpPf = local;
+            return true;
+        }
+        return false;
+    }
+}

@@ -2,9 +2,9 @@
 
 和 Steam 好友组成 **2–6 人**的小队，带上各自的存档，从囚者的牢房一起出发。你们可以在同一关里分头找图纸、替队友挑装备，再到出口会合。
 
-**[下载 1.7.2 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.7.2/SeamlessCoop-1.7.2-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.7.2/SeamlessCoop-1.7.2-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-适用于 Windows x64 的 Steam 版《死亡细胞》，游戏版本为 build `23762174`。
+**[下载 1.7.2 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.7.2/SeamlessCoop-1.7.2-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.7.2/SeamlessCoop-1.7.2-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 多人玩法
 
@@ -105,6 +105,9 @@
 
 1. 每人安装相同版本的游戏和 MOD，建议启用相同的 DLC。下载上方的完整包，退出游戏后，把整个 `SeamlessCoop` 文件夹解压到 `Dead Cells` 目录。更新时替换旧的 `SeamlessCoop` 文件夹，保留 `save\SeamlessSave`。
 2. 各自登录 Steam，与房主互加好友并启用 Steam 游戏内界面。双击 `Dead Cells\SeamlessCoop\PlayCoop.exe` 启动，首次出现 DCCM 提示时按空格继续。
+
+   **启动后按键时听到系统提示音？** 按一下 `Win` 键打开开始菜单，或按 `Alt+Tab` 切到其他窗口，再切回游戏即可。
+
 3. 房主在「多人游戏」中选择「创建好友房间」，邀请 Steam 好友。队友在联机版主菜单接受邀请，也可以用房间号加入。各自选档并准备后，房主点击「开始合作」。
 
 **每次组队都从第一关开新局。** 开局后房间锁定，暂不支持中途加入或跨会话续玩同一局。

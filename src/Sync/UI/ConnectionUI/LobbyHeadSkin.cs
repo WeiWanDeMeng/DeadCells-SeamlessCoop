@@ -45,12 +45,12 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
         // The CDB proxy is exposed through dynamic Haxe members. Nullability analysis cannot
         // follow those members even though every access is guarded or isolated in a try/catch.
 #pragma warning disable CS8602
-        internal static bool TryResolve(string headId, out string atlas, out List<Part> parts, out ArrayObj? glowData, out List<string> particleEffects)
+        internal static bool TryResolve(string headId, out string atlas, out List<Part> parts, out ArrayObj? glowData, out ArrayObj? particleEffects)
         {
             atlas = "customHead";
             parts = new List<Part>();
             glowData = null;
-            particleEffects = new List<string>();
+            particleEffects = null;
             if (string.IsNullOrWhiteSpace(headId))
                 return false;
 
@@ -141,23 +141,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 {
                 }
 
-                try
-                {
-                    var fx = row.particleEffects;
-                    if (fx != null)
-                    {
-                        for (int f = 0; f < fx.length; f++)
-                        {
-                            var confName = fx.getDyn(f)?.particleConf?.ToString();
-                            if (!string.IsNullOrWhiteSpace(confName))
-                                particleEffects.Add(confName);
-                        }
-                    }
-                }
-                catch
-                {
-                }
-
+                particleEffects = row.particleEffects;
                 return true;
             }
             catch (Exception ex)

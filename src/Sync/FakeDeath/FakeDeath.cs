@@ -606,12 +606,19 @@ namespace SeamlessCoop
             try { hero.bdy = 0; } catch { }
         }
 
-        private void RestoreLocalHeroPhysics(Hero? hero)
+        private void RestoreLocalHeroAfterDown(Hero? hero)
         {
             if (hero != null && _localDownedGravityCaptured)
             {
                 try { hero.hasGravity = _localDownedOriginalHasGravity; } catch { }
                 try { hero.cancelVelocities(); } catch { }
+                // Dodge.prepare re-arms a buffered press while controls are locked.
+                // Expire only that press. Native preUpdate removes it before checking
+                // fresh input, leaving the real cooldown and hold-to-dodge intact.
+                const int anticipateDodge = 355 << 21;
+                if (!hero.destroyed && hero.mainSkillsManager?.getMainSkill(Dodge.Class) is Dodge dodge &&
+                    dodge.cd?.fastCheck?.get(anticipateDodge) is dc.tool._Cooldown.CdInst pending)
+                    pending.frames = 0;
             }
 
             _localDownedGravityCaptured = false;
@@ -822,7 +829,7 @@ namespace SeamlessCoop
             _localDownedAnchorX = 0;
             _localDownedAnchorY = 0;
             StopLocalDeadCine();
-            RestoreLocalHeroPhysics(hero);
+            RestoreLocalHeroAfterDown(hero);
 
             var reviveX = _localDownedX;
             var reviveY = _localDownedY - LocalReviveBodyYOffsetPx;
@@ -1102,7 +1109,7 @@ namespace SeamlessCoop
             _localDownedAnchorY = 0;
             _lastLocalDamageWasEnvironmental = false;
             _lastLocalDamageContextTicks = 0;
-            RestoreLocalHeroPhysics(me);
+            RestoreLocalHeroAfterDown(me);
             _rescueKeyHeld = false;
             ResetSafeReviveAnchorHistory(string.Empty);
             ClearReviveHints();

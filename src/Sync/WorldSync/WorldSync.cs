@@ -493,7 +493,8 @@ namespace SeamlessCoop
             Hook_ZDoor.onActivate += Hook_ZDoor_onActivate;
             Hook_BossRushDoor.initGfx += Hook_BossRushDoor_initGfx;
             Hook_Hero.applySkin += Hook_Hero_applySkin;
-            Hook_HeroHead.initCustomHead += Hook_HeroHead_initCustomHead;
+            // Particle-only heads such as BaseFlame skip initCustomHead.
+            Hook_HeroHead.init += Hook_HeroHead_init;
             Hook_DiveAttack.onStart += Hook_DiveAttack_onStart;
             Hook_DiveAttack.onOwnerLand += Hook_DiveAttack_onOwnerLand;
             Hook_HiddenTrigger.trigger += Hook_HiddenTrigger_trigger;
@@ -544,12 +545,12 @@ namespace SeamlessCoop
                     return;
 
                 var net = _net;
-                if (net == null || !net.IsAlive || me == null || self == null || !ReferenceEquals(self, me))
+                if (net == null || !net.IsAlive || me == null || self == null || !SameRuntimeObject(self, me))
                     return;
 
                 var rawSkin = dc.Main.Class.ME?.user?.heroSkin?.ToString();
                 if (string.IsNullOrWhiteSpace(rawSkin))
-                    rawSkin = self.getSkinInfo()?.consoleCmdId?.ToString();
+                    rawSkin = self.getSkinInfo()?.item?.ToString();
 
                 var skin = NormalizeSkin(rawSkin, "PrisonerDefault");
 
@@ -565,9 +566,10 @@ namespace SeamlessCoop
             }
         }
 
-        private void Hook_HeroHead_initCustomHead(Hook_HeroHead.orig_initCustomHead orig, HeroHead self)
+        private void Hook_HeroHead_init(Hook_HeroHead.orig_init orig, HeroHead self, Level parent,
+            dc.h2d.Object container, Ref<bool> fromUI)
         {
-            orig(self);
+            orig(self, parent, container, fromUI);
             try
             {
                 if (_netRole == NetRole.None)
@@ -578,10 +580,11 @@ namespace SeamlessCoop
                     return;
 
                 var localHead = me.heroHead;
-                if (localHead == null || !ReferenceEquals(self, localHead))
+                if (!SameRuntimeObject(self, localHead))
                     return;
 
                 var skin = NormalizeSkin(dc.Main.Class.ME?.user?.heroHeadSkin?.ToString(), "BaseFlame");
+                _ConnectionUI.RememberLocalHeroHeadSkin(skin);
                 if (string.Equals(_lastSentHeroHeadSkin, skin, StringComparison.Ordinal))
                     return;
 
@@ -1329,6 +1332,19 @@ namespace SeamlessCoop
             SharedDrops.Tick();
             if (IsMainLevelTransitionActive || PartyDefeatActive)
                 return;
+            // Hero updates normally defer all snapshots during a cinematic.
+            // A refill only locks its own player. Keep the walk to the fountain
+            // and any concurrent refills visible without running combat here.
+            if (_ghost != null && _net is { IsAlive: true, HasRemote: true } &&
+                !IsRemoteKingTransitionActive && !IsRemoteKingCreationBlocked &&
+                game is { curCine: dc.cine.HealFountain { destroyed: false }, hero: { } filling } &&
+                SameRuntimeObject(filling, me) && SameRuntimeObject(filling, _ghostOwnerHero) &&
+                IsHeroRuntimeReadyForCoop(game, filling, allowRefill: true))
+            {
+                SendHeroCoords();
+                ReceiveGhostCoords();
+                UpdateGhostHeads();
+            }
             DetectAndSendBossCine();
             ApplyReceivedBossHeroTeleport();
             ApplyReceivedBossCine();
@@ -1589,7 +1605,7 @@ namespace SeamlessCoop
             (ReferenceEquals(left, right) ||
              (left.HashlinkPointer != IntPtr.Zero && left.HashlinkPointer == right.HashlinkPointer));
 
-        private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero)
+        private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero, bool allowRefill = false)
         {
             try
             {
@@ -1621,7 +1637,7 @@ namespace SeamlessCoop
                 if (cooldown == null || cooldown.fastCheck == null)
                     return false;
 
-                return localGame.curCine == null;
+                return localGame.curCine == null || (allowRefill && localGame.curCine is dc.cine.HealFountain);
             }
             catch
             {

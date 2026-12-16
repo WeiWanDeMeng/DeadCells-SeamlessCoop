@@ -247,6 +247,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         ClearPendingClientAuthoritativeDeath(death);
                         continue;
                     }
+                    // The local cinematic still walks the pair and runs both end callbacks.
+                    if (PlayingMushroomIntro(mob)) continue;
                     if (death.AttemptedAt == null && !death.LootPlaced && death.Observation.Loot is { } loot &&
                         mob._level.map is { } map && loot.X < map.wid && loot.Y < map.hei)
                     {

@@ -24,6 +24,12 @@ internal static class VisitGates
             // These triggers can write permanent progression or start a quest
             // whose puzzle was omitted by the host's level graph.
             var gate = TriggerGate(trigger.genericEventId?.ToString(), trigger._level?.map?.id?.ToString());
+            if (gate == WorldGate.Cliff && LobbySession.NetRef is { IsAlive: true, HasRemote: true })
+            {
+                // Borrowing access must not consume this player's own puzzle.
+                if (trigger._level is { } level && CliffPassage.CanSolve(level, entity)) orig(trigger, entity);
+                return;
+            }
             if (!SharedProgress.Borrows(gate)) orig(trigger, entity);
         };
 
@@ -53,7 +59,7 @@ internal static class VisitGates
         {
             // postUpdate would start a close tween on the very first frame.
             bool open = door.isFirstUpdate && door._level?.map?.id?.ToString() == "Tumulus" &&
-                SharedProgress.Borrows(WorldGate.Cliff);
+                CliffPassage.CanOpenQuietly(door);
             if (open) door.isFirstUpdate = false;
             orig(door);
             if (open) door.openWithoutCine();
@@ -90,7 +96,7 @@ internal static class VisitGates
     internal static WorldGate TriggerGate(string? id, string? map) => (id, map) switch
     {
         ("purpleBridge", "PurpleGarden") => WorldGate.GardenBridge,
-        ("cliffEntranceEnigma", "Tumulus") => WorldGate.Cliff,
+        (CliffPassage.Trigger, "Tumulus") => WorldGate.Cliff,
         ("unlockShipwreck" or "tentacleDLC3Cine", "T_Castle") => WorldGate.Shipwreck,
         _ => WorldGate.None
     };
@@ -166,7 +172,7 @@ internal static class VisitGates
                     OpenDoor(door);
                     break;
                 case RockDoorWithCultistStatues { destroyed: false, isFirstUpdate: false, locked: true } rock
-                    when map == "Tumulus" && (gates & WorldGate.Cliff) != 0:
+                    when map == "Tumulus" && (gates & WorldGate.Cliff) != 0 && CliffPassage.CanOpenQuietly(rock):
                     rock.openWithoutCine();
                     break;
             }

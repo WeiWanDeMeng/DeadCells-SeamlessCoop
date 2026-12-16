@@ -58,6 +58,7 @@ public partial class MobsSynchronization
 
     private static void InstallWorldSummons()
     {
+        InstallMushroomHooks();
         // These are autonomous rolls. The infection timer and Dracula's
         // dialogue still run on each machine, but only one roll creates actors.
         // A chest ambush can overlap a pre-existing zombie on the same
@@ -147,6 +148,16 @@ public partial class MobsSynchronization
         // elite attributes and the map descriptor's own quest drops.
         Hook_HiddenTrigger.trigger += (orig, trigger, by) =>
         {
+            if (!trigger.used && by is Hero && WorldSession != null &&
+                trigger.genericEventId?.ToString() == MushroomRoomEvent)
+            {
+                // The intro unconditionally dereferences both actors, even when
+                // a late visitor arrived after the first kill.
+                var (big, small) = FindMushroomPair(trigger._level);
+                if (big == null || small == null) trigger.used = true;
+                else orig(trigger, by);
+                return;
+            }
             if (trigger.used || by is not Hero || trigger.genericEventId?.ToString() != CastleRoomEvent ||
                 WorldSession is not { } net)
             {
@@ -321,6 +332,10 @@ public partial class MobsSynchronization
             {
                 switch (entity)
                 {
+                    case HiddenTrigger { destroyed: false } intro when cell.Kind == WorldSpawnKind.MushroomRoom &&
+                        intro.cx == cell.X && intro.cy == cell.Y && intro.genericEventId?.ToString() == MushroomRoomEvent:
+                        ActivateMushroomRoom(net, level, intro, pulse);
+                        return;
                     case HiddenTrigger { destroyed: false } trigger when cell.Kind == WorldSpawnKind.CastleRoom &&
                         trigger.cx == cell.X && trigger.cy == cell.Y && trigger.genericEventId?.ToString() == CastleRoomEvent:
                         if (!trigger.used && !net.IsHost && (level.game.hasCinematic() ||

@@ -1004,7 +1004,7 @@ namespace SeamlessCoop.Ghost.GhostBase
 
         public void initScarf()
         {
-            var skinInfo = ResolveBodySkinInfo(RemoteSkinId ?? WorldSync.Instance?.remoteSkin, out var resolvedSkinId);
+            var skinInfo = ResolveBodySkinInfo(RemoteSkinId, out var resolvedSkinId);
             if (skinInfo == null)
             {
                 DisposeScarf();
@@ -1096,7 +1096,7 @@ namespace SeamlessCoop.Ghost.GhostBase
                 return;
 
             base.initGfx();
-            var skinInfo = ResolveBodySkinInfo(RemoteSkinId ?? WorldSync.Instance?.remoteSkin, out var resolvedSkinId);
+            var skinInfo = ResolveBodySkinInfo(RemoteSkinId, out var resolvedSkinId);
             if (skinInfo == null)
                 return;
 

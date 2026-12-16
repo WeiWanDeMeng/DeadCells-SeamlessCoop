@@ -76,7 +76,6 @@ public sealed class GardenBridgeTests
     [InlineData("s:kingKilled", 1, 2)]
     [InlineData("s:kickedBackByBerserk", 1, 2)]
     [InlineData("s:cavernDoorOpened", 1, 4)]
-    [InlineData("s:cliffUnlocked", 1, 8)]
     [InlineData("s:unlockKeyDoors-ShipwreckKey", 1, 16)]
     [InlineData("n:RichterNpc", 1, 0)]
     [InlineData("n:RichterNpc", 2, 32)]

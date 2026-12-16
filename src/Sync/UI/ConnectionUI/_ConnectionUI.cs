@@ -719,6 +719,11 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
 
         private static string ResolveRemoteHeadSkin(int localId, int remoteId)
         {
+            if (WorldSync._net != null &&
+                WorldSync._net.TryGetRemoteCosmetics(remoteId, out _, out var netHead) &&
+                !string.IsNullOrWhiteSpace(netHead))
+                return netHead.Replace("|", "/").Trim();
+
             if (WorldSync.TryGetClientIndex(localId, remoteId, out var slotIndex))
             {
                 if ((uint)slotIndex < (uint)WorldSync.clientHeadSkins.Length)
@@ -741,6 +746,11 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
 
         private static string ResolveRemoteSkin(int localId, int remoteId)
         {
+            if (WorldSync._net != null &&
+                WorldSync._net.TryGetRemoteCosmetics(remoteId, out var netSkin, out _) &&
+                !string.IsNullOrWhiteSpace(netSkin))
+                return netSkin.Replace("|", "/").Trim();
+
             if (WorldSync.TryGetClientIndex(localId, remoteId, out var slotIndex))
             {
                 if ((uint)slotIndex < (uint)WorldSync.clientSkins.Length)
@@ -756,13 +766,6 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 var hostSkin = WorldSync.Instance?.remoteSkin;
                 if (!string.IsNullOrWhiteSpace(hostSkin))
                     return hostSkin.Replace("|", "/").Trim();
-            }
-
-            if (WorldSync._net != null &&
-                WorldSync._net.TryGetRemoteSkin(remoteId, out var netSkin) &&
-                !string.IsNullOrWhiteSpace(netSkin))
-            {
-                return netSkin.Replace("|", "/").Trim();
             }
 
             return "PrisonerDefault";

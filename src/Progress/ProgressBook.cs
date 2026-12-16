@@ -4,7 +4,7 @@ using System.Text;
 
 namespace SeamlessCoop;
 
-// b: carried blueprint, run only. i:2 and c: are private to a slot.
+// b: carried blueprint, v: temporary passage. Neither belongs in the journal.
 // c: partial Collector investment, private to this save slot. Never sent over the wire.
 // i: 1 = deposited blueprint, 2 = usable item. p: permanent ability / boss cell.
 // s: plot event. n: highest NPC conversation. f: first completion or collector flag.
@@ -14,7 +14,7 @@ internal static class ProgressRules
     [
         "metHotK", "kingKilled", "collectorMet", "collectorKilled", "kickedBackByBerserk",
         "giantKilled", "heardGiantNoise", "sawGiantDisapeared", "sawGiantEscaped",
-        "cavernDoorOpened", "cliffUnlocked", "greenhouseReached", "metGardener", "sawForge",
+        "cavernDoorOpened", CliffPassage.Counter, "greenhouseReached", "metGardener", "sawForge",
         "talkedToFisherman", "seenStaphyCine", "hasUnlockedShipwreck", "unlockKeyDoors-ShipwreckKey",
         "queenMetKing", "queenMetNormal", "DLCPUnlockCineDone", "activatedBloodFountain",
         "activatedGardenBridge", "mariaFree", "killedDookuBeast", "hasSeenDookuCine",
@@ -32,7 +32,8 @@ internal static class ProgressRules
 
     public static bool Shared(string key, int stage) =>
         // The Giant's fifth cell is a personal drop. The other four stay shareable.
-        Valid(key, stage) && key[0] is not ('c' or 'w') && key is not ("f:win" or "p:BossRune5") &&
+        Valid(key, stage) && key[0] is not ('c' or 'w') &&
+        key is not ("f:win" or "p:BossRune5" or CliffPassage.StoryKey) &&
         (key[0] != 'i' || stage == 1);
 
     public static bool Valid(string key, int stage)
@@ -41,6 +42,7 @@ internal static class ProgressRules
         return key[0] switch
         {
             's' => stage == 1 && Story.Contains(key[2..]),
+            'v' => stage == 1 && key == CliffPassage.VisitKey,
             'n' => stage <= 255 && Actors.Contains(key[2..]),
             'w' => key is "w:clears" or "w:streak",
             'f' => stage == 1 && key is "f:win" or "f:met" or "f:left",
@@ -71,7 +73,7 @@ internal sealed class Unlocks : Dictionary<string, int>
         foreach (var field in payload.Split(','))
         {
             var i = field.IndexOf('=');
-            if (i < 3 || i > 100 || set.Count >= 2048 || (localFile && field[0] == 'b') ||
+            if (i < 3 || i > 100 || set.Count >= 2048 || (localFile && field[0] is 'b' or 'v') ||
                 !int.TryParse(field.AsSpan(i + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var stage) ||
                 (!localFile && !ProgressRules.Shared(field[..i], stage)) || !set.Raise(field[..i], stage)) return null;
         }
@@ -96,6 +98,7 @@ internal sealed class ProgressBook(Unlocks saved, Unlocks baseline)
     public Unlocks Saved { get; } = saved;
     public Unlocks Outgoing { get; } = new();
     private readonly Unlocks _received = new();
+    public bool HasCliffPass => _received.ContainsKey(CliffPassage.VisitKey);
     public bool Dirty { get; private set; }
     public void MarkWritten() => Dirty = false;
 
@@ -142,6 +145,10 @@ internal sealed class ProgressBook(Unlocks saved, Unlocks baseline)
             }
             if (key[0] == 'i' && stage == 2) Dirty |= Saved.Remove("c:" + key[2..]);
             Dirty |= Saved.Raise(key, stage);
+            // Only a new local solve grants passage to the team. Old personal
+            // records were already in baseline and never reach this branch.
+            if (paired && key == CliffPassage.StoryKey)
+                Outgoing.Raise(CliffPassage.VisitKey, 1);
             if (!paired || !ProgressRules.Shared(key, stage)) continue;
             if (key[0] == 'i') ShareBlueprint(key[2..], delivered: true);
             else if (key[0] != 'p' || sharePermanent == null || sharePermanent(key[2..]))
@@ -165,6 +172,13 @@ internal sealed class ProgressBook(Unlocks saved, Unlocks baseline)
         foreach (var (key, stage) in incoming)
         {
             if (stage <= _received.GetValueOrDefault(key) || !ProgressRules.Shared(key, stage)) continue;
+            if (key == CliffPassage.VisitKey)
+            {
+                // Never touch the personal baseline. A late visitor can still
+                // solve the puzzle and earn their own unlock on this run.
+                _received.Raise(key, stage);
+                continue;
+            }
             if (!apply(key, stage)) continue;
             _received.Raise(key, stage);
             if (key[0] == 'b') continue;

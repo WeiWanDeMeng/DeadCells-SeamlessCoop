@@ -13,6 +13,7 @@ using HaxeProxy.Runtime;
 using ModCore.Modules;
 using ModCore.Utilities;
 using Serilog;
+using SeamlessCoop.KingHead;
 using SeamlessCoop.MultiplayerModUI.Connection.LightingInitializer;
 using SeamlessCoop.MultiplayerModUI.lifeUI;
 using SeamlessCoop.Tools;
@@ -37,7 +38,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
         private MainPageLightingInitializer? _lobbyLighting;
         private readonly List<string> _lobbyBeheadedSkinIds = new();
         private readonly List<string> _lobbyBeheadedHeadIds = new();
-        private readonly List<dc.h2d.Object> _lobbyHeadSprites = new();
+        private readonly List<dc.h2d.Object?> _lobbyHeadSprites = new();
         private readonly List<bool> _lobbyBeheadedSilhouette = new();
         private readonly List<int> _lobbyBodyLastAnimCursor = new();
         private bool _lobbyBeheadedNeedsSkinRebind;
@@ -167,11 +168,11 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                     string skinId = occupied ? slot.Skin : DefaultLobbySkin;
                     if (string.IsNullOrWhiteSpace(skinId))
                         skinId = DefaultLobbySkin;
-                    string headId = occupied ? slot.Head : DefaultLobbyHead;
+                    string? headId = occupied ? slot.Head : DefaultLobbyHead;
                     if (string.IsNullOrWhiteSpace(headId))
                         headId = DefaultLobbyHead;
 
-                    var spr = CreateLobbyBeheaded(skinId, i, scale);
+                    var spr = CreateLobbyBeheaded(skinId, i, scale, ref headId);
                     if (spr != null)
                     {
                         this._lobbyBeheadedRoot.addChild(spr);
@@ -182,18 +183,20 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                             ApplyLobbyBeheadedSilhouette(spr);
                         this.sprites.Add(spr);
                         this._lobbyBeheadedSkinIds.Add(skinId);
-                        this._lobbyBeheadedHeadIds.Add(headId);
+                        this._lobbyBeheadedHeadIds.Add(headId ?? DefaultLobbyHead);
                         this._lobbyBeheadedSilhouette.Add(!occupied);
                         this._lobbyBodyLastAnimCursor.Add(-1);
 
-                        var head = CreateLobbyHead(headId, scale);
+                        // Keep one entry per body, even when the outfit draws its own head.
+                        this._lobbyHeadSprites.Add(null);
+                        var head = headId == null ? null : CreateLobbyHead(headId, scale);
                         if (head != null)
                         {
                             this._lobbyBeheadedRoot.addChild(head);
                             PositionLobbyHeadOnBone(head, spr, skinId, headOffsetY * uiScale, headId);
                             if (!occupied)
                                 ApplyLobbyBeheadedSilhouette(head);
-                            this._lobbyHeadSprites.Add(head);
+                            this._lobbyHeadSprites[^1] = head;
                         }
                     }
                 }
@@ -257,7 +260,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
             return index >= 0 && index < this.animlist.Count ? this.animlist[index] : "idle";
         }
 
-        private HSprite? CreateLobbyBeheaded(string skinId, int index, double scale)
+        private HSprite? CreateLobbyBeheaded(string skinId, int index, double scale, ref string? headId)
         {
             if (string.IsNullOrWhiteSpace(skinId))
                 skinId = DefaultLobbySkin;
@@ -266,6 +269,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
             if (!TryResolveLobbySkinInfo(ref skinId, out var skinInfo) || skinInfo == null)
                 return null;
 
+            headId = HeadSkinData.ResolveOverlay(skinInfo, headId);
             SpriteLib g = Assets.Class.getHeroLib(skinInfo);
             if (g == null)
                 return null;
@@ -362,10 +366,10 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 if (i < this._lobbyBeheadedSilhouette.Count && this._lobbyBeheadedSilhouette[i])
                     ApplyLobbyBeheadedSilhouette(spr);
 
-                if (i < this._lobbyHeadSprites.Count && this._lobbyHeadSprites[i] != null)
+                if (i < this._lobbyHeadSprites.Count && this._lobbyHeadSprites[i] is { } head)
                 {
                     if (i < this._lobbyBeheadedSilhouette.Count && this._lobbyBeheadedSilhouette[i])
-                        ApplyLobbyBeheadedSilhouette(this._lobbyHeadSprites[i]);
+                        ApplyLobbyBeheadedSilhouette(head);
                 }
             }
         }
@@ -379,7 +383,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
             {
                 var body = this.sprites[i];
                 var head = this._lobbyHeadSprites[i];
-                if (body == null || head == null)
+                if (body == null)
                     continue;
 
                 int lastCursor = i < this._lobbyBodyLastAnimCursor.Count ? this._lobbyBodyLastAnimCursor[i] : -1;
@@ -396,6 +400,8 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                     this._lobbyBodyLastAnimCursor.Add(-1);
                 this._lobbyBodyLastAnimCursor[i] = cursor;
 
+                if (head == null)
+                    continue;
                 string headId = i < this._lobbyBeheadedHeadIds.Count ? this._lobbyBeheadedHeadIds[i] : DefaultLobbyHead;
                 PositionLobbyHeadOnBone(head, body, this._lobbyBeheadedSkinIds[i], fallbackLocalY: 0, headId);
             }
@@ -683,16 +689,6 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 return root;
             }
 
-            int mainIndex = 0;
-            for (int i = 1; i < parts.Count; i++)
-            {
-                if (parts[i].PartNumber == 0)
-                {
-                    mainIndex = i;
-                    break;
-                }
-            }
-
             // Game layout: every part is a sibling of the head container at its (unscaled)
             // CDB offset, scaled by headScale * part.Scale. Nesting parts under a mirrored,
             // scaled root is what mis-placed the eye.
@@ -708,6 +704,10 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 if (partSpr == null)
                     continue;
 
+                // A few heads (e.g. QueenFlame) have only an eye sprite. Put
+                // the skin's own particles behind it, under the same mirrored root.
+                if (added == 0 && particleEffects is { length: > 0 })
+                    LobbyHeadFx.AttachCustomHeadFx(root, scale, particleEffects);
                 try { root.addChild(partSpr); } catch { }
                 added++;
                 if (firstTime)

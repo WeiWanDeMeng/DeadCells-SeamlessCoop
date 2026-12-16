@@ -6,6 +6,8 @@ using HaxeProxy.Runtime;
 using ModCore.Utilities;
 using Serilog;
 using SeamlessCoop.KingHead;
+using HeadEffect = Hashlink.Virtuals.virtual_blendMode_fxFlags_movingCount_particleConf_staticCount_tickRate_;
+using ParticleConf = Hashlink.Virtuals.virtual_alphaProps_animProps_colorProps_id_lifeProps_physicsProps_posProps_rotProps_scaleProps_sprName_;
 
 namespace SeamlessCoop.MultiplayerModUI.Connection
 {
@@ -18,6 +20,67 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
     internal static class LobbyHeadFx
     {
         private static readonly List<Emitter> Active = new();
+
+        // The title screen has no level Fx pool. Feed the lobby's small emitter
+        // the idle definitions from the same rows used by HeroHead.customHeadFx.
+        // Never substitute the default flame for a missing custom effect.
+        internal static void AttachCustomHeadFx(dc.h2d.Object root, double scale, dc.hl.types.ArrayObj effects)
+        {
+            if (Assets.Class.fx is not { } fx || Data.Class.particleConf?.byId is not { } table) return;
+            var defs = new List<FxDef>();
+            for (int i = 0; i < effects.length; i++)
+            {
+                try
+                {
+                    object? row = effects.getDyn(i);
+                    var effect = row as HeadEffect ?? (row as HaxeDynObj)?.ToVirtual<HeadEffect>();
+                    if (effect is not { staticCount: > 0, particleConf: { } key }) continue;
+                    object? raw = table.get(key);
+                    var conf = raw as ParticleConf ?? (raw as HaxeDynObj)?.ToVirtual<ParticleConf>();
+                    if (conf?.sprName == null || !fx.groups.exists(conf.sprName)) continue;
+                    defs.Add(IdleEffect(effect, conf));
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("[ConnectionUI] Skipped head effect {Index}: {Message}", i, ex.Message);
+                }
+            }
+            if (defs.Count > 0) Active.Add(new Emitter(root, fx, defs, scale));
+        }
+
+        private static FxDef IdleEffect(HeadEffect effect, ParticleConf conf)
+        {
+            var life = conf.lifeProps;
+            var motion = conf.physicsProps;
+            var pos = conf.posProps;
+            var size = conf.scaleProps;
+            var alpha = conf.alphaProps;
+            // Each lobby particle is reused. Approximate the steady count
+            // instead of allocating another batch every tick.
+            double cycles = (life.lifeDurationMin + life.lifeDurationMax) * 0.5 /
+                System.Math.Max(0.04, effect.tickRate);
+            return new FxDef
+            {
+                Id = effect.particleConf.ToString(), SprName = conf.sprName.ToString(),
+                Count = System.Math.Clamp((int)System.Math.Round(effect.staticCount * cycles), 1, 12),
+                AddBlend = effect.blendMode == 1,
+                LifeMin = life.lifeDurationMin, LifeMax = life.lifeDurationMax,
+                SpeedMin = motion.speedMin?.x ?? 0, SpeedMax = motion.speedMax?.x ?? 0,
+                VYUp = ((motion.speedMin?.y ?? 0) + (motion.speedMax?.y ?? 0)) * 0.5,
+                Frict = (motion.frictMin + motion.frictMax) * 0.5,
+                GravX = ((motion.gravityMin?.x ?? 0) + (motion.gravityMax?.x ?? 0)) * 0.5,
+                GravY = ((motion.gravityMin?.y ?? 0) + (motion.gravityMax?.y ?? 0)) * 0.5,
+                PosMinX = pos.posMin?.x ?? 0, PosMaxX = pos.posMax?.x ?? 0,
+                PosMinY = pos.posMin?.y ?? 0, PosMaxY = pos.posMax?.y ?? 0,
+                YMirror = pos.yMirror == true,
+                AlphaMin = alpha.alphaMin, AlphaMax = alpha.alphaMax,
+                FadeIn = alpha.fadeInDuration, FadeOut = alpha.fadeOutDuration,
+                ScaleMin = size.scaleMin?.x ?? 1, ScaleMax = size.scaleMax?.x ?? 1,
+                ScaleMul = size.scaleMulSpeedMin ?? 1,
+                RotMax = conf.rotProps.rotMax, RotSpeedMax = conf.rotProps.rotSpeedMax,
+                ColorStart = conf.colorProps.colorStart ?? ((effect.fxFlags & 4) != 0 ? 0x1E1E22 : null)
+            };
+        }
 
         internal static void AttachDefaultHeadFx(
             dc.h2d.Object root,

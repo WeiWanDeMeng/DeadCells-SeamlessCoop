@@ -56,6 +56,7 @@ public partial class MobsSynchronization
     private static bool UsesHostRelease(Mob mob, string id)
     {
         if (mob is TimeKeeper && id == "levelUpRadius") return false;
+        if (mob is Pitcher && id == "throwHardy") return true;
         if (IsElectricSkill(id)) return true;
         // Beast lasers are already fully cued at telegraph time.
         if (mob is DookuBeast && IsBeastLaser(id)) return false;
@@ -88,7 +89,8 @@ public partial class MobsSynchronization
 
         // OldSkill.update invokes this callback BEFORE execute. Do not run it
         // again if the local charge completed first or this is an instant skill.
-        if (skill.chargeF > 0)
+        bool throwing = mob is Pitcher && id == "throwHardy";
+        if (!throwing && skill.chargeF > 0)
         {
             skill.chargeF = 0;
             TryInvokeOldSkillChargeComplete(skill);
@@ -96,7 +98,17 @@ public partial class MobsSynchronization
         if (mob.destroyed || skill.destroyed || mob._level == null) return;
         var previous = _bossRelease;
         _bossRelease = skill;
-        try { skill.execute(null); }
+        try
+        {
+            if (throwing)
+            {
+                // Pitcher defers its entire charge callback until confirmation,
+                // including when the replica's wind-up has already elapsed.
+                skill.chargeF = 0;
+                TryInvokeOldSkillChargeComplete(skill);
+            }
+            skill.execute(null);
+        }
         finally { _bossRelease = previous; }
     }
 
@@ -340,9 +352,12 @@ public partial class MobsSynchronization
         if (LobbySession.NetRef is not { HasRemote: true } net) return orig(skill, data);
         if (skill.owner is Mob owner && skill.id?.ToString() is { Length: > 0 } action)
         {
+            // Only the host selects a mushroom by contact. A replica that
+            // independently grabbed a different partner would leave it hidden.
+            if (!net.IsHost && owner is Pitcher && action == "grabHardy") return false;
             if (!net.IsHost && UsesHostRelease(owner, action) && !IsClientNetworkAttackReplayAllowed(owner))
                 return false;
-            if (UsesDirectPrepare(owner, action))
+            if (UsesDirectPrepare(owner, action) || owner is Pitcher && action == "throwHardy")
             {
                 if (owner is DookuBeast beast && beast.targetStpPf is not { destroyed: false, enabled: true })
                     return false;

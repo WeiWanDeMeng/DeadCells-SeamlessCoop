@@ -1117,10 +1117,16 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var skillId = attack.SkillId;
             var data = attack.Data;
             int targetUserId = attack.TargetUserId;
-            if (mob == null || mob.destroyed || IsPendingReplicaDeath(mob) ||
+            if (mob == null || mob.destroyed || IsPendingReplicaDeath(mob) || PlayingMushroomIntro(mob) ||
                 OwnsOutro(mob) || clientCompletedAuthoritativeBossDeaths.Contains(mob) || string.IsNullOrWhiteSpace(skillId))
                 return;
 
+            if (skillId == MushroomDropEvent)
+            {
+                if (mob is dc.en.mob.Pitcher pitcher) CancelMushroomThrow(pitcher, data);
+                return;
+            }
+            if (mob is dc.en.mob.Pitcher thrower && !DecodeMushroomThrow(thrower, ref skillId)) return;
             if (skillId == ShieldEvent)
             {
                 if (mob is dc.en.mob.Enforcer guard) ReceiveShieldState(guard, data);
@@ -1163,6 +1169,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     EnqueueHostMobDirtyLocked(mobSyncId, HostMobDirtyFlags.State | HostMobDirtyFlags.ForceState);
             }
             WithClientNetworkAttackReplayContext(mob, () => ProcessClientMobAttackIntent(mob, intent));
+            // A vanished target or room change can invalidate the release.
+            // Successful throws have already detached the partner.
+            if (mob is dc.en.mob.Pitcher launcher && skillId == MushroomRelease)
+                CancelMushroomThrow(launcher, data);
         }
 
         private static void ProcessClientMobAttackIntent(Mob mob, ClientMobAttackIntent intent)
@@ -1199,6 +1209,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             var action = OldSkillAction(skillId);
+            if (mob is dc.en.mob.Pitcher && action == "grabHardy") return;
             if (IsElectricSkill(action) && !EnsureElitePower(mob, action)) return;
             MobSyncTrace.LogClientAttackRoute(traceRoute, traceSyncId, skillId);
 
@@ -1349,7 +1360,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     ? null : intent.Data;
                 if (!timerFinished && !TryGetChargingOldSkillId(mob, out _))
                 {
-                    if (normalizedSkillId == "rotor") PrepareRotor(oldSkill, intent.Data);
+                    if (mob is dc.en.mob.Pitcher pitcher && normalizedSkillId == "throwHardy")
+                    {
+                        if (!TryPrepareMushroomThrow(pitcher, intent.Data)) return;
+                    }
+                    else if (normalizedSkillId == "rotor") PrepareRotor(oldSkill, intent.Data);
                     else if (UsesDirectPrepare(mob, normalizedSkillId) ||
                              !TryExecuteClientOldSkillNativeLike(oldSkill, nativeData))
                         oldSkill.prepare(nativeData);
@@ -1452,6 +1467,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     // Its trailing prepare packet is not another strike.
                     if (oldSkill.chargeMaxF <= 0 || oldSkill.chargeF > 0) return;
                     lock (Sync) clientQueuedOldSkillMarkers.Remove(mob);
+                    if (mob is dc.en.mob.Pitcher pitcher && normalizedSkillId == "throwHardy")
+                    {
+                        TryPrepareMushroomThrow(pitcher, intent.Data);
+                        return;
+                    }
                     if (oldSkill is OldMobSkill rotor && normalizedSkillId == "rotor")
                     {
                         PrepareRotor(rotor, intent.Data);

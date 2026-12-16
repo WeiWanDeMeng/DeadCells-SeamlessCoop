@@ -348,7 +348,6 @@ namespace SeamlessCoop
                 return;
 
             var cleaned = NormalizeSkin(skin, "PrisonerDefault");
-            var prev = clientSkins[index];
             clientSkins[index] = cleaned;
 
             // LobbyBeheaded reads the same per-client cache. Refresh the title UI even when the
@@ -356,10 +355,13 @@ namespace SeamlessCoop
             MultiplayerModUI.Connection.ConnectionUI.NotifyConnectionsChanged();
 
             var client = clients[index];
-            if (client != null && !IsRemoteKingTransitionActive)
+            if (client != null && !IsRemoteKingTransitionActive &&
+                !string.Equals(client.RemoteSkinId, cleaned, StringComparison.Ordinal))
             {
-                if (!string.Equals(prev, cleaned, StringComparison.Ordinal) || client.spr == null)
-                    client.ApplyRemoteSkin(cleaned);
+                client.ApplyRemoteSkin(cleaned);
+                // The head is attached to the body's sprite. Changing only the
+                // outfit can replace that sprite or toggle the whole head layer.
+                instance.ScheduleGhostHeadRecreate(index, immediate: true);
             }
         }
 
@@ -415,7 +417,20 @@ namespace SeamlessCoop
 
             var existing = clientHeads[slot];
             var hadExisting = existing != null;
-            var desiredHead = NormalizeSkin(client.RemoteHeadSkinId, GameConstants.DefaultHeadSkin);
+            var body = GhostKing.ResolveBodySkinInfo(client.RemoteSkinId, out _);
+            var desiredHead = HeadSkinData.ResolveOverlay(body, client.RemoteHeadSkinId);
+            if (desiredHead == null)
+            {
+                clientHeads[slot] = null;
+                client.head = null;
+                existing?.ReleaseRemote();
+                clientLastHeadAnims[slot] = null;
+                pendingClientHeadRecreate[slot] = false;
+                ResetGhostHeadRuntimeState(slot);
+                // A missing head is intentional until the next outfit change.
+                clientNextHeadRecreateTick[slot] = long.MaxValue;
+                return;
+            }
             Kinghead? TryCreate(string? headId)
             {
                 Kinghead? head = null;
@@ -448,6 +463,7 @@ namespace SeamlessCoop
 
             clientHeads[slot] = replacement;
             client.head = replacement;
+            clientLastHeadAnims[slot] = null;
             existing?.ReleaseRemote();
             clientNextHeadRecreateTick[slot] = 0;
             MarkGhostHeadDirty(slot, immediate: true);
@@ -829,14 +845,21 @@ namespace SeamlessCoop
                 clientIds[slot],
                 me._level.map?.id?.ToString() ?? "?");
 
+            // A launch resets render slots after some peers have already sent their
+            // cosmetics. Rehydrate this seat from its own network identity.
+            if (_net != null && _net.TryGetRemoteCosmetics(clientIds[slot], out var skin, out var head))
+            {
+                if (!string.IsNullOrWhiteSpace(skin))
+                    clientSkins[slot] = NormalizeSkin(skin, "PrisonerDefault");
+                if (!string.IsNullOrWhiteSpace(head))
+                    clientHeadSkins[slot] = NormalizeSkin(head, GameConstants.DefaultHeadSkin);
+            }
             var knownSkin = clientSkins[slot];
             if (!string.IsNullOrWhiteSpace(knownSkin))
                 created.ApplyRemoteSkin(knownSkin);
 
             var knownHead = clientHeadSkins[slot];
-            created.RemoteHeadSkinId = NormalizeSkin(
-                !string.IsNullOrWhiteSpace(knownHead) ? knownHead : remoteHeadSkin,
-                "BaseFlame");
+            created.RemoteHeadSkinId = NormalizeSkin(knownHead, GameConstants.DefaultHeadSkin);
             RecreateClientHead(slot);
             MarkGhostHeadDirty(slot, immediate: true);
 
@@ -1671,6 +1694,11 @@ namespace SeamlessCoop
             if (string.IsNullOrWhiteSpace(anim)) return;
             if (SeamlessCoop.Ghost.KingWeaponSupport.IsUnsafeRemoteGhostAnimation(anim)) return;
             var animManager = client.spr._animManager;
+            if (anim is FountainReplay.Start or FountainReplay.End)
+            {
+                FountainReplay.Play(client, anim);
+                return;
+            }
             if (SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(anim))
             {
                 // The sender may have queued block behind a custom sequence.
@@ -1686,9 +1714,17 @@ namespace SeamlessCoop
                 anim.IndexOf("parry", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 anim.IndexOf("block", StringComparison.OrdinalIgnoreCase) >= 0)
                 return;
-            var current = client.spr.groupName;
-            if(current != null && string.Equals(current.ToString(), anim, StringComparison.Ordinal))
+            var current = client.spr.groupName?.ToString();
+            if (string.Equals(current, anim, StringComparison.Ordinal))
                 return;
+
+            // A late batch can contain both refillEnd and idle. Finish the
+            // queued return to idle without clipping the last bottle frames.
+            if (anim == "idle" && current is FountainReplay.Loop or FountainReplay.End)
+            {
+                FountainReplay.Play(client, FountainReplay.End);
+                return;
+            }
 
             if (ShouldLoopRemoteAnim(anim))
             {
@@ -1726,10 +1762,18 @@ namespace SeamlessCoop
 
         private void PlayGhostHeadAnim(GhostKing client, string anim)
         {
-            var animManager = client?.head?.customHeadSpr?._animManager;
-            if (animManager == null || string.IsNullOrWhiteSpace(anim)) return;
-            animManager.play(anim.AsHaxeString(), null, null).loop(null);
-            animManager.genSpeed = 0.4;
+            var head = client?.head;
+            if (head?.customHeadSpr?._animManager is not { } animManager || string.IsNullOrWhiteSpace(anim)) return;
+            try
+            {
+                if (!HeadSkinData.AllowsAnimation(head, anim)) return;
+                animManager.play(anim.AsHaxeString(), null, null).loop(null);
+                animManager.genSpeed = 0.4;
+            }
+            catch (Exception ex)
+            {
+                LogVisualSyncFailureOnce("head animation", ex);
+            }
         }
 
         private void SendHeroAnim(string anim, int? queueAnim, bool? g, bool force = false)
@@ -1737,6 +1781,10 @@ namespace SeamlessCoop
             if (_netRole == NetRole.None) return;
             var net = _net;
             if (net == null || string.IsNullOrWhiteSpace(anim)) return;
+            // HealFountain queues its loop immediately. ANIM snapshots retain a single
+            // pose, so publish the whole start + loop as one action, then the real end.
+            if (anim is FountainReplay.Start or FountainReplay.Loop)
+                (anim, queueAnim, g) = (FountainReplay.Start, null, null);
             if (!force &&
                 string.Equals(_lastAnimSent, anim, StringComparison.Ordinal) &&
                 _lastAnimQueueSent == queueAnim &&

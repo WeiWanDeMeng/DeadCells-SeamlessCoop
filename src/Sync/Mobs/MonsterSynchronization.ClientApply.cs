@@ -31,7 +31,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 hasPosition = clientMobTargets.TryGetValue(self, out target);
             }
 
-            if (OwnsOutro(self)) return;
+            if (OwnsOutro(self) || PlayingMushroomIntro(self)) return;
 
             // Life/death must sync even when the mob is far/off-screen (visual interpolation stays gated below).
             ApplyAuthoritativeLifeState(self, health.Life, health.MaxLife);

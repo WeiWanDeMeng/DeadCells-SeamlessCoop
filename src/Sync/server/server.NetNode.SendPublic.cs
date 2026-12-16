@@ -764,7 +764,7 @@ public sealed partial class NetNode
 
     public void SendHeroHeadSkin(string skin)
     {
-        var safe = (skin ?? "PrisonerDefault").Replace("|", "/").Replace("\r", string.Empty).Replace("\n", string.Empty);
+        var safe = (skin ?? "BaseFlame").Replace("|", "/").Replace("\r", string.Empty).Replace("\n", string.Empty);
         if (string.IsNullOrWhiteSpace(safe))
             safe = "BaseFlame";
 

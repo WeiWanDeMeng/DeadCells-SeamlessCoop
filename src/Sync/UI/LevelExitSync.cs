@@ -5,6 +5,7 @@ using dc;
 using dc.en;
 using dc.en.inter;
 using dc.en.inter.door;
+using dc.en.inter.exit;
 using dc.h2d;
 using dc.pr;
 using dc.ui;
@@ -169,7 +170,14 @@ public class LevelExitSync :
 
     private void Hook_Exit_onActivate(Hook_Exit.orig_onActivate orig, Exit self, Hero by, bool inf)
     {
-        HandleExitTargetActivate(self, by, () => orig(self, by, inf), null);
+        if (self is RockDoorWithCultistStatues door && !_suppressDoorActivateHook &&
+            LobbySession.NetRef is { IsAlive: true, HasRemote: true } &&
+            (WorldSync.IsMainLevelTransitionActive || !IsEntityInsideExitCircle(by, door) ||
+             !CliffPassage.PrepareInteraction(door, by))) return;
+
+        // A locked Exit can be interacted with. Vanilla only plays its closed-door
+        // cinematic in that case (e.g. the Cultist door to Undying Shores).
+        HandleExitTargetActivate(self, by, () => orig(self, by, inf), static door => !door.locked);
     }
 
     private FallToLevelTrigger? _waitingFall;
@@ -310,6 +318,10 @@ public class LevelExitSync :
             return;
         }
 
+        // A spectator follows the surviving voters on commit and never casts a vote.
+        if (WorldSync.IsLocalPlayerDowned())
+            return;
+
         if (target is not FallToLevelTrigger && !IsEntityInsideExitCircle(localHero, target))
         {
             origActivate();
@@ -405,12 +417,15 @@ public class LevelExitSync :
         }
         else
             nearestTarget = FindNearestExitTarget(hero, currentLevel, out insideCircle);
+        var previousDoorKey = _localDoorKey;
         if (ApplyNearestExitSelection(nearestTarget, insideCircle))
             MarkExitUiStateDirty();
         if (nearestTarget != null)
             EnsureDoorVisual(nearestTarget);
 
-        if (_localPressed && (!_localInsideCircle || string.IsNullOrEmpty(_localDoorKey)))
+        // A vote belongs only to the open door the local player actually pressed.
+        if (_localPressed && (WorldSync.IsLocalPlayerDowned() || !_localInsideCircle || string.IsNullOrEmpty(_localDoorKey) ||
+                              previousDoorKey != _localDoorKey || nearestTarget is Exit { locked: true }))
         {
             _localPressed = false;
             _transitionDoorKey = string.Empty;
@@ -446,6 +461,13 @@ public class LevelExitSync :
         UpdateExitPointer(net);
     }
 
+    private static bool PrepareAgreedExit(Entity target)
+    {
+        if (target is RockDoorWithCultistStatues door && WorldSync.IsLocalPlayerDowned())
+            return CliffPassage.Follow(door);
+        return target is not Exit { locked: true };
+    }
+
     /// <summary>
     /// Gate between "the rendezvous is satisfied" and "actually go through the door".
     /// </summary>
@@ -465,6 +487,9 @@ public class LevelExitSync :
 
         if (net.IsHost)
         {
+            if (!PrepareAgreedExit(target))
+                return false;
+
             // Publish exactly one commit after every guest has the same executable seed.
             if (target is BossRushDoor door)
             {
@@ -594,6 +619,11 @@ public class LevelExitSync :
 
                 net.LastExitSequence = commit.Sequence;
                 _clientAwaitingCommitSinceTicks = 0;
+                if (!PrepareAgreedExit(target))
+                {
+                    _log.Warning("[ExitSync] Rejected transition seq={Sequence} to a locked exit", commit.Sequence);
+                    return;
+                }
                 _log.Information(
                     "[ExitSync] Applying host transition commit seq={Sequence} door={DoorCx}:{DoorCy} to={Dest}",
                     commit.Sequence,

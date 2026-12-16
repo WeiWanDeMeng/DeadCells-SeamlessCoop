@@ -437,17 +437,19 @@ public sealed partial class NetNode
         }
     }
 
-    public bool TryGetRemoteSkin(int userId, out string? skin)
+    public bool TryGetRemoteCosmetics(int userId, out string? skin, out string? head)
     {
         lock (_sync)
         {
             if (userId > 0 && _remotes.TryGetValue(userId, out var state) && state.HasRemote)
             {
                 skin = state.Skin;
-                return !string.IsNullOrWhiteSpace(skin);
+                head = state.Head;
+                return true;
             }
 
             skin = null;
+            head = null;
             return false;
         }
     }

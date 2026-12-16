@@ -59,9 +59,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var x = GetWorldX(mob);
             var y = GetWorldY(mob);
             var dir = NormalizeDir(mob.dir);
-            var encodedSkill = Uri.EscapeDataString(skillId);
             var reqTarget = requiresTargetInArea ? 1 : 0;
             var dataVal = data ?? 0;
+            if (mob is dc.en.mob.Pitcher pitcher &&
+                skillId is OldSkillPreparePacketPrefix + "throwHardy" or MushroomRelease)
+            {
+                dataVal = EncodeMushroomThrow(pitcher, ref skillId);
+                if (dataVal <= 0) return;
+            }
+            var encodedSkill = Uri.EscapeDataString(skillId);
             if (skillId is OldSkillPreparePacketPrefix + "rotor" or OldSkillChargeCompletePacketPrefix + "rotor" &&
                 RotorAngle(mob.getOldSkill("rotor".AsHaxeString()))?.getDyn(0) is double angle &&
                 angle is >= 0 and <= 6.283186)

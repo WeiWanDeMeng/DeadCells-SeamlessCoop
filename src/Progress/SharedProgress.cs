@@ -225,6 +225,8 @@ internal static class SharedProgress
     internal static bool Borrows(WorldGate gate) => gate != WorldGate.None &&
         CurrentAccess() is { } access && (access.BorrowedGates(_ownedGates) & gate) != 0;
     internal static bool BorrowsGardenBridge => Borrows(WorldGate.GardenBridge);
+    internal static bool CanVisitCliff => Borrows(WorldGate.Cliff) ||
+        (_book?.HasCliffPass == true && _session is { IsAlive: true } && ReferenceEquals(_session, LobbySession.NetRef));
 
     internal static bool AllowsRune(ItemMetaManager meta, string id) =>
         CurrentAccess() is { } access && access.AllowsRune(id) &&
@@ -297,6 +299,7 @@ internal static class SharedProgress
             var run = new RunKey(launch.SessionId, launch.RunId, GameDataSync.Seed, node.Attempt);
             if (node.Progress.Take(run) is { } delta)
             {
+                bool hadCliffPass = _book.HasCliffPass;
                 int n = _book.Apply(delta, (key, stage) =>
                 {
                     if ((key[0] == 'p' && !GameProfile.SharePermanent(key[2..])) || !ApplyChecked(key, stage))
@@ -306,6 +309,7 @@ internal static class SharedProgress
                     _ownedGates |= gate;
                     return true;
                 });
+                if (!hadCliffPass && _book.HasCliffPass) _pendingUnlocks |= WorldGate.Cliff;
                 if (n > 0) MultiplayerUI.PushSystemMessage($"已同步 {n} 项合作进度", 3, 1);
             }
             if (_pendingUnlocks != WorldGate.None && VisitGates.OpenExisting(_profile.User, _pendingUnlocks))

@@ -500,7 +500,7 @@ public sealed partial class NetNode
         return true;
     }
 
-    /// <summary>Parse hit|life, hit|life|damageHint[|room] or hit|life|wear|room|guard.</summary>
+    /// <summary>Parse HP snapshots, shield wear and individual guest strikes.</summary>
     private static bool TryParseMobHitEvent(string ev, int index, double x, double y, int userId, string? mobType, int generation, out MobHit hit)
     {
         hit = default;
@@ -521,11 +521,41 @@ public sealed partial class NetNode
         int room = 0;
         if (parts.Length > 3 && !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out room))
             return false;
-        var guardOnly = parts.Length == 5;
-        if (parts.Length > 5 || guardOnly && (parts[4] != "guard" || !double.IsFinite(damageHint) || damageHint <= 0))
-            return false;
+        if (parts.Length > 5 && parts.Length != 10) return false;
+        bool guardOnly = false;
+        var perks = ExecutionPerks.None;
+        HitSource source = default;
+        if (parts.Length >= 5)
+        {
+            if (!double.IsFinite(damageHint) || damageHint <= 0) return false;
+            switch (parts[4])
+            {
+                case "guard" when parts.Length == 5: guardOnly = true; break;
+                case "strike" when parts.Length == 10: break;
+                case { Length: 2 or 3 } tag when tag[0] == 'p':
+                    if (!byte.TryParse(tag.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var flags) ||
+                        flags is 0 or > 15) return false;
+                    perks = (ExecutionPerks)flags;
+                    if ((perks & (ExecutionPerks.CollectorDirect | ExecutionPerks.CollectorBuff)) == ExecutionPerks.CollectorBuff)
+                        return false;
+                    break;
+                default: return false;
+            }
+        }
+        if (parts.Length == 10)
+        {
+            var culture = CultureInfo.InvariantCulture;
+            if (!int.TryParse(parts[5], NumberStyles.None, culture, out var tier) ||
+                parts[6] is not ("0" or "1" or "x" or "d0" or "d1") ||
+                !double.TryParse(parts[7], NumberStyles.Float, culture, out var bonus) ||
+                !double.TryParse(parts[8], NumberStyles.Float, culture, out var extra) ||
+                !double.TryParse(parts[9], NumberStyles.Float, culture, out var add)) return false;
+            source = new(tier, parts[6] is "1" or "d1" or "x", bonus, extra, add,
+                ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1");
+            if (!source.Valid) return false;
+        }
         hit = new MobHit(userId, index, life, x, y, mobType ?? string.Empty, generation, damageHint, room)
-            { GuardOnly = guardOnly };
+            { GuardOnly = guardOnly, Perks = perks, Source = source };
         return true;
     }
 

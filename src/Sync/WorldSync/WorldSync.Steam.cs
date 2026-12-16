@@ -7,8 +7,7 @@ namespace SeamlessCoop
 {
     public partial class WorldSync
     {
-        private static readonly object s_steamCallbackPumpLock = new();
-        private static int s_steamCallbackShutdown;
+        internal static readonly SteamCallGate SteamCalls = new();
         private static bool s_steamProcessExitHookInstalled;
         private static bool s_steamMainThreadPumpLogged;
 
@@ -29,7 +28,7 @@ namespace SeamlessCoop
 
         private static void TryDeferredSteamOverlayCallbackRegistration()
         {
-            if (!s_steamOverlayCallbackPending || (s_steamOverlayJoinCallback != null && s_steamRichPresenceJoinCallback != null))
+            if (SteamCalls.Blocked || !s_steamOverlayCallbackPending || (s_steamOverlayJoinCallback != null && s_steamRichPresenceJoinCallback != null))
                 return;
             if (s_steamOverlayCallbackRetryCount >= SteamOverlayCallbackMaxRetries)
             {
@@ -146,17 +145,13 @@ namespace SeamlessCoop
 
         internal static bool TryRunSteamCallbacksSerialized()
         {
-            if (Volatile.Read(ref s_steamCallbackShutdown) != 0 ||
-                Environment.HasShutdownStarted ||
-                AppDomain.CurrentDomain.IsFinalizingForUnload())
-            {
-                return false;
-            }
-            if (!Monitor.TryEnter(s_steamCallbackPumpLock))
+            if (!Monitor.TryEnter(SteamCalls.Sync))
                 return false;
 
             try
             {
+                if (SteamCalls.Blocked || AppDomain.CurrentDomain.IsFinalizingForUnload())
+                    return false;
                 SteamAPI.RunCallbacks();
                 return true;
             }
@@ -167,7 +162,7 @@ namespace SeamlessCoop
             }
             finally
             {
-                Monitor.Exit(s_steamCallbackPumpLock);
+                Monitor.Exit(SteamCalls.Sync);
             }
         }
 
@@ -211,26 +206,10 @@ namespace SeamlessCoop
             return TryEnsureSteamApiInitialized(source, logFailure: true);
         }
 
-        internal static T RunSteamNetworkingSerialized<T>(Func<T> action)
-        {
-            if (action == null)
-                throw new ArgumentNullException(nameof(action));
-
-            lock (s_steamCallbackPumpLock)
-                return action();
-        }
-
-        internal static void RunSteamNetworkingSerialized(Action action)
-        {
-            if (action == null)
-                return;
-
-            lock (s_steamCallbackPumpLock)
-                action();
-        }
-
         private static bool TryEnsureSteamApiInitialized(string source, bool logFailure)
         {
+            if (SteamCalls.Blocked)
+                return false;
             if (s_steamApiReady)
                 return true;
 
@@ -240,8 +219,10 @@ namespace SeamlessCoop
             try
             {
 
-                lock (s_steamCallbackPumpLock)
+                lock (SteamCalls.Sync)
                 {
+                    if (SteamCalls.Blocked)
+                        return false;
                     if (s_steamApiReady)
                         return true;
                     if (SteamAPI.Init())
@@ -268,7 +249,7 @@ namespace SeamlessCoop
 
         private static void TryPollSteamOverlayJoinFromLaunchData()
         {
-            if (!s_steamApiReady)
+            if (SteamCalls.Blocked || !s_steamApiReady)
                 return;
 
             var nowTicks = Environment.TickCount64;
@@ -313,10 +294,8 @@ namespace SeamlessCoop
         /// </summary>
         private static void StartSteamCallbackPumpTimer()
         {
-            if (Volatile.Read(ref s_steamCallbackShutdown) != 0)
+            if (SteamCalls.Blocked)
                 return;
-
-            EnsureSteamProcessExitHook();
 
             // Never call SteamAPI.RunCallbacks from a ThreadPool timer. Dead Cells can invalidate its
             // Steam pipe during level/main-menu teardown while that timer is still alive; the native
@@ -336,7 +315,7 @@ namespace SeamlessCoop
         {
             if (s_steamProcessExitHookInstalled)
                 return;
-            lock (s_steamCallbackPumpLock)
+            lock (SteamCalls.Sync)
             {
                 if (s_steamProcessExitHookInstalled)
                     return;
@@ -345,29 +324,44 @@ namespace SeamlessCoop
             }
         }
 
-        /// <summary>
-        /// Idempotent multiplayer teardown safe to call from a shutdown hook. It only touches
-        /// managed network state - never Dead Cells objects - because by the time this runs the
-        /// game's own objects may already be destroyed.
-        /// </summary>
-        internal static void ShutdownMultiplayerForProcessExit(string reason)
+        private static bool OnBootExit(dc.Hook_Boot.orig_onExit orig, dc.Boot self)
         {
+            if (!SteamCalls.RequestExit(() => orig(self))) return false;
+            ShutdownMultiplayerForProcessExit("boot_exit");
+            return true;
+        }
+
+        // ModCore broadcasts this before SteamAPI.Shutdown, including exit paths
+        // that bypass Boot.onExit. Returning to the title screen fires neither.
+        public void OnGameExit() => ShutdownMultiplayerForProcessExit("game_exit");
+
+        private static void OnSteamProcessExit(object? sender, EventArgs e) =>
+            ShutdownMultiplayerForProcessExit("process_exit");
+
+        private static int s_multiplayerShutdownStarted;
+
+        private static void ShutdownMultiplayerForProcessExit(string reason)
+        {
+            // Drain any native call before the engine unloads the pipe. Never
+            // join network tasks while owning the lock they use for Steam.
+            SteamCalls.Stop();
             if (Interlocked.Exchange(ref s_multiplayerShutdownStarted, 1) != 0)
                 return;
+            var timer = Interlocked.Exchange(ref s_steamCallbackPumpTimer, null);
+            try { timer?.Dispose(); } catch { }
 
-            try
-            {
-                var node = LobbySession.NetRef ?? _net;
-                LobbySession.NetRef = null;
-                _net = null;
-                node?.Dispose();
-            }
-            catch
-            {
-                // Never let shutdown cleanup throw out of a ProcessExit handler.
-            }
+            var published = LobbySession.NetRef;
+            LobbySession.NetRef = null;
+            var node = Interlocked.Exchange(ref _net, null);
+            try { node?.Dispose(); } catch { }
+            if (!ReferenceEquals(published, node))
+                try { published?.Dispose(); } catch { }
 
             try { MainThreadPump.ClearPendingNetworkMainThreadActions(); } catch { }
+            try { s_steamOverlayJoinCallback?.Dispose(); } catch { }
+            try { s_steamRichPresenceJoinCallback?.Dispose(); } catch { }
+            s_steamOverlayJoinCallback = null;
+            s_steamRichPresenceJoinCallback = null;
 
             try
             {
@@ -378,30 +372,5 @@ namespace SeamlessCoop
             }
         }
 
-        private static int s_multiplayerShutdownStarted;
-
-        private static void OnSteamProcessExit(object? sender, EventArgs e)
-        {
-            Interlocked.Exchange(ref s_steamCallbackShutdown, 1);
-            var timer = Interlocked.Exchange(ref s_steamCallbackPumpTimer, null);
-            try { timer?.Dispose(); } catch { }
-
-            // Tear the network node down BEFORE the Steam callback wrappers are released.
-            // Without this the receive/keep-alive tasks were still live when the runtime began
-            // unloading: they could call into a disposed Steam pipe or a destroyed game object,
-            // which on Linux/Proton surfaces as a crash report on an otherwise normal exit.
-            ShutdownMultiplayerForProcessExit("process_exit");
-
-            // Do not dispose callback wrappers while another timer/game-thread pump is inside
-            // SteamAPI.RunCallbacks. That shutdown race can execute managed callback code after
-            // the runtime has started tearing down.
-            lock (s_steamCallbackPumpLock)
-            {
-                try { s_steamOverlayJoinCallback?.Dispose(); } catch { }
-                try { s_steamRichPresenceJoinCallback?.Dispose(); } catch { }
-                s_steamOverlayJoinCallback = null;
-                s_steamRichPresenceJoinCallback = null;
-            }
-        }
     }
 }

@@ -204,6 +204,25 @@ public sealed partial class NetNode
         }
     }
 
+    [Flags]
+    internal enum ExecutionPerks : byte
+    {
+        None = 0,
+        NoMercy = 1,
+        Assassin = 2,
+        CollectorDirect = 4,
+        CollectorBuff = 8
+    }
+
+    // The sender already rolled its weapon. These are just the attacker's
+    // contributions to the native damage formula, before target mitigation.
+    internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
+        bool ExtraDamage = false, bool Direct = false)
+    {
+        internal bool Valid => Tier is >= 0 and <= 255 &&
+            Bonus is >= -1 and <= 1000 && Extra is > 0 and <= 1000 && Add is >= 0 and <= 100000000;
+    }
+
     public readonly struct MobHit
     {
         internal long HealthOrder { get; init; }
@@ -216,6 +235,8 @@ public sealed partial class NetNode
         public readonly string Type;
         public readonly double DamageHint;
         public bool GuardOnly { get; init; }
+        internal ExecutionPerks Perks { get; init; }
+        internal HitSource Source { get; init; }
         public readonly int Room;
 
         public MobHit(int userId, int mobIndex, int hp, double x, double y, string type = "", int generation = 0, double damageHint = 0.0, int room = 0)

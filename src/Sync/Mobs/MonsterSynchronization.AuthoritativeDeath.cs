@@ -10,6 +10,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         // Retain only value snapshots until the level changes. No periodic traffic after
         // the initial burst. A late interest or hit from a sleeping client re-arms it.
         private static readonly Dictionary<int, HostDeathTombstone> RetiredHostMobs = new();
+        private static readonly Dictionary<int, DeathObservation> UnboundDeathObservations = new();
+
+        private static DeathObservation ObserveDeath()
+        {
+            var hero = WorldSync.me;
+            return new(MobRoom(hero?._level), hero is { curseCounter: > 0 });
+        }
 
         private static bool RequestRetiredMobDeathLocked(int id, int generation)
         {
@@ -170,7 +177,17 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         // states. A sleeping replica can wake long after the host has stopped resending.
         private static bool IsPendingReplicaDeath(Mob mob)
         {
-            lock (Sync) return s_pendingCulledMobDeaths.Contains(mob);
+            lock (Sync)
+            {
+                if (s_pendingReplicaDeaths.Count == 0) return false;
+                if (MobToId.TryGetValue(mob, out var id))
+                    return s_pendingReplicaDeaths.TryGetValue(id, out var death) && death.Matches(mob);
+                // Transient callback wrappers and actors already unregistered by
+                // native code may lack a reverse mapping. Never match by position.
+                foreach (var pending in s_pendingReplicaDeaths.Values)
+                    if (pending.Matches(mob)) return true;
+                return false;
+            }
         }
 
         private static void QueueReplicaDeath(Mob mob, int syncId = 0)
@@ -179,10 +196,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             lock (Sync)
             {
                 if (syncId <= 0 && !TryGetMobSyncId(mob, out syncId)) return;
-                if (syncId <= 0 || s_levelIdentityToken <= 0) return;
+                if (syncId <= 0 || s_levelIdentityToken <= 0 || s_pendingReplicaDeaths.ContainsKey(syncId)) return;
+                if (IdToMob.TryGetValue(syncId, out var owner))
+                {
+                    if (!WorldSync.SameRuntimeObject(mob, owner)) return;
+                    mob = owner;
+                }
+                var observation = UnboundDeathObservations.Remove(syncId, out var early) ? early : ObserveDeath();
+                s_pendingReplicaDeaths.Add(syncId, new(syncId, mob, WorldSync.SameRuntimeObject)
+                {
+                    Observation = observation
+                });
                 s_clientMobLifecycle.MarkDead(s_levelIdentityToken, syncId);
                 RemoveClientMobTombstoneLocked(syncId, "confirmed_death");
-                if (!s_pendingCulledMobDeaths.Add(mob)) return;
                 clientMobTargets.Remove(mob);
                 clientMobHealth.Remove(mob);
                 clientCachedAttackTargetByMob.Remove(mob);
@@ -202,14 +228,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             lock (Sync)
             {
                 s_earlyMobDeaths.Expire(Environment.TickCount64);
-                if (s_pendingCulledMobDeaths.Count == 0) return;
-                s_pendingCulledMobDeathsScratch.Clear();
-                s_pendingCulledMobDeathsScratch.AddRange(s_pendingCulledMobDeaths);
+                if (s_pendingReplicaDeaths.Count == 0) return;
+                s_pendingReplicaDeathsScratch.Clear();
+                s_pendingReplicaDeathsScratch.AddRange(s_pendingReplicaDeaths.Values);
             }
 
             double frame = GetCurrentFrame(null);
-            foreach (var mob in s_pendingCulledMobDeathsScratch)
+            foreach (var death in s_pendingReplicaDeathsScratch)
             {
+                var mob = death.Actor;
                 try
                 {
                     // currentLevel anchors the whole generation, including the
@@ -217,27 +244,43 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     // the local hero enters, then complete the normal death once.
                     if (mob.destroyed || !DoesLevelMatchCurrentIdentityLocked(mob._level))
                     {
-                        ClearPendingClientAuthoritativeDeath(mob);
+                        ClearPendingClientAuthoritativeDeath(death);
                         continue;
                     }
-                    if (!IsInHeroRoom(mob)) continue;
+                    if (death.AttemptedAt == null && !death.LootPlaced && death.Observation.Loot is { } loot &&
+                        mob._level.map is { } map && loot.X < map.wid && loot.Y < map.hei)
+                    {
+                        // A sleeping replica can still be at its spawn point. Let
+                        // normal culling wake it near the host's actual loot cell.
+                        if (IsMobCulledLocally(mob)) mob.setPosCase(loot.X, loot.Y, .5, 1);
+                        death.LootPlaced = true;
+                    }
+                    if (!IsInHeroRoom(mob))
+                    {
+                        // Leaving before a sleeping death has settled must not
+                        // bank a personal kill for the next visit.
+                        death.Observation = death.Observation with { HeroRoom = -1 };
+                        continue;
+                    }
                     if (mob.life != 0) mob.life = 0;
-                    if (s_pendingCulledMobDeathFirstFrame.TryGetValue(mob, out var attempted))
+                    if (death.AttemptedAt is { } attempted)
                     {
                         // A scripted early return or exception must not leave a hostile
                         // zero-HP actor. Do not repeat loot, kill counts or death effects.
                         if (frame - attempted < 24) continue;
-                        s_pendingCulledMobDeathFirstFrame[mob] = frame;
+                        death.AttemptedAt = frame;
                         RunWithAuthoritativeClientMobDie(mob, () => mob.destroy());
                     }
                     else
                     {
                         if (IsMobCulledLocally(mob)) continue;
-                        s_pendingCulledMobDeathFirstFrame[mob] = frame;
+                        death.AttemptedAt = frame;
                         RunWithAuthoritativeClientMobDie(mob, () =>
                             RunWithSuppressedMobDieSend(() =>
                             {
                                 if (mob.onDieDone) return;
+                                if (death.LootPlaced && death.Observation.Loot is { } cell)
+                                    mob.lastStablePt = new dc.tool.CPoint(cell.X, cell.Y);
                                 // A remote kill can arrive without any local attack. AmazonBase
                                 // reads lastAtkData.sourceWeapon before granting the final loot.
                                 // Supply no weapon or killer, and keep any real local hit intact.
@@ -246,22 +289,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                                 mob.onDie();
                             }));
                     }
-                    if (mob.destroyed) ClearPendingClientAuthoritativeDeath(mob);
+                    if (mob.destroyed) ClearPendingClientAuthoritativeDeath(death);
                 }
                 catch (Exception ex)
                 {
                     Log.Debug(ex, "[MobSync] incomplete replica death, retaining for cleanup");
                 }
             }
-            s_pendingCulledMobDeathsScratch.Clear();
+            s_pendingReplicaDeathsScratch.Clear();
         }
 
-        private static void ClearPendingClientAuthoritativeDeath(Mob mob)
+        private static void ClearPendingClientAuthoritativeDeath(ReplicaDeath<Mob> death)
         {
             lock (Sync)
             {
-                s_pendingCulledMobDeaths.Remove(mob);
-                s_pendingCulledMobDeathFirstFrame.Remove(mob);
+                if (s_pendingReplicaDeaths.TryGetValue(death.Id, out var current) && ReferenceEquals(current, death))
+                    s_pendingReplicaDeaths.Remove(death.Id);
             }
         }
     }

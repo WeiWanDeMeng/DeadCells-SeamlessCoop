@@ -42,8 +42,9 @@ public sealed partial class NetNode
         }
         if (_useSteamTransport)
         {
-            if (_steamHostId.m_SteamID != 0UL)
-                _steamBridge?.TryClosePeer(_steamHostId.m_SteamID);
+            // Stop the reader and heartbeat now. The main-thread disconnect
+            // notification owns final disposal and closes the peer once.
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         }
         else
         {

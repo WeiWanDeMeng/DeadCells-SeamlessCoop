@@ -81,13 +81,7 @@ internal static class BeholderArenaSync
         if (net == null || !net.IsAlive)
             return native;
 
-        if (net.IsHost)
-        {
-            // Observe only. The host's own fight is untouched; we just remember what it decided so
-            // the state can be published with the boss snapshot.
-            Remember(HostVulnerable, self, native);
-            return native;
-        }
+        if (net.IsHost) return native;
 
         // Client: the host is authoritative. Returning the host's value in BOTH directions is
         // deliberate. Clamping only to false would stop the client from landing hits (and therefore
@@ -98,6 +92,18 @@ internal static class BeholderArenaSync
             return box.Value;
 
         return native;
+    }
+
+    // v35 reads bHidden, the native damage lock and isDying here. No
+    // player has to swing at the boss to open the next damage window.
+    internal static bool ObserveVulnerability(Beholder boss)
+    {
+        if (boss.destroyed || boss.life <= 0 || boss.cd?.fastCheck == null ||
+            boss._level?.game?.hero is not { } hero) return false;
+        var vulnerable = boss.canBeHitBy(hero);
+        if (HostVulnerable.TryGetValue(boss, out var last) && last.Value == vulnerable) return false;
+        Remember(HostVulnerable, boss, vulnerable);
+        return true;
     }
 
     private static void Hook_Beholder_setPlatformsState(Hook_Beholder.orig_setPlatformsState orig, Beholder self, bool state)

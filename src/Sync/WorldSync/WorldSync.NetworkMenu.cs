@@ -46,6 +46,20 @@ namespace SeamlessCoop
             StartClientWithSteamTransport(hostSteamId);
         }
 
+        // Called on the game thread. Transport ownership ends immediately,
+        // even while a disconnected guest is still counting down to the title
+        // screen. Keep the client save guard intact until normal world teardown.
+        internal static void ReleaseNetworkSession(NetNode? node)
+        {
+            if (node == null) return;
+            try { node.Dispose(); }
+            finally
+            {
+                if (ReferenceEquals(LobbySession.NetRef, node)) LobbySession.NetRef = null;
+                Interlocked.CompareExchange(ref _net, null, node);
+            }
+        }
+
         private void StartHostCore(Action createHost)
         {
             if (_netRole == NetRole.Client)
@@ -56,8 +70,7 @@ namespace SeamlessCoop
                 GameDataSync.SwapToLocalSerializerSync();
             }
 
-            _net?.Dispose();
-            LobbySession.NetRef = null;
+            ReleaseNetworkSession(_net);
             ResetNetworkState();
             createHost();
             // Publish the newly-created node immediately. Its accept/connect loops start inside the
@@ -80,8 +93,7 @@ namespace SeamlessCoop
 
         private void StartClientCore(Action createClient)
         {
-            _net?.Dispose();
-            LobbySession.NetRef = null;
+            ReleaseNetworkSession(_net);
             var main = dc.Main.Class.ME;
             if (main?.user != null)
                 GameDataSync.RestoreOriginalUserState(main.user, true);
@@ -140,28 +152,30 @@ namespace SeamlessCoop
         public void StopNetworkFromMenu()
         {
             var roleBeforeStop = _netRole;
-            if (roleBeforeStop == NetRole.Client)
+            var node = _net;
+            try
             {
-                Logger.Information("[NetMod] Disconnecting client from host...");
-                _net?.SendControlAndFlush("BYE", 500);
-                var localUser = dc.Main.Class.ME?.user ?? game?.user;
-                if (localUser != null)
-                    GameDataSync.RestoreOriginalUserState(localUser, clearRemote: true);
-                GameDataSync.SwapToLocalSerializerSync();
+                if (roleBeforeStop == NetRole.Client)
+                {
+                    Logger.Information("[NetMod] Disconnecting client from host...");
+                    node?.SendControlAndFlush("BYE", 500);
+                    var localUser = dc.Main.Class.ME?.user ?? game?.user;
+                    if (localUser != null)
+                        GameDataSync.RestoreOriginalUserState(localUser, clearRemote: true);
+                    GameDataSync.SwapToLocalSerializerSync();
+                }
+                else if (roleBeforeStop == NetRole.Host)
+                {
+                    Logger.Information("[NetMod] Disposing host server...");
+                    node?.SendControlAndFlush("KICK", 500);
+                }
             }
-            else if (roleBeforeStop == NetRole.Host)
+            finally
             {
-                Logger.Information("[NetMod] Disposing host server...");
-                _net?.SendControlAndFlush("KICK", 500);
+                ReleaseNetworkSession(node);
             }
 
-            _net?.Dispose();
-            // Invalidate the public session reference before draining/resetting queues. Otherwise
-            // a late callback from the disposed node can still pass IsCurrentNetworkSession and
-            // repopulate the just-cleared state.
-            LobbySession.NetRef = null;
             ResetNetworkState();
-            _net = null;
             _netRole = NetRole.None;
             LobbySession.SetRole(_netRole);
             ConnectionUI.NotifyConnectionsChanged();

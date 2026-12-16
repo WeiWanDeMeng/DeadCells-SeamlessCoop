@@ -16,6 +16,137 @@ namespace SeamlessCoop
 {
     public partial class WorldSync
     {
+        // Lighthouse has three independent battles on a single level. Use the
+        // local trigger for each one, including when a guest gets there first.
+        internal int SyncServantEntrance(int requested)
+        {
+            if (levelId != "Lighthouse") return 0;
+            var game = dc.pr.Game.Class.ME;
+            if (game?.curCine is { destroyed: false } cine)
+                return cine switch
+                {
+                    StartAmazonSurvivalBossFight => 1,
+                    StartAmazonTacticBossFight => 2,
+                    StartAmazonBrutalBossFight => 3,
+                    _ => 0
+                };
+            if (requested == 0 || game?.hero is not { destroyed: false } hero ||
+                GameHasAnyCinematic(game) || !SameRuntimeObject(hero._level, game.curLevel) ||
+                game.curLevel.map?.id?.ToString() != "Lighthouse" || game.curLevel.entities is not { } entities)
+                return 0;
+            var eventId = requested switch
+            {
+                1 => "startAmazonSurvivalBossFight",
+                2 => "startAmazonTacticBossFight",
+                _ => "startAmazonBrutalBossFight"
+            };
+            // Lighthouse does not populate entitiesByClass for HiddenTrigger.
+            // This lookup only runs while the next arena entry is pending.
+            for (int i = 0; i < entities.length; i++)
+            {
+                if (entities.getDyn(i) is not HiddenTrigger { destroyed: false } trigger ||
+                    trigger.genericEventId?.ToString() != eventId) continue;
+                if (trigger.used) return requested;
+                // Let the level update the manager's current room before
+                // activating the trigger. Triggering inline can leave a sister
+                // waiting on a platform in the previous room indefinitely.
+                if (hero.cx != trigger.cx || hero.cy != trigger.cy)
+                {
+                    hero.cancelVelocities();
+                    hero.setPosCase(trigger.cx, trigger.cy, null, null);
+                }
+                break;
+            }
+            return 0;
+        }
+
+        private int _medusaGeneration;
+        private bool _medusaIntroSeen, _medusaActive;
+
+        // Medusa is an optional room in the castle. The first player to finish
+        // the intro starts combat. Never snap a hero who is elsewhere on the map.
+        internal bool SyncMedusaEntrance(int generation, NetNode net)
+        {
+            if (generation <= 0 || levelId != "DookuCastleHard") return false;
+            if (generation != _medusaGeneration)
+            {
+                _medusaGeneration = generation;
+                _medusaIntroSeen = _medusaActive = false;
+            }
+            if (_medusaActive) return true;
+            var game = dc.pr.Game.Class.ME;
+            if (game?.curCine is EnterRoomMedusa { destroyed: false })
+            {
+                _medusaIntroSeen = true;
+                return false;
+            }
+            if (!_medusaIntroSeen && !net.MedusaStarted(generation)) return false;
+            // The host may be in a ZDoor while both guests fight on the main
+            // floor. game.curLevel would then refer to the wrong entity list.
+            var level = Mobs.MobsSynchronization.MobsSynchronization.LevelForMobRoom(0);
+            if (level?.map?.id?.ToString() != "DookuCastleHard" || level.entities is not { } entities)
+                return false;
+            bool hasTrigger = false;
+            for (int i = 0; i < entities.length; i++)
+            {
+                var entity = entities.getDyn(i);
+                if (entity is HiddenTrigger marker && marker.genericEventId?.ToString() == "roomMedusa")
+                    hasTrigger = true;
+                if (entity is not dc.en.mob.Medusa { destroyed: false, life: > 0 } boss)
+                    continue;
+                if (!boss.isReady())
+                {
+                    if (!net.MedusaStarted(generation)) return false;
+                    // Apply the combat portion of EnterRoomMedusa without
+                    // stealing the local camera, moving the hero or closing the door.
+                    boss.unlockAi();
+                    boss.setReady();
+                }
+                _medusaActive = true;
+                if (!_medusaIntroSeen) SetMedusaSeal(level, false);
+                return true;
+            }
+            // Returning after a victory leaves only the trigger on this floor.
+            _medusaActive = hasTrigger && net.MedusaStarted(generation);
+            return _medusaActive;
+        }
+
+        private bool JoinActiveMedusa(HiddenTrigger trigger, Hero hero)
+        {
+            if (levelId != "DookuCastleHard" || !SameRuntimeObject(hero, me) ||
+                !SameRuntimeObject(hero._level, trigger._level) || LobbySession.NetRef is not { IsAlive: true } net ||
+                !net.MedusaStarted(_medusaGeneration)) return false;
+            if (trigger.used) return true;
+            trigger.used = true;
+            // The boss may have died before this hero reached the room.
+            var entities = trigger._level.entities;
+            for (int i = 0; i < entities.length; ++i)
+            {
+                if (entities.getDyn(i) is not dc.en.mob.Medusa { destroyed: false, life: > 0, onDieDone: false }) continue;
+                SetMedusaSeal(trigger._level, true);
+                break;
+            }
+            return true;
+        }
+
+        private static void SetMedusaSeal(Level level, bool close)
+        {
+            var actors = level.entities;
+            for (int i = 0; i < actors.length; i++)
+            {
+                if (actors.getDyn(i) is not dc.en.inter.door.BossDoor { destroyed: false } door) continue;
+                if (close)
+                {
+                    if (!door.locked || !door._closed) door.closeAndLock(null!);
+                }
+                else if (door.locked || door._closed)
+                {
+                    int direction = 1;
+                    door.openAndUnlock(ref direction);
+                }
+            }
+        }
+
         private void DetectAndSendBossCine()
         {
             if (_netRole == NetRole.None || _net == null || !_net.IsAlive)
@@ -616,7 +747,8 @@ namespace SeamlessCoop
 
             try
             {
-                return BossPhaseTransitionCineTypeNames.Contains(cine.GetType().Name ?? string.Empty);
+                return BossPhaseTransitionCineTypeNames.Contains(cine.GetType().Name ?? string.Empty) ||
+                       Mobs.MobsSynchronization.MobsSynchronization.IsKeeperTransition(cine);
             }
             catch
             {
@@ -626,7 +758,8 @@ namespace SeamlessCoop
 
         /// <summary>Intro OR mid-fight transformation: cines during which the local cine script owns the boss.</summary>
         private static bool IsBossOwnedCinematic(dc.GameCinematic? cine)
-            => IsBossIntroCinematic(cine) || IsBossPhaseTransitionCinematic(cine);
+            => cine is EnterRoomMedusa || IsBossIntroCinematic(cine) || IsBossPhaseTransitionCinematic(cine) ||
+               cine != null && Mobs.MobsSynchronization.MobsSynchronization.IsServantTransition(cine);
 
         private bool TryCreateBossCinematicDirectly(
             Level level,

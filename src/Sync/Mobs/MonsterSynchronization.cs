@@ -99,7 +99,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static readonly List<PendingClientAffectApply> s_clientAffectAppliesScratch = new();
         private static readonly List<PendingHostStateApply> s_hostStateAppliesScratch = new();
         private static readonly List<PendingMobHitApply> s_pendingMobHitAppliesScratch = new();
-        private static readonly List<Mob> s_pendingCulledMobDeathsScratch = new();
+        private static readonly List<ReplicaDeath<Mob>> s_pendingReplicaDeathsScratch = new();
         private static readonly List<NetNode.MobHit> s_mobHitMergeScratch = new();
         private static readonly Queue<(int Id, Mob Actor)> s_pendingSpawnHealth = new();
         private static readonly List<PendingClientBossAttack> clientPendingBossAttacks = new();
@@ -114,13 +114,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         // so stale snapshots cannot overwrite a newer authoritative state. Guarded by Sync.
         private static readonly HashSet<int> s_latestPacketSyncIdsScratch = new();
 
-        // Client-side deaths deferred because the mob is culled locally (far from the local hero,
-        // vanilla never proximity-initialized it). Running vanilla onDie() on such a mob leaves a
-        // half-started death sequence that vanilla update null-derefs a frame later (the
-        // "Null access .cx" fatal when the other player kills a mob far away). The real death runs
-        // in Hook_Mob_postUpdate once vanilla itself starts simulating the mob. Guarded by Sync.
-        private static readonly HashSet<Mob> s_pendingCulledMobDeaths = new(ReferenceEqualityComparer.Instance);
-        private static readonly Dictionary<Mob, double> s_pendingCulledMobDeathFirstFrame = new(ReferenceEqualityComparer.Instance);
+        // A host death is terminal for replication. Its local rewards still need
+        // the native onDie callback, potentially through a different HL proxy.
+        private static readonly Dictionary<int, ReplicaDeath<Mob>> s_pendingReplicaDeaths = new();
 
         // entitiesPostCreate can run for several maps while Game.curLevel and the
         // hero are still null. Build the registry then, but keep packets queued
@@ -483,6 +479,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             public readonly bool ReplaySpecialHit;
             public readonly double DamageHint;
             public bool GuardOnly { get; init; }
+            public NetNode.ExecutionPerks Perks { get; init; }
+            public NetNode.HitSource Source { get; init; }
 
             public PendingMobHitApply(Mob mob, int sourceUserId, int previousLife, int targetLife, int targetMaxLife, bool forceDie, int syncId, bool isBoss, bool replaySpecialHit, double damageHint)
             {
@@ -569,6 +567,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_Level.onDispose += Hook_Level_onDispose;
 
             InstallBossAimHooks();
+            InstallBossLevels();
+            InstallTickEntrances();
             dc.en.deco.Hook_CollectorAddDoor.open += OpenCollectorAddDoor;
             Hook_Mob.updateThreat += OnThreatUpdated;
             Hook_Mob.setAttackTarget += Hook_Mob_setAttackTarget;
@@ -580,6 +580,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_Mob.postUpdate += Hook_Mob_postUpdate;
             Hook_Mob.applyAttackResult += Hook_Mob_applyAttackResult;
             InstallImpactHooks();
+            InstallExecutionHooks();
             InstallBossOutros();
             dc.en.mob.Hook_S_Fly.tryToFlee += (orig, fly) =>
             {
@@ -589,6 +590,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return orig(fly);
             };
             Hook_Mob.onDie += Hook_Mob_onDie;
+            InstallRoomDeathHooks();
             Hook_Mob.contactAttack += Hook_Mob_contactAttack;
             Hook_Mob.onTouch += Hook_Mob_onTouch;
             Hook_Mob.queueAttack += Hook_Mob_queueAttack;
@@ -649,7 +651,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
 
             var generation = TryGetCurrentLevelIdentityToken(out var token) ? token : 0;
-            net.TickBossScene(generation, WorldSync.IsLocalBossIntroCineActive());
+            var stage = WorldSync.Instance?.SyncServantEntrance(net.PendingServantStage(generation)) ?? 0;
+            var medusa = WorldSync.Instance?.SyncMedusaEntrance(generation, net) ?? false;
+            net.TickBossScene(generation, WorldSync.IsLocalBossIntroCineActive(), stage, medusa);
 
             if (IsHost(net))
             {
@@ -1249,7 +1253,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 orig(self);
                 return;
             }
-            if (isHost && net!.WaitingForBossScene && self is dc.en.mob.Boss { ready: true } &&
+            if (isHost && net!.WaitingForBossScene && self is (dc.en.mob.Boss { ready: true } or dc.en.mob.AmazonBase) &&
                 !self.destroyed && self.life > 0 && !OwnsOutro(self) && !WorldSync.IsLocalBossIntroCineActive())
                 self.lockAiS(0.12);
             if (isClient && net!.HasRemote && DiscardLocalSummon(self))
@@ -1259,7 +1263,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 EnsureMobTracked(self);
 
             if (isClient && isSyncMob)
-                UpdateClientMobAiAuthority(self);
+            {
+                // The native update and the receive queue can wrap the same
+                // actor in different proxies, especially after a transformation.
+                // Phase requests and AI leases belong to the registered one.
+                var actor = self is dc.en.mob.Boss ? GetClientBossReplica(self) ?? self : self;
+                if (actor is dc.en.mob.Boss replica) AdvanceReplicaLevel(replica);
+                UpdateClientMobAiAuthority(actor);
+            }
 
 
             if (isHost && isSyncMob)
@@ -1318,6 +1329,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             orig(self);
             if (IsSyncMob(self))
             {
+                if (self is dc.en.mob.boss.Beholder eye && BeholderArenaSync.ObserveVulnerability(eye))
+                    ForceEnemyState(eye);
                 // The host is the authoritative vanilla simulation. Observe what vanilla produced,
                 // but never unlock/wake/move the mob merely because a network watchdog thinks it is
                 // stationary. That kind of recovery can corrupt legitimate elite/teleport/skill

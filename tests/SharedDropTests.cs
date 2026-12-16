@@ -76,6 +76,30 @@ public class SharedDropTests
         Assert.Null(host.Handle(4, Ask(offer, 4) with { Op = DropOp.Grant }));
     }
 
+    [Fact]
+    public void SideRoomOfferWaitsForItsOwnLayerAndKeepsOneReservation()
+    {
+        var host = new DropAuthority();
+        var offer = Offer() with { Room = 5732 };
+        var relayed = DropEvent.Parse(host.Handle(2, offer)!.Pack())!;
+        Assert.False(relayed.InRoom(offer.Map, 0));
+        Assert.False(relayed.InRoom(offer.Map, 5733));
+        Assert.False(relayed.InRoom(offer.Map + 1, offer.Room));
+        Assert.True(relayed.InRoom(offer.Map, offer.Room));
+        Assert.Null(DropEvent.Parse((offer with { Room = -1 }).Pack()));
+
+        var land = relayed with { Gear = null, Op = DropOp.Land, X = 63.5 };
+        Assert.Null(host.Handle(2, land with { Room = 0 }));
+        Assert.Equal(land, host.Handle(2, land));
+        var request = Ask(relayed, 3);
+        Assert.Equal(DropOp.Busy, host.Handle(3, request with { Room = 0 })?.Op);
+        Assert.Equal(DropOp.Grant, host.Handle(3, request)?.Op);
+        var taken = request with { Op = DropOp.Take };
+        Assert.Null(host.Handle(3, taken with { Room = 5733 }));
+        Assert.Equal(DropOp.Gone, host.Handle(3, taken)?.Op);
+        Assert.Equal(DropOp.Gone, host.Handle(1, Ask(relayed, 1))?.Op);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -100,6 +124,7 @@ public class SharedDropTests
         Assert.Equal(taken ? DropOp.Gone : DropOp.Released, receipt.Op);
         queue.Confirm(receipt with { Ticket = Guid.NewGuid() });
         queue.Confirm(receipt with { Attempt = 1 });
+        queue.Confirm(receipt with { Room = 5732 });
         Assert.True(queue.Contains(item.Id));
         queue.Confirm(receipt);
         queue.Retry(10000, sent.Add);

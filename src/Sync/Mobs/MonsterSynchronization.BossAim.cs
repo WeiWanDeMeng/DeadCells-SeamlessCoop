@@ -55,6 +55,7 @@ public partial class MobsSynchronization
 
     private static bool UsesHostRelease(Mob mob, string id)
     {
+        if (mob is TimeKeeper && id == "levelUpRadius") return false;
         if (IsElectricSkill(id)) return true;
         // Beast lasers are already fully cued at telegraph time.
         if (mob is DookuBeast && IsBeastLaser(id)) return false;

@@ -8,6 +8,64 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData(0, 1, true, 0, 1.021, 0, false)]
+    [InlineData(1, 9, true, 0.25, 1.42, 10.5, false)]
+    [InlineData(3, 0, false, -0.4, 2, 0, false)]
+    [InlineData(1, 1, true, 0, 1, 0, true)]
+    [InlineData(0, 2, false, 0, 1, 0, false, true)]
+    [InlineData(13, 5, true, 0.25, 1.42, 10.5, false, true)]
+    public void GuestStrikeKeepsItsOwnBonusesAcrossDelayedBinding(int flags, int tier, bool scale, double bonus,
+        double extra, double add, bool extraDamage, bool direct = false)
+    {
+        using var host = Peer(1);
+        using var guest = Peer(2);
+        var source = new NetNode.HitSource(tier, scale, bonus, extra, add, extraDamage, direct);
+        var hit = new ClientHitIntent(92, 17.75, 41, 67, "Behemoth", 2304,
+            Perks: (NetNode.ExecutionPerks)flags, Source: source);
+        var pending = new UnboundMobHits<object>();
+        pending.Add(new object(), 6, 10, hit);
+        pending.Drain(6, 261, _ => 9, (id, value) =>
+        {
+            var line = MobWireCodec.BuildMobEventsLine([value.ToEvent(id, 6)]);
+            Receive(host, line, 3);
+            Receive(guest, line);
+        });
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        var received = Assert.Single(hits);
+        Assert.Equal((3, 9, hit.Room, hit.Damage, hit.Perks, source), (received.UserId, received.MobIndex,
+            received.Room, received.DamageHint, received.Perks, received.Source));
+        NetNode.ReleaseConsumedList(hits);
+        Assert.False(guest.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(17014, 2)]
+    [InlineData(915, 3)]
+    [InlineData(0, 4)]
+    [InlineData(0, 12)]
+    [InlineData(0, 13)]
+    [InlineData(0, 15)]
+    public void ExecutionPerksBelongToOneGuestHit(int room, int flags)
+    {
+        using var host = Peer(1);
+        using var guest = Peer(2);
+        var perks = (NetNode.ExecutionPerks)flags;
+        var hit = new ClientHitIntent(0, 3, 41, 30, "Behemoth", room, Perks: perks);
+        var plain = hit with { Perks = NetNode.ExecutionPerks.None };
+        var line = MobWireCodec.BuildMobEventsLine([hit.ToEvent(22, 18), plain.ToEvent(22, 18)]);
+        Receive(host, line, 4);
+        Assert.True(host.TryConsumeMobHits(out var events));
+        Assert.Equal(2, events.Count);
+        Assert.Equal((4, 18, room, 3d, perks, false), (events[0].UserId, events[0].Generation, events[0].Room,
+            events[0].DamageHint, events[0].Perks, events[0].GuardOnly));
+        Assert.Equal(NetNode.ExecutionPerks.None, events[1].Perks);
+        NetNode.ReleaseConsumedList(events);
+        Receive(guest, MobWireCodec.BuildMobEventsLine([hit.ToEvent(22, 18)]));
+        Assert.False(guest.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(93015)]
     public void ShieldWearStaysSeparateFromBodyDamageAcrossRooms(int room)
@@ -35,6 +93,19 @@ public partial class NetworkReplayTests
     [InlineData("NaN|0|guard")]
     [InlineData("1|0|guard|extra")]
     [InlineData("1|0|invalid")]
+    [InlineData("NaN|0|p1")]
+    [InlineData("0|0|p2")]
+    [InlineData("1|0|p16")]
+    [InlineData("1|0|p8")]
+    [InlineData("1|0|p11")]
+    [InlineData("1|0|guard|mercy")]
+    [InlineData("1|0|guard|1|1|0|1|0")]
+    [InlineData("1|0|strike|1|1|0|1")]
+    [InlineData("1|0|strike|256|1|0|1|0")]
+    [InlineData("1|0|strike|1|2|0|1|0")]
+    [InlineData("1|0|strike|1|1|NaN|1|0")]
+    [InlineData("1|0|p1|1|1|0|Infinity|0")]
+    [InlineData("1|0|strike|1|1|0|1|-1")]
     public void MalformedShieldHitsNeverBecomeBodyHits(string suffix)
     {
         using var host = Peer(1);

@@ -37,9 +37,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
-            if (OwnsOutro(self) || KingWeaponHooks.IsKingWeaponAttack(attack)) return;
-            if (net.WaitingForBossScene && (Bosses.BossSyncHelpers.IsBossMob(self) || GiantOwner(self) != null) &&
-                IsDamageFromLocalPlayer(attack)) return;
+            if (OwnsOutro(self) || KeeperChangingPhase(self) || KingWeaponHooks.IsKingWeaponAttack(attack)) return;
+            if (net.WaitingForBossScene &&
+                (Bosses.BossSyncHelpers.IsBossMob(self) || self is dc.en.mob.AmazonBase || GiantOwner(self) != null) &&
+                (IsDamageFromLocalPlayer(attack) || IsLocalExtraHit(attack, self))) return;
             var before = GetMobLifeOrFallback(self, 0);
             if (before <= 0 || attack.finalDmg <= 0 || !TryGetCurrentLevelIdentityToken(out var generation))
             {
@@ -48,13 +49,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             bool client = !net.IsHost;
-            bool local = IsDamageFromLocalPlayer(attack);
+            bool extra = client && IsLocalExtraHit(attack, self);
+            bool local = extra || IsDamageFromLocalPlayer(attack);
             // The sender's room must be captured at impact, before another frame
             // (or an unbound-hit retry) can move the player through a doorway.
             if (local && WorldSync.me?._level != null && !IsInHeroRoom(self)) return;
             var room = client ? MobRoom(self._level) : 0;
             if (room < 0) return;
-            var intent = client ? ReadAttackIntentDamage(attack) : 0.0;
+            NetNode.HitSource source = default;
+            double intent = 0;
+            if (client && !(local && TryReadSourceRoll(attack, self, out intent, out source)))
+                intent = ReadAttackIntentDamage(attack);
+            if (extra) source = new(attack.sourceTier, true, 0, 1, 0, ExtraDamage: true);
+            var perks = client && local ? ReadExecutionPerks() | CollectorPerks(self, attack) : NetNode.ExecutionPerks.None;
+            // A predicted execution changes inflictedDmg to 99999 and can
+            // zero a replica. Only the real impact goes to the host.
+            if (perks != NetNode.ExecutionPerks.None && intent <= 0) intent = attack.finalDmg;
             TryGetMobSyncId(self, out int id);
             double x = GetWorldX(self), y = GetWorldY(self);
             string type = BuildMobStateTypeSignature(self);
@@ -87,7 +97,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (attack.isBlocked() && HasDirectionalReaction(self)) return;
                 var damage = EstimateClientAttackDamageHint(intent, before, life, suppressed);
                 if (damage <= 0 || !double.IsFinite(damage)) return;
-                var hit = new ClientHitIntent(life, damage, x, y, type, room);
+                var hit = new ClientHitIntent(life, damage, x, y, type, room, Perks: perks, Source: source);
                 SendClientHit(net, self, id, generation, hit);
             }
             finally

@@ -22,11 +22,11 @@ namespace SeamlessCoop
         private long _nextRosterCheck;
         private byte[] _receiveBuffer = new byte[SteamMinReceiveBufferBytes];
         private int _nextReadChannel;
-        private bool _disposed;
+        private readonly SteamCallGate _session = new(WorldSync.SteamCalls);
 
         public SteamConnect.HostLobbyResult? HostLobbyResult { get; }
         public ulong LocalSteamId { get; }
-        public bool IsRunning => !_disposed;
+        public bool IsRunning => !_session.Blocked;
 
         private SteamP2PInProcessBridge(
             NetRole role,
@@ -36,7 +36,9 @@ namespace SeamlessCoop
             _role = role;
             _hostSteamId = hostSteamId;
             HostLobbyResult = hostLobbyResult;
-            LocalSteamId = WorldSync.RunSteamNetworkingSerialized(() => SteamUser.GetSteamID().m_SteamID);
+            LocalSteamId = _session.Run(() => SteamUser.GetSteamID().m_SteamID);
+            if (LocalSteamId == 0)
+                throw new InvalidOperationException("Steam P2P is unavailable");
 
             _sessionRequestCallback = Callback<P2PSessionRequest_t>.Create(OnSessionRequest);
             _sessionFailCallback = Callback<P2PSessionConnectFail_t>.Create(OnSessionFail);
@@ -105,7 +107,7 @@ namespace SeamlessCoop
         public bool TrySend(ulong steamId, EP2PSend sendType, int channel, byte[] payload, out string error)
         {
             error = string.Empty;
-            if (_disposed || steamId == 0UL || payload == null || payload.Length == 0)
+            if (!IsRunning || steamId == 0UL || payload == null || payload.Length == 0)
             {
                 error = "Steam P2P is not available";
                 return false;
@@ -118,7 +120,7 @@ namespace SeamlessCoop
 
             try
             {
-                var sent = WorldSync.RunSteamNetworkingSerialized(() =>
+                var sent = _session.Run(() =>
                     SteamNetworking.SendP2PPacket(
                         new CSteamID(steamId),
                         payload,
@@ -138,13 +140,13 @@ namespace SeamlessCoop
 
         public bool TryClosePeer(ulong steamId)
         {
-            if (_disposed || steamId == 0UL)
+            if (!IsRunning || steamId == 0UL)
                 return false;
             _acceptedPeers.TryRemove(steamId, out _);
             _awaitingRoster.TryRemove(steamId, out _);
             try
             {
-                return WorldSync.RunSteamNetworkingSerialized(() =>
+                return _session.Run(() =>
                     SteamNetworking.CloseP2PSessionWithUser(new CSteamID(steamId)));
             }
             catch
@@ -156,11 +158,11 @@ namespace SeamlessCoop
         public bool TrySetRichPresence(string key, string value, out string error)
         {
             error = string.Empty;
-            if (_disposed || string.IsNullOrWhiteSpace(key))
+            if (!IsRunning || string.IsNullOrWhiteSpace(key))
                 return false;
             try
             {
-                var ok = WorldSync.RunSteamNetworkingSerialized(() =>
+                var ok = _session.Run(() =>
                     SteamFriends.SetRichPresence(key, value ?? string.Empty));
                 if (!ok)
                     error = "Steam rich presence update failed";
@@ -176,12 +178,11 @@ namespace SeamlessCoop
         public bool TryClearRichPresence(out string error)
         {
             error = string.Empty;
-            if (_disposed)
+            if (!IsRunning)
                 return false;
             try
             {
-                WorldSync.RunSteamNetworkingSerialized(SteamFriends.ClearRichPresence);
-                return true;
+                return _session.Run(() => { SteamFriends.ClearRichPresence(); return true; });
             }
             catch (Exception ex)
             {
@@ -193,7 +194,7 @@ namespace SeamlessCoop
         public bool TryReadPacket(out SteamPacket packet)
         {
             packet = default;
-            if (_disposed)
+            if (!IsRunning)
                 return false;
 
             if (!_awaitingRoster.IsEmpty && Environment.TickCount64 >= _nextRosterCheck)
@@ -210,7 +211,7 @@ namespace SeamlessCoop
                 try
                 {
                     uint packetSize = 0;
-                    var available = WorldSync.RunSteamNetworkingSerialized(() =>
+                    var available = _session.Run(() =>
                         SteamNetworking.IsP2PPacketAvailable(out packetSize, channel));
                     if (!available)
                         continue;
@@ -226,7 +227,7 @@ namespace SeamlessCoop
 
                     uint bytesRead = 0;
                     CSteamID remote = default;
-                    var read = WorldSync.RunSteamNetworkingSerialized(() =>
+                    var read = _session.Run(() =>
                         SteamNetworking.ReadP2PPacket(
                             _receiveBuffer,
                             (uint)_receiveBuffer.Length,
@@ -261,11 +262,11 @@ namespace SeamlessCoop
 
         public SteamSendQueue? ReadSendQueue(ulong steamId)
         {
-            if (_disposed || steamId == 0) return null;
+            if (!IsRunning || steamId == 0) return null;
             try
             {
                 P2PSessionState_t state = default;
-                if (WorldSync.RunSteamNetworkingSerialized(() =>
+                if (_session.Run(() =>
                     SteamNetworking.GetP2PSessionState(new CSteamID(steamId), out state)))
                     return new(state.m_nBytesQueuedForSend, state.m_nPacketsQueuedForSend, state.m_bUsingRelay != 0);
             }
@@ -275,7 +276,7 @@ namespace SeamlessCoop
 
         private void OnSessionRequest(P2PSessionRequest_t data)
         {
-            if (_disposed)
+            if (!IsRunning)
                 return;
             var remote = data.m_steamIDRemote;
             if (_role == NetRole.Client && remote.m_SteamID != _hostSteamId)
@@ -287,14 +288,16 @@ namespace SeamlessCoop
 
         private bool AcceptMember(CSteamID remote)
         {
-            if (_disposed || !remote.IsValid() || remote.m_SteamID == LocalSteamId) return false;
+            if (!IsRunning || !remote.IsValid() || remote.m_SteamID == LocalSteamId) return false;
             try
             {
-                if (!WorldSync.RunSteamNetworkingSerialized(() =>
-                    (_role != NetRole.Host || SteamConnect.IsMember(HostLobbyResult!.LobbyId, remote)) &&
-                    SteamNetworking.AcceptP2PSessionWithUser(remote))) return false;
-                _acceptedPeers.TryAdd(remote.m_SteamID, 0);
-                return true;
+                return _session.Run(() =>
+                {
+                    if ((_role == NetRole.Host && !SteamConnect.IsMember(HostLobbyResult!.LobbyId, remote)) ||
+                        !SteamNetworking.AcceptP2PSessionWithUser(remote)) return false;
+                    _acceptedPeers.TryAdd(remote.m_SteamID, 0);
+                    return true;
+                });
             }
             catch (Exception ex)
             {
@@ -305,7 +308,7 @@ namespace SeamlessCoop
 
         private void OnSessionFail(P2PSessionConnectFail_t data)
         {
-            if (!_disposed && data.m_steamIDRemote.m_SteamID != 0UL)
+            if (IsRunning && data.m_steamIDRemote.m_SteamID != 0UL)
             {
                 _warnings.Enqueue($"P2P session failure reason={(EP2PSessionError)data.m_eP2PSessionError}");
                 _sessionFails.Enqueue(data.m_steamIDRemote.m_SteamID);
@@ -314,14 +317,16 @@ namespace SeamlessCoop
 
         public void Dispose()
         {
-            if (_disposed)
+            // Exclude late receives, sends and session requests. Normal lobby
+            // cleanup still uses the process gate while the pipe is alive.
+            if (!_session.Stop())
                 return;
 
             if (_role == NetRole.Client && _hostSteamId != 0UL)
             {
                 try
                 {
-                    WorldSync.RunSteamNetworkingSerialized(() =>
+                    WorldSync.SteamCalls.Run(() =>
                         SteamNetworking.CloseP2PSessionWithUser(new CSteamID(_hostSteamId)));
                 }
                 catch { }
@@ -334,7 +339,7 @@ namespace SeamlessCoop
                         continue;
                     try
                     {
-                        WorldSync.RunSteamNetworkingSerialized(() =>
+                        WorldSync.SteamCalls.Run(() =>
                             SteamNetworking.CloseP2PSessionWithUser(new CSteamID(peer)));
                     }
                     catch { }
@@ -343,7 +348,6 @@ namespace SeamlessCoop
                 try { SteamConnect.LeaveLobby(HostLobbyResult.LobbyId); } catch { }
             }
 
-            _disposed = true;
             try { _sessionRequestCallback.Dispose(); } catch { }
             try { _sessionFailCallback.Dispose(); } catch { }
         }

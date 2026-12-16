@@ -313,7 +313,9 @@ public static class BossSyncHelpers
         if (mob == null)
             return 1;
 
-        var isBoss = IsBossMob(mob);
+        // The Giant's health bar belongs to the eye. The three Servants
+        // also own boss health bars but remain separate Mob replicas.
+        var isBoss = IsBossMob(mob) || mob is dc.en.mob.boss.giant.Eye or dc.en.mob.AmazonBase;
         var baseMultiplier = BossSyncConstants.GetBaseHpMultiplier(isBoss, playerCount);
         var userMultiplier = isBoss
             ? MultiplayerSettingsStorage.BossesHpMultiplier

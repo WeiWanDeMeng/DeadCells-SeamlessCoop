@@ -1,3 +1,4 @@
+using SeamlessCoop.Ghost;
 using SeamlessCoop.Mobs.MobsSynchronization;
 using Xunit;
 
@@ -27,6 +28,99 @@ public partial class NetworkReplayTests
     [InlineData("ThunderShield", false)]
     public void BeamGuardDoesNotDisableOtherElectricItems(string kind, bool beam) =>
         Assert.Equal(beam, LightningArc.IsBeam(kind));
+
+    [Theory]
+    [InlineData("KingScepter")]
+    [InlineData("kingscepter")]
+    [InlineData("Katana")]
+    [InlineData("Scissor")]
+    [InlineData("ElbowBlades")]
+    [InlineData("HandHook")]
+    [InlineData("TentacleWhip")]
+    [InlineData("HeavyAxe")]
+    [InlineData("WreckingBall")]
+    [InlineData("BarrelLauncher")]
+    [InlineData("AdeleScythe")]
+    [InlineData("NunchuckPan")]
+    [InlineData("QueenRapier")]
+    [InlineData("QuickFists")]
+    [InlineData("BehemothHammer")]
+    [InlineData("GoldDigger")]
+    [InlineData("GoldDiggerEvolved")]
+    [InlineData("golddiggerevolved")]
+    [InlineData("GiantStaff")]
+    [InlineData("PureNail")]
+    [InlineData("Trident")]
+    [InlineData("SnakeFang")]
+    [InlineData("TPSword")]
+    [InlineData("Club")]
+    [InlineData("ClubBroken")]
+    [InlineData("SnakeSwordWeapon")]
+    [InlineData("SnakeSwordWeaponAlt")]
+    [InlineData("SnakeSwordSwap")]
+    public void RemoteControllersWithOwnerCallbacksMustStayOnTheWielder(string kind) =>
+        Assert.True(RemoteWeaponReplay.NeedsOwner(kind));
+
+    [Theory]
+    [InlineData("StartShield", "blockWoodenShield")]
+    [InlineData("WarriorShield", "blockEndWarriorShield")]
+    [InlineData("Shield", "block")]
+    [InlineData("AreaShield", "blockPunishementShield")]
+    [InlineData("BumpShield", "blockEndBump")]
+    [InlineData("Rampart", "blockRampart")]
+    [InlineData("DashShield", "blockEndDashShield")]
+    [InlineData("BloodShield", "blockBloodShield")]
+    [InlineData("GreedShield", "blockEndGreedShield")]
+    [InlineData("SpikeShield", "blockSpikeShield")]
+    [InlineData("ParryShield", "blockEndParryShield")]
+    [InlineData("HoldShield", "blockHoldShield")]
+    [InlineData("ThunderShield", "blockEndLightningShield")]
+    [InlineData("IceShield", "blockIceShield")]
+    [InlineData("AlucardShield", "blockEndAAlucardShieldwithSword")]
+    public void EveryShieldReplaysOnlyTheBodyPose(string kind, string pose)
+    {
+        Assert.True(RemoteWeaponReplay.NeedsOwner(kind));
+        Assert.True(RemoteWeaponReplay.IsShieldPose(pose));
+    }
+
+    [Theory]
+    [InlineData("blockedHit")]
+    [InlineData("blockTeleport")]
+    [InlineData("idle")]
+    [InlineData("atkPureNailDownA")]
+    [InlineData(null)]
+    public void UnrelatedPosesDoNotRetireAWeapon(string? pose) =>
+        Assert.False(RemoteWeaponReplay.IsShieldPose(pose));
+
+    [Fact]
+    public void FallingKeepsTheNativeTimerAndRecoversOnlyAMissingReturn()
+    {
+        var watch = new FallReturnCheck();
+        Assert.Equal(FallReturn.Wait, watch.Observe(true, true, false));
+        Assert.Equal(FallReturn.Wait, watch.Observe(true, false, false));
+        Assert.Equal(FallReturn.Wait, watch.Observe(true, true, false));
+        Assert.Equal(FallReturn.Wait, watch.Observe(true, false, true));
+        Assert.Equal(FallReturn.Wait, watch.Observe(true, false, false));
+        Assert.Equal(FallReturn.Resume, watch.Observe(true, false, false));
+    }
+
+    [Fact]
+    public void NormalReturnDeathOrLevelChangeCancelsFallRecovery()
+    {
+        var watch = new FallReturnCheck();
+        Assert.Equal(FallReturn.Wait, watch.Observe(true, false, false));
+        Assert.Equal(FallReturn.Forget, watch.Observe(false, false, false));
+    }
+
+    [Theory]
+    [InlineData("KingsSpear")]
+    [InlineData("ParryBlade")]
+    [InlineData("CrossBow")]
+    [InlineData("StartSword")]
+    [InlineData("GodAxe")]
+    [InlineData(null)]
+    public void OrdinaryReplaysKeepWorkingForUnrelatedKinds(string? kind) =>
+        Assert.False(RemoteWeaponReplay.NeedsOwner(kind));
 
     [Fact]
     public void SameFrameWeaponUpdatesKeepBothSlotsAndOnlyLatestAmmoPerSlot()

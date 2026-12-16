@@ -2,13 +2,43 @@ using System.Globalization;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
-internal enum WorldSpawnKind { Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp }
+internal enum WorldSpawnKind { Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp, ImpAltarPlacement }
+
+// Level.registerEntity runs inside Entity.set_level, before the level, skills
+// or final spawn point exist. Publish only after the outer factory returns.
+internal struct WorldWave<T> where T : class
+{
+    private int _depth;
+    private List<T>? _children;
+
+    internal void Begin() => _depth++;
+
+    internal void Capture(T child)
+    {
+        if (_depth != 0) (_children ??= []).Add(child);
+    }
+
+    internal List<T>? End()
+    {
+        if (--_depth != 0) return null;
+        var batch = _children;
+        _children = null;
+        return batch;
+    }
+}
 
 // The fixed map cell survives a statue's release animation, an egg's launch
 // velocity and the first teleport by an elite. Actor coordinates do not.
 internal readonly record struct WorldSpawn(WorldSpawnKind Kind, int X, int Y, int Ordinal = 0)
 {
     internal const string Marker = "!world:";
+
+    // The host may have rolled an altar while this guest rolled none. An
+    // activation can arrive before placement. Neither may move an ambiguous
+    // or spent altar, or cause the host to create one for a guest request.
+    internal bool CanPlaceAltar(bool host, int localCount, bool activated, int width, int height) =>
+        !host && localCount is 0 or 1 && !activated && Kind is WorldSpawnKind.ImpAltarPlacement or WorldSpawnKind.ImpAltar &&
+        X >= 0 && X < width && Y >= 0 && Y < height;
 
     internal string KindToken => Ordinal == 0 ? ((int)Kind).ToString(CultureInfo.InvariantCulture) :
         FormattableString.Invariant($"{(int)Kind}.{Ordinal}");

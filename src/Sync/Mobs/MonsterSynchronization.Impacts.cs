@@ -8,6 +8,17 @@ using SeamlessCoop.Ghost;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
+internal static class ProjectileContact
+{
+    // Vanilla launches the hook 25 px ahead of the shooter. Allow two
+    // cells for that muzzle offset, contact radius and interpolation.
+    internal static bool WithinHookReach(double dx, double dy, double range)
+    {
+        double reach = range + 2 * MobFoot.Cell;
+        return range > 0 && double.IsFinite(range) && dx * dx + dy * dy <= reach * reach;
+    }
+}
+
 public partial class MobsSynchronization
 {
     private const string WallEvent = "@elite:horizontalWall";
@@ -50,6 +61,7 @@ public partial class MobsSynchronization
 
     private static void InstallImpactHooks()
     {
+        Hook_Bullet.onTouchValidTarget += OnProjectileContact;
         dc.Hook_Fx.linePreview += (orig, fx, x, y, angle, length, duration, color, delay, keep) =>
             orig(fx, x, y, _rotorPreview ?? angle, length, duration, color, delay, keep);
 
@@ -87,6 +99,39 @@ public partial class MobsSynchronization
         };
     }
 
+    // Bullet.onTouchValidTarget runs beforeHit, AttackUtils.hit and onBulletHit
+    // after the firing context has unwound. The heavy crossbow's final callback
+    // reads Weapon.owner again and scales its pull by distance to that hero.
+    // Scope all detached projectile callbacks to the actual shooter, including
+    // the ones that run even when cosmetic damage was already suppressed.
+    private static void OnProjectileContact(Hook_Bullet.orig_onTouchValidTarget orig,
+        Bullet bullet, dc.Entity victim)
+    {
+        if (bullet.atk?.sourceWeapon is not { } weapon || !KingWeaponSupport.IsKingWeapon(weapon))
+        {
+            orig(bullet, victim);
+            return;
+        }
+
+        if (!KingWeaponSupport.TryGetSource(weapon, out var shooter) || shooter.destroyed ||
+            weapon.destroyed || weapon.owner is not { destroyed: false } owner ||
+            bullet._level is not { } level || !WorldSync.SameRuntimeObject(shooter._level, level) ||
+            !WorldSync.SameRuntimeObject(owner._level, level) || !WorldSync.SameRuntimeObject(victim._level, level) ||
+            (KingWeaponSupport.TryGetCurrentContextSource(out var current) &&
+             !WorldSync.SameRuntimeObject(current, shooter)) ||
+            (weapon is dc.tool.weap.bow.CrossBow && bullet.ignoreTrashMobs &&
+             !ProjectileContact.WithinHookReach(GetWorldX(shooter) - GetWorldX(victim),
+                 GetWorldY(shooter) - GetWorldY(victim) + (victim.hei - owner.hei) * 0.5, bullet.maxDist)))
+        {
+            // A retired weapon, room change or teleport must never transfer
+            // the remaining projectile's effects to the local player.
+            if (!bullet.destroyed) bullet.destroy();
+            return;
+        }
+
+        KingWeaponSupport.WithKingContext(owner, shooter, () => orig(bullet, victim));
+    }
+
     private static bool IsCosmeticStrike(AttackData hit) =>
         suppressMobHitSendDepth == 0 && KingWeaponHooks.IsKingWeaponAttack(hit);
 
@@ -97,17 +142,28 @@ public partial class MobsSynchronization
         mob is Shield or BackShield or Earthquaker or Enforcer or ThrowableMushroom or
             SpikedSatyr or KingsFinger or Buer or dc.en.mob.boss.KingsHand or dc.en.mob.boss.Queen;
 
-    private static void ReplayAcceptedDirectionalHit(Mob mob, int attackerId, double damage)
+    private static void ReplayGuestHit(Mob mob, int attackerId, double damage,
+        NetNode.ExecutionPerks perks = NetNode.ExecutionPerks.None, NetNode.HitSource source = default)
     {
         // A positive result has passed the actual player's directional check.
         // Rechecking it with the host's position or a delayed replica position
         // makes a successful backstab recoil on another machine. Tag 7 skips
         // directional blocking, leaving native mitigation and death intact.
         const int ignoreBlock = 7;
+        // A remote hit must never spend the host's next-hit buffs, break
+        // their invisibility, heal them or grant them combo stacks.
         TryResolveClientDirectPlayerCombatTarget(mob, attackerId, out var sender);
-        var hit = AttackUtils.Class.createFromHero(sender, damage, null);
-        hit.addTag(ignoreBlock);
-        AttackUtils.Class.hit(hit, mob);
+        var hit = AttackUtils.Class.createFromHero(source.ExtraDamage ? null : sender, damage, null);
+        if (source.ExtraDamage) hit.dmgType = new dc.DamageType.ExtraDamage();
+        if (HasDirectionalReaction(mob)) hit.addTag(ignoreBlock);
+        if (source.Valid)
+        {
+            // The infection bonus was already part of the owner's roll.
+            hit.dmgMultiplier = 1;
+            hit.sourceTier = source.Tier;
+            hit.useHeroScaling = source.HeroScaling;
+        }
+        ResolveGuestImpact(hit, mob, perks, source);
     }
 
     private const string ShieldEvent = "@guard:enforcer";

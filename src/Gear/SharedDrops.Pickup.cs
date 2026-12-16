@@ -25,7 +25,8 @@ internal sealed partial class SharedDrops
                 orig(drop, hero, longPress);
                 return;
             }
-            if (s._pending != null || s._settlements.Contains(shared.Offer.Id) ||
+            if (!shared.Offer.InRoom(s._map, s._room) || !Same(drop._level, hero._level) ||
+                s._pending != null || s._settlements.Contains(shared.Offer.Id) ||
                 WorldSync.IsLocalPlayerDowned() || drop.destroyed ||
                 !longPress && drop.longPressPickup) return;
             s._longPress = longPress;
@@ -77,7 +78,7 @@ internal sealed partial class SharedDrops
         var hero = WorldSync.me;
         try
         {
-            if (_map != e.Map || WorldSync.IsLocalPlayerDowned() ||
+            if (!e.InRoom(_map, _room) || WorldSync.IsLocalPlayerDowned() ||
                 !_items.TryGetValue(e.Id, out var item) || item.Actor is not { destroyed: false } d ||
                 hero == null || !Same(hero._level, d._level) || !d.canBeActivated(hero))
             {

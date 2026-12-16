@@ -24,7 +24,7 @@ internal sealed class DropSettlements
         var result = pending.Result;
         if (receipt.Seat != result.Seat || receipt.Ticket != result.Ticket ||
             receipt.Session != result.Session || receipt.Run != result.Run ||
-            receipt.Attempt != result.Attempt || receipt.Map != result.Map) return;
+            receipt.Attempt != result.Attempt || !receipt.InRoom(result.Map, result.Room)) return;
         if (receipt.Op == (result.Op == DropOp.Take ? DropOp.Gone : DropOp.Released))
             _pending.Remove(receipt.Id);
     }

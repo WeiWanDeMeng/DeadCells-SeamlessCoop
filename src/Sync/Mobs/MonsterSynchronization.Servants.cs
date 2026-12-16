@@ -1,0 +1,201 @@
+using dc.en.mob;
+using dc.pr;
+using dc.tool.atk;
+using HaxeProxy.Runtime;
+using ModCore.Utilities;
+
+namespace SeamlessCoop.Mobs.MobsSynchronization;
+
+public partial class MobsSynchronization
+{
+    private static dc.GameCinematic? _servantTransition;
+    [ThreadStatic] private static dc.level.Marker? _servantRetreat;
+
+    // The three native entrances assign the arena flags only on their
+    // last keyframes. A faster peer must not start a defeat script earlier.
+    internal static bool IsServantTransition(dc.GameCinematic cine) =>
+        cine is dc.cine.StartAmazonSurvivalBossFight or dc.cine.StartAmazonTacticBossFight
+            or dc.cine.StartAmazonBrutalBossFight ||
+        _servantTransition != null && WorldSync.SameRuntimeObject(_servantTransition, cine);
+
+    private static bool ServantSceneActive()
+    {
+        if (Game.Class.ME?.curCine is { destroyed: false } cine && IsServantTransition(cine)) return true;
+        _servantTransition = null;
+        return false;
+    }
+
+    private static void InstallServantStages()
+    {
+        // The native second-fight retreat reads the marker in the hero's
+        // room, then offsets it by the servant's room. A spectator or a
+        // teammate on the stairs can be in a different room altogether.
+        dc.level.Hook_Room.getMarker += (orig, room, kind, id, required) =>
+            _servantRetreat is { } retreat && kind?.ToString() == "CustomSpot" &&
+            id?.ToString() == "behindDoor" ? retreat : orig(room, kind, id, required);
+        Hook_AmazonBase.checkForFleeDuringChase += (orig, sister) =>
+        {
+            if (WorldSession is not { } net) orig(sister);
+            else if (net.IsHost && !InServantFight(sister)) orig(sister);
+        };
+        Hook_AmazonBase.fixedUpdate += (orig, sister) =>
+        {
+            // A late chase hit can land after the manager's one-time reset,
+            // while the last sister is still travelling to the arena. She
+            // would stay on the upper platform even as the only survivor.
+            if (sister is { destroyed: false, life: > 0, fledChase: true } &&
+                InServantFight(sister) && WorldSession != null && sister.inBossRoom() &&
+                !OwnsOutro(sister) && !WorldSync.IsLocalBossIntroCineActive())
+                sister.resetFledDuringChase();
+            orig(sister);
+        };
+        Hook_AmazonBase.fleeDuringChase += (orig, sister) =>
+        {
+            orig(sister);
+            if (WorldSession is { IsHost: true } && !sister.destroyed) ForceEnemyState(sister);
+        };
+        Hook_AmazonBase.resetFledDuringChase += (orig, sister) =>
+        {
+            orig(sister);
+            if (WorldSession is { IsHost: true } && !sister.destroyed) ForceEnemyState(sister);
+        };
+    }
+
+    private static bool InServantFight(AmazonBase sister) =>
+        sister.inFirstBossFight || sister.inSecondBossFight || sister.inThirdBossFight;
+
+    internal static string AppendServantState(AmazonBase sister, string payload)
+    {
+        var state = sister.fledChase ? "af:1" : "af:0";
+        return payload.Length == 0 ? state : payload + "." + state;
+    }
+
+    internal static void ApplyServantState(AmazonBase sister, string payload)
+    {
+        if (WorldSession is not { IsHost: false } || OwnsOutro(sister)) return;
+        var mark = payload.AsSpan(payload.LastIndexOf('.') + 1);
+        if (mark is "af:1" && !sister.fledChase && !sister.inBossRoom() && !InServantFight(sister))
+            sister.fleeDuringChase();
+        else if (mark is "af:0" && sister.fledChase)
+            sister.resetFledDuringChase();
+    }
+
+    private static bool FinishServant(NetNode net, AmazonBase sister, Func<bool> native)
+    {
+        if (!net.IsHost)
+        {
+            // The sisters derive directly from Mob. The usual Boss-only
+            // prediction guard misses them and can start a second cinematic.
+            MarkSuppressedClientBossDie(sister);
+            sister.life = 1;
+            return true;
+        }
+        var game = Game.Class.ME;
+        var level = game?.curLevel?.map?.id?.ToString();
+        if (game == null || string.IsNullOrEmpty(level) ||
+            !TryGetCurrentLevelIdentityToken(out int generation)) return native();
+        TryGetMobSyncId(sister, out int id);
+        var previous = game.curCine;
+        bool first = sister.inFirstBossFight, second = sister.inSecondBossFight, third = sister.inThirdBossFight;
+        bool needsRetreat = second && sister.inBossRoom() && NeedsPartnerKnockdown(sister);
+        var retreat = needsRetreat ? FindRetreatPoint(sister, game) : null;
+        if (needsRetreat && retreat == null)
+        {
+            sister.life = 1;
+            return true;
+        }
+        var previousRetreat = _servantRetreat;
+        bool prevented;
+        try
+        {
+            _servantRetreat = retreat;
+            prevented = native();
+        }
+        finally { _servantRetreat = previousRetreat; }
+        var scene = game.curCine;
+        // Tactic returns false even when she starts her native cinematic.
+        var step = ServantStage.Identify(first, second, third,
+            scene is { destroyed: false } && !WorldSync.SameRuntimeObject(previous, scene),
+            second && !sister.destroyed && !sister.inSecondBossFight && sister.life == 1);
+        if (step == ServantStep.None) return prevented;
+        if (step != ServantStep.Weaken) _servantTransition = scene;
+        if (step == ServantStep.Final && !sister.destroyed) PlayingOutros.Add(sister);
+        string kind = ServantStage.Encode(sister.GetType().Name, step);
+        net.SendStory(level, generation, id, kind, 0);
+        if (!sister.destroyed) ForceEnemyState(sister);
+        WorldSync.Instance?.Logger.Information("[Outro] host {Kind} id={Id}", kind, id);
+        return prevented;
+    }
+
+    // In the second arena the native two-actor script checks the other
+    // servant's knockdown timer and teleports the first behind the door.
+    // Do not enter that script until the room marker and the preceding
+    // knockdown have reached this player.
+    private const int ServantDown = -1746927616;
+
+    private static bool NeedsPartnerKnockdown(AmazonBase sister)
+    {
+        AmazonBase? other = sister is AmazonSurvival ? sister.manager?.amazonTactic : sister.manager?.amazonSurvival;
+        return other is { destroyed: false, life: > 0 } &&
+            (sister is not AmazonSurvival || other.didIntroduce) && !other.cd.fastCheck.exists(ServantDown);
+    }
+
+    private static dc.level.Marker? FindRetreatPoint(AmazonBase sister, Game game)
+    {
+        // Tactic dereferences the local room before getMarker can run.
+        if (game.hero is not { } hero || hero._level?.map?.getRoomAt(hero.cx, hero.cy) == null)
+            return null;
+        var room = sister._level?.map?.getRoomAt(sister.cx, sister.cy);
+        bool required = false;
+        return room?.getMarker("CustomSpot".AsHaxeString(), "behindDoor".AsHaxeString(), Ref<bool>.From(ref required));
+    }
+
+    private static bool ReadyForServantStep(AmazonBase sister, ServantStep step, Game game)
+    {
+        // hasCinematic excludes the spectator's fake death scene.
+        if (game.hasCinematic() || !sister.inBossRoom()) return false;
+        if (step == ServantStep.First) return sister.inFirstBossFight;
+        if (step == ServantStep.Final) return sister.inThirdBossFight || game.isBossRush() || game.isTraining();
+        if (!sister.inSecondBossFight || sister.manager == null) return false;
+        if (step == ServantStep.Second) return !NeedsPartnerKnockdown(sister);
+        return NeedsPartnerKnockdown(sister);
+    }
+
+    private static bool ReplayServant(AmazonBase sister, ServantStep step, int index, string kind, Game game)
+    {
+        if (step == ServantStep.None) return true;
+        if (!ReadyForServantStep(sister, step, game)) return false;
+        var retreat = step == ServantStep.Weaken ? FindRetreatPoint(sister, game) : null;
+        if (step == ServantStep.Weaken && retreat == null) return false;
+        TryWakeMobForForcedSimulation(sister);
+        TryUnlockClientMobAiAuthority(sister);
+        var previous = Math.Max(1, sister.life);
+        var previousCine = game.curCine;
+        var previousRetreat = _servantRetreat;
+        try
+        {
+            _replayingOutro = true;
+            _servantRetreat = retreat;
+            var attack = AttackUtils.Class.createFromEntity(game.hero, 0);
+            // AmazonBase.onDie reads lastAtkData even on spectators.
+            sister.lastAtkData ??= attack;
+            sister.life = 0;
+            RunWithAuthoritativeClientMobDie(sister, () => sister.tryToPreventDeath(attack, previous));
+            if (game.curCine is { destroyed: false } scene && !WorldSync.SameRuntimeObject(previousCine, scene))
+            {
+                _servantTransition = scene;
+                if (step == ServantStep.Final && !sister.destroyed) PlayingOutros.Add(sister);
+            }
+            else if (step != ServantStep.Weaken || sister.inSecondBossFight) return false;
+            BegunOutros.Add((index, kind));
+            WorldSync.Instance?.Logger.Information("[Outro] guest {Kind} id={Id}", kind, index);
+            return true;
+        }
+        finally
+        {
+            _servantRetreat = previousRetreat;
+            _replayingOutro = false;
+            if (!sister.destroyed && sister.life <= 0 && !sister.onDieDone) sister.life = previous;
+        }
+    }
+}

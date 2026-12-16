@@ -37,7 +37,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!IsHost(net))
                 return;
 
-            if (!IsSyncMob(mob))
+            // The confirmed level already starts the Time Keeper's entire
+            // radius attack. A second prepare/execute would restart the cast.
+            if (mob is dc.en.mob.boss.TimeKeeper &&
+                (OldSkillAction(skillId) == "levelUpRadius" || skillId == OldSkillExecutePacketPrefix + "levelUpRadius")) return;
+
+            // A fleeing imp's teleport is movement. It has no victim and its
+            // randomized landing point must come from the host snapshots.
+            if (!IsSyncMob(mob) || mob is dc.en.mob.Imp)
                 return;
 
             if (!TryGetMobSyncId(mob, out var mobSyncId))
@@ -901,7 +908,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private static bool IsPreservablePlayerCombatTargetForMob(Mob mob, Entity entity)
         {
-            if (mob == null || entity == null)
+            // Both native target setters are deliberately empty on these
+            // actors. A direct nemesisTarget write for a remote player would
+            // bypass that contract, entering pursuit AI with no attack target.
+            if (mob == null || entity == null || mob is dc.en.mob.Imp or dc.en.mob.MariaCat)
                 return false;
             if (!IsPreservablePlayerCombatTargetEntity(entity))
                 return false;

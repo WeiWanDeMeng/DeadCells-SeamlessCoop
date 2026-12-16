@@ -62,11 +62,6 @@ public sealed partial class NetNode
             }
         }
 
-        if (_useSteamTransport && _steamHostId.m_SteamID != 0UL)
-        {
-            _steamBridge?.TryClosePeer(_steamHostId.m_SteamID);
-        }
-
         // 2. Close the sockets, then let the background loops observe cancellation and exit before
         //    anything they touch is released.
         try { _stream?.Close(); } catch { }
@@ -152,9 +147,8 @@ public sealed partial class NetNode
         _steamTransportTask = null;
         _steamKeepAliveTask = null;
 
-        // 3. Release the Steam bridge (and its native callbacks) only after every task that could
-        //    call into it has been joined, and detach it before disposal so a late caller sees null
-        //    instead of a half-disposed native handle.
+        // 3. The bridge closes the client's host peer. Its session gate also
+        //    rejects callers still unwinding after a bounded wait timed out.
         try
         {
             var bridge = _steamBridge;

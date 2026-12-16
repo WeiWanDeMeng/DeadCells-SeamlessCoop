@@ -14,7 +14,6 @@ namespace SeamlessCoop.Ghost
     public class KingWeapon : Weapon
     {
         internal KingSkin source = null!;
-        private bool _usingKingContext;
         private static ObjFieldInfoCache _cachedAnimId;
         private static ObjFieldInfoCache _cachedAnimSpd;
         private static ObjFieldInfoCache _cachedFxId;
@@ -279,62 +278,7 @@ namespace SeamlessCoop.Ghost
             return groups.exists(group);
         }
 
-        private void WithKingContext(Action action)
-        {
-            if(_usingKingContext)
-            {
-                action();
-                return;
-            }
-
-            var hero = owner;
-            var src = source;
-            if(hero == null || src == null)
-            {
-                action();
-                return;
-            }
-
-            _usingKingContext = true;
-            var savedSpr = hero.spr;
-            var savedLevel = hero._level;
-            var savedTeam = hero._team;
-            var savedCx = hero.cx;
-            var savedCy = hero.cy;
-            var savedXr = hero.xr;
-            var savedYr = hero.yr;
-            var savedDir = hero.dir;
-            var savedDx = hero.dx;
-            var savedDy = hero.dy;
-
-            try
-            {
-                if(src.spr != null) hero.spr = src.spr;
-                if(src._level != null) hero._level = src._level;
-                if(src._team != null) hero._team = src._team;
-                hero.cx = src.cx;
-                hero.cy = src.cy;
-                hero.xr = src.xr;
-                hero.yr = src.yr;
-                hero.dir = src.dir;
-                hero.dx = src.dx;
-                hero.dy = src.dy;
-                action();
-            }
-            finally
-            {
-                hero.spr = savedSpr;
-                hero._level = savedLevel;
-                hero._team = savedTeam;
-                hero.cx = savedCx;
-                hero.cy = savedCy;
-                hero.xr = savedXr;
-                hero.yr = savedYr;
-                hero.dir = savedDir;
-                hero.dx = savedDx;
-                hero.dy = savedDy;
-                _usingKingContext = false;
-            }
-        }
+        private void WithKingContext(Action action) =>
+            KingWeaponSupport.WithKingContext(owner, source, action);
     }
 }

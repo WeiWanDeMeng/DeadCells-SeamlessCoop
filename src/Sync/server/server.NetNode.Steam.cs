@@ -316,7 +316,7 @@ public sealed partial class NetNode
             // Steam's receive queue, so liveness bookkeeping went stale even though the peer was
             // transmitting normally.
             drained.Clear();
-            while (bridge.TryReadPacket(out var packet))
+            while (!ct.IsCancellationRequested && bridge.TryReadPacket(out var packet))
             {
                 if (packet.Channel != expectedChannel)
                     continue;
@@ -345,7 +345,7 @@ public sealed partial class NetNode
                 CheckSteamGuestTimeouts();
             }
 
-            for (var i = 0; i < drained.Count; i++)
+            for (var i = 0; !ct.IsCancellationRequested && i < drained.Count; i++)
             {
                 var entry = drained[i];
                 await ProcessIncomingSteamPayloadAsync(entry.Payload, entry.SenderId, entry.Connection, ct)

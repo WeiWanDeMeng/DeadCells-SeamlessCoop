@@ -817,21 +817,25 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         EnqueueClientMobDirtyLocked(id, ClientMobDirtyFlags.Draw);
                     }
 
-                    // A pursuer may already be beside the hero on the host while
-                    // the replica is still asleep at the other end of the map.
+                    // A pursuer can leave a sleeping copy at its spawn even
+                    // while fighting another player. Use the latest accepted
+                    // host sample before this copy can wake on the wrong floor.
                     if (!asleep || !clientMobTargets.TryGetValue(mob, out var target) ||
-                        !(System.Math.Abs(target.X - x) <= HostRemoteActivationRangeXPx &&
-                          System.Math.Abs(target.Y - y) <= HostRemoteActivationRangeYPx) ||
                         !IsInHeroRoom(mob) || !HasRegisteredRoomLocked(id, mob) ||
                         !clientMobHealth.TryGetValue(mob, out var hp) || hp.Life <= 0 ||
-                        mob.life <= 0 || s_pendingCulledMobDeaths.Contains(mob) || BossSyncHelpers.IsBossMob(mob))
+                        mob.life <= 0 || IsPendingReplicaDeath(mob) || BossSyncHelpers.IsBossMob(mob))
                         continue;
 
                     var age = GetCurrentFrame(mob) - target.ReceivedFrame;
                     if (age < 0 || age > 2 * HostAuthoritativeFullResyncIntervalFrames) continue;
                     var dx = GetWorldX(mob) - target.X;
                     var dy = GetWorldY(mob) - target.Y;
-                    if (dx * dx + dy * dy >= PixelsPerCase * PixelsPerCase)
+                    // Keep normal sub-cell drift cheap. Far from the hero,
+                    // correct only material drift within the existing scan budget.
+                    var near = System.Math.Abs(target.X - x) <= HostRemoteActivationRangeXPx &&
+                               System.Math.Abs(target.Y - y) <= HostRemoteActivationRangeYPx;
+                    var tolerance = near ? PixelsPerCase : 2 * PixelsPerCase;
+                    if (dx * dx + dy * dy >= tolerance * tolerance)
                         s_sleepingCorrections.Add((mob, target));
                 }
             }

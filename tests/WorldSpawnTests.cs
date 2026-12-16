@@ -6,6 +6,25 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Fact]
+    public void WorldWaveDefersBothImpsUntilTheOuterFactoryReturns()
+    {
+        WorldWave<object> wave = new();
+        var first = new object();
+        var second = new object();
+        wave.Capture(new object());
+        wave.Begin();
+        wave.Capture(first);
+        wave.Begin();
+        wave.Capture(second);
+        Assert.Null(wave.End());
+        Assert.Collection(wave.End()!, actor => Assert.Same(first, actor), actor => Assert.Same(second, actor));
+
+        wave.Capture(new object());
+        wave.Begin();
+        Assert.Null(wave.End());
+    }
+
+    [Fact]
     public void WorldSpawnRequestsAreBoundToSenderMapAndObjectType()
     {
         using var host = Peer(1);
@@ -36,7 +55,8 @@ public partial class NetworkReplayTests
     [Theory]
     [InlineData("0|1|2|3|0")]
     [InlineData("1|0|2|3|0")]
-    [InlineData("1|6|2|3|0")]
+    [InlineData("1|7|2|3|0")]
+    [InlineData("1|6.1|2|3|0")]
     [InlineData("1|1.65536|2|3|0")]
     [InlineData("1|3.1|2|3|0")]
     [InlineData("1|2|65536|3|0")]
@@ -46,6 +66,22 @@ public partial class NetworkReplayTests
     [InlineData("1|2|3|4")]
     public void WorldSpawnRejectsUnknownEventsAndInvalidCells(string payload) =>
         Assert.False(WorldSpawnPulse.TryParse(payload, out _));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void WorldSpawnCanPlaceAMissingOrMisplacedClientAltarFromEitherMessage(int count)
+    {
+        var cell = new WorldSpawn(WorldSpawnKind.ImpAltarPlacement, 97, 86);
+        Assert.True(cell.CanPlaceAltar(false, count, false, 200, 100));
+        Assert.True((cell with { Kind = WorldSpawnKind.ImpAltar }).CanPlaceAltar(false, count, false, 200, 100));
+        Assert.False((cell with { Kind = WorldSpawnKind.Statue }).CanPlaceAltar(false, count, false, 200, 100));
+        Assert.False(cell.CanPlaceAltar(true, count, false, 200, 100));
+        Assert.False(cell.CanPlaceAltar(false, count, true, 200, 100));
+        Assert.False(cell.CanPlaceAltar(false, 2, false, 200, 100));
+        Assert.False(cell.CanPlaceAltar(false, count, false, 97, 100));
+        Assert.False(cell.CanPlaceAltar(false, count, false, 200, 86));
+    }
 
     [Fact]
     public void WorldSpawnKeepsPackMembersInTheSameCellSeparate()

@@ -433,8 +433,10 @@ namespace SeamlessCoop
             if (wasInRun)
                 saved = TrySaveClientWorldBeforeHostAutoExit("host_disconnect");
 
+            // KICK, timeout and transport failures all come here. Closing only
+            // the peer leaves the client's P2P reader and heartbeat running.
+            WorldSync.ReleaseNetworkSession(NetRef);
             SetRole(NetRole.None);
-            NetRef = null;
             _menuSelection = NetRole.None;
             ResetSteamState();
             ClearNetworkCaches();

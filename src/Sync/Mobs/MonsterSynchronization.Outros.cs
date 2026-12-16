@@ -1,4 +1,5 @@
 using dc.en;
+using dc.en.mob;
 using GiantEye = dc.en.mob.boss.giant.Eye;
 using dc.en.mob.boss;
 using dc.tool.atk;
@@ -48,7 +49,7 @@ public partial class MobsSynchronization
         dc.en.mob.Hook_AmazonTactic.tryToPreventDeath += (orig, boss, attack, hp) =>
             OnFinisher(boss, () => orig(boss, attack, hp));
         dc.en.mob.boss.Hook_Collector.tryToPreventDeath += (orig, boss, attack, hp) =>
-            OnFinisher(boss, () => orig(boss, attack, hp));
+            OnFinisher(boss, () => CollectorFinisher(boss, attack, () => orig(boss, attack, hp)));
     }
 
     private static bool OnFinisher(Mob boss, Func<bool> native)
@@ -56,6 +57,8 @@ public partial class MobsSynchronization
         if (_replayingOutro || LobbySession.NetRef is not { IsAlive: true, HasRemote: true } net)
             return native();
         if (OwnsOutro(boss)) return true;
+        if (boss is AmazonBase servant)
+            return FinishServant(net, servant, native);
         if (!net.IsHost) return DeferPredictedBossOutro(boss) || native();
         if (!TryGetCurrentLevelIdentityToken(out int generation)) return native();
         TryGetMobSyncId(boss, out int id);
@@ -88,6 +91,7 @@ public partial class MobsSynchronization
 
     private static bool OwnsOutro(Mob? mob)
     {
+        if (mob is AmazonBase && ServantSceneActive()) return true;
         if (mob == null || PlayingOutros.Count == 0) return false;
         var owner = GiantOwner(mob) ?? mob;
         foreach (var item in PlayingOutros)
@@ -99,6 +103,7 @@ public partial class MobsSynchronization
     {
         PlayingOutros.Clear();
         BegunOutros.Clear();
+        _servantTransition = null;
     }
 
     internal static bool ReplayOutro(NetNode net, int generation, int index, string kind, int branch)
@@ -106,16 +111,17 @@ public partial class MobsSynchronization
         if (net.IsHost || !TryGetCurrentLevelIdentityToken(out int current) || current != generation)
             return false;
         if (BegunOutros.Contains((index, kind))) return true;
+        var actorKind = ServantStage.Decode(kind, out var step);
         Mob? mob = null;
         lock (Sync)
         {
             if (index > 0 && IdToMob.TryGetValue(index, out var exact) && !exact.destroyed &&
-                exact.GetType().Name == kind) mob = exact;
+                exact.GetType().Name == actorKind) mob = exact;
             else
             {
                 foreach (var candidate in trackedMobs)
                 {
-                    if (candidate.destroyed || candidate.GetType().Name != kind) continue;
+                    if (candidate.destroyed || candidate.GetType().Name != actorKind) continue;
                     if (mob != null) return false;
                     mob = candidate;
                 }
@@ -125,6 +131,8 @@ public partial class MobsSynchronization
         if (WorldSync.IsLocalBossIntroCineActive()) return false;
         var game = Game.Class.ME;
         if (game == null || !WorldSync.SameRuntimeObject(game.curLevel, mob._level)) return false;
+        if (mob is AmazonBase servant)
+            return ReplayServant(servant, step, index, kind, game);
         BegunOutros.Add((index, kind));
         WorldSync.AllowVictoryControls(mob, net);
         TryWakeMobForForcedSimulation(mob);
@@ -163,9 +171,6 @@ public partial class MobsSynchronization
                     dc.en.mob.Medusa b => b.tryToPreventDeath(attack, previous),
                     GiantEye b => b.tryToPreventDeath(attack, previous) || IsGiantOutro(b, game.curCine),
                     dc.en.mob.boss.death.Death b => b.tryToPreventDeath(attack, previous),
-                    dc.en.mob.AmazonBrutal b => b.tryToPreventDeath(attack, previous),
-                    dc.en.mob.AmazonSurvival b => b.tryToPreventDeath(attack, previous),
-                    dc.en.mob.AmazonTactic b => b.tryToPreventDeath(attack, previous),
                     _ => false
                 };
             });

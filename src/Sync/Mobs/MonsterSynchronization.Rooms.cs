@@ -55,7 +55,7 @@ public partial class MobsSynchronization
     private static Level? ClientReplicaLevelLocked(int netId) =>
         s_clientMobRooms.TryGetValue(netId, out var room) ? LevelForMobRoom(room) : null;
 
-    private static Level? LevelForMobRoom(int room)
+    internal static Level? LevelForMobRoom(int room)
     {
         if (currentLevel == null || room < 0) return null;
         if (MobRoom(currentLevel) == room)

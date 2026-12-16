@@ -8,6 +8,34 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 
 public partial class MobsSynchronization
 {
+    internal const string BeastForeground = "df:1";
+
+    internal static void AppendBeastState(List<string> parts, DookuBeast beast)
+    {
+        // A charge and its return to the arena are separate old skills.
+        // Confirm the return only after the native flight and immunity end.
+        if (beast.ready && !beast.isOnBg && !beast.isGoingBg && !beast.cameraTrackingDisabled &&
+            beast.head is { destroyed: false, visible: true } && !beast.hasAffect(5))
+            parts.Add(BeastForeground);
+    }
+
+    internal static void RestoreBeastForeground(DookuBeast beast)
+    {
+        if (!beast.ready || !beast.isOnBg || beast.isGoingBg || OwnsOutro(beast) ||
+            beast.head is not { destroyed: false } head || beast.sprite?.anim is not { } anim) return;
+        // Without phaseAttackEnd, postUpdate overwrites every network position
+        // with the local camera anchor. Restore the visual part of that callback
+        // only. The full reset would unlock AI and change the player's collision.
+        beast.isOnBg = false;
+        beast.cameraTrackingDisabled = false;
+        anim.blendMode = new dc.h2d.BlendMode.None();
+        beast.setDepth(dc.Const.Class.DP_ROOM_MAIN);
+        head.setDepth(dc.Const.Class.DP_ROOM_MAIN);
+        head.visible = true;
+        beast.hasEntityTouchChecks = true;
+        beast.removeAllAffects(5);
+    }
+
     // Dooku.startAction and DookuBeast.startAction set these fields outside
     // the skill. Client replays enter the skill directly, without that setup.
     private static string OldSkillAction(string id) =>

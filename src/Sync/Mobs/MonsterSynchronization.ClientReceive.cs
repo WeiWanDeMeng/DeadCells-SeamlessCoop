@@ -681,10 +681,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (OwnsOutro(mob) || !TryDecodeStatePayloadFromWire(wirePayload, out var safePayload))
                 return;
 
+            // An unplayed snapshot must not fill the dedupe cache. The first
+            // recovery frame after the local scene may contain identical data.
+            if ((BossSyncHelpers.IsBossMob(mob) || mob is dc.en.mob.AmazonBase || GiantOwner(mob) != null) &&
+                WorldSync.IsLocalBossIntroCineActive()) return;
+
             // Affects run vanilla calls (setAffectS etc.) on the mob; never do that on a mob
             // culled locally on a client (same .cx hazard class as culled deaths/attacks).
             // Checked BEFORE the dedupe cache so the payload re-applies once the mob wakes.
-            if (!IsHost(LobbySession.NetRef) && IsMobCulledLocally(mob))
+            if (!IsHost(LobbySession.NetRef) && IsMobCulledLocally(mob) && !IsInitializedArenaActor(mob))
                 return;
 
             lock (Sync)
@@ -693,7 +698,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                               ReferenceEquals(lastMob, mob);
                 if (sameMob &&
                     clientLastAppliedHostAffectPayloadBySyncId.TryGetValue(mobSyncId, out var lastApplied) &&
-                    string.Equals(lastApplied, safePayload, StringComparison.Ordinal))
+                    string.Equals(lastApplied, safePayload, StringComparison.Ordinal) &&
+                    // A delayed flight callback can finish after the return snapshot.
+                    !(mob is dc.en.mob.boss.DookuBeast { isOnBg: true } &&
+                      safePayload.Contains(BeastForeground, StringComparison.Ordinal)))
                 {
                     return;
                 }
@@ -708,6 +716,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (BossSyncHelpers.IsBossMob(mob))
                 {
                     BossStateSync.ApplyBossStateFromPayload(mob, safePayload);
+                    // A hidden but already active boss may not get preUpdate
+                    // until it reaches the player's camera again.
+                    if (mob is dc.en.mob.Boss replica && mob.isOutOfGame && IsInitializedArenaActor(mob))
+                        AdvanceReplicaLevel(replica);
                     MarkClientBossPresentationLease(mob);
                     return;
                 }
@@ -1167,7 +1179,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // the culled-death .cx fatal). A locally-culled mob is far from the local hero, so
             // the replay is off-screen and its target is out of reach here anyway; position/life
             // still sync via state snapshots.
-            if (!IsHost(LobbySession.NetRef) && IsMobCulledLocally(mob))
+            if (!IsHost(LobbySession.NetRef) && IsMobCulledLocally(mob) && !IsInitializedArenaActor(mob))
             {
                 MobSyncTrace.LogClientAttackRoute("skipped_culled_" + traceRoute, traceSyncId, skillId);
                 return;
@@ -2086,13 +2098,23 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             return string.Equals(runtimeClass, "Mushroom", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// True when this mob is culled on THIS machine (far from the local hero, vanilla is not
-        /// simulating it). Client-side, such mobs must not be pushed into vanilla simulation:
-        /// their behavior state was never proximity-initialized, and forcing them awake makes vanilla
-        /// update null-deref a few frames later (Null access .cx while fighting far from the
-        /// host). Returns false on any read failure so callers fall back to existing behavior.
-        /// </summary>
+        // Spanning the arena can put the boss outside a third player's
+        // camera. Do not promote hidden actors, create skills on an unready
+        // object, or replay a different room's attacks.
+        private static bool IsInitializedArenaActor(Mob mob)
+        {
+            if (mob is not (dc.en.mob.Boss or dc.en.mob.AmazonBase) && GiantOwner(mob) == null) return false;
+            if (mob.destroyed || mob.life <= 0 || mob.spr == null || !IsInHeroRoom(mob) ||
+                OwnsOutro(mob) || WorldSync.IsLocalBossIntroCineActive()) return false;
+            if (mob is dc.en.mob.AmazonBase sister)
+                return sister.inFirstBossFight || sister.inSecondBossFight || sister.inThirdBossFight;
+            var boss = mob as dc.en.mob.Boss ?? GiantOwner(mob);
+            return boss is { destroyed: false, ready: true } &&
+                WorldSync.SameRuntimeObject(boss, mob._level?.boss);
+        }
+
+        // Never wake an ordinary distant mob whose behaviour has not been
+        // initialized by proximity. Its next native update can dereference null.
         private static bool IsMobCulledLocally(Mob mob)
         {
             if (mob == null)
@@ -2108,7 +2130,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
         }
 
-        private static void TryReplayIncomingSpecialHitReaction(Mob mob, double damageHint, int attackerId)
+        private static void TryReplayIncomingSpecialHitReaction(Mob mob, double damageHint, int attackerId,
+            NetNode.ExecutionPerks perks, NetNode.HitSource source)
         {
             if (mob == null)
                 return;
@@ -2126,6 +2149,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     var safeDamage = double.IsFinite(damageHint) && damageHint > 0.0
                         ? System.Math.Clamp(damageHint, 1.0, System.Math.Max(1.0, GetMobLifeOrFallback(mob, 1) * 8.0))
                         : 1.0;
+                    if (LobbySession.NetRef is { IsHost: true } && CoopParty.IsGuest(attackerId))
+                    {
+                        ReplayGuestHit(mob, attackerId, safeDamage, perks, source);
+                        return;
+                    }
                     Hero? replaySourceHero = null;
                     if (IsHost(LobbySession.NetRef))
                     {
@@ -2142,12 +2170,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     }
 
                     var attackUtils = AttackUtils.Class;
-                    if (LobbySession.NetRef is { IsHost: true } && CoopParty.IsGuest(attackerId) &&
-                        HasDirectionalReaction(mob))
-                    {
-                        ReplayAcceptedDirectionalHit(mob, attackerId, safeDamage);
-                        return;
-                    }
                     var createFromHeroAndHit = attackUtils?.createFromHeroAndHit;
                     if (createFromHeroAndHit != null)
                     {

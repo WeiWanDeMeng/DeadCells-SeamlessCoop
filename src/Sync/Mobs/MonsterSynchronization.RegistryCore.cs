@@ -518,14 +518,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // the counter would hand id 0..N to a different set of mobs while packets addressed to
             // the previous set are still in flight. Monotonic ids make that mis-binding impossible;
             // a stale id simply resolves to nothing instead of resolving to the wrong enemy.
-            s_pendingCulledMobDeaths.Clear();
-            s_pendingCulledMobDeathFirstFrame.Clear();
+            s_pendingReplicaDeaths.Clear();
+            UnboundDeathObservations.Clear();
             clientMobTargets.Clear();
             clientCachedAttackTargetByMob.Clear();
             clientQueuedOldSkillMarkers.Clear();
             hostLastSentContactTargetUserIdByMob.Clear();
             clientMobHealth.Clear();
             s_unboundClientHits.Clear();
+            _roll = default;
             clientLastSentAffectPayloadBySyncId.Clear();
             clientLastSentDrawStateBySyncId.Clear();
             clientLastAppliedHostAffectPayloadBySyncId.Clear();

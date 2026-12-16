@@ -47,6 +47,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var lifecycleGeneration = 0;
             var lifecycleNetId = -1;
             var authoritativeClientDeath = false;
+            var credit = DeathCredit.Personal;
             if (self != null && IsClient(LobbySession.NetRef) &&
                 System.Threading.Volatile.Read(ref authoritativeClientMobDieDepth) > 0 &&
                 TryGetMobSyncId(self, out lifecycleNetId) &&
@@ -54,8 +55,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             {
                 lock (Sync)
                 {
-                    if (s_clientMobLifecycle.IsDead(lifecycleGeneration, lifecycleNetId) && !IsPendingReplicaDeath(self))
-                        return;
+                    // MarkDead blocks stale snapshots before the game pays out the
+                    // kill. Let the matching native actor through exactly once.
+                    if (s_clientMobLifecycle.IsDead(lifecycleGeneration, lifecycleNetId))
+                    {
+                        if (!s_pendingReplicaDeaths.TryGetValue(lifecycleNetId, out var death) ||
+                            !death.TryEnterNative(self)) return;
+                        credit = death.Observation.ForRoom(MobRoom(self._level));
+                    }
                 }
 
                 authoritativeClientDeath = true;
@@ -109,8 +116,23 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     TryGetMobSyncId(self, out dieSyncId))
                 {
                     shouldSendDie = true;
-                    dieX = GetSyncX(self);
-                    dieY = GetSyncY(self);
+                    if (!isBossDeathCandidate && !IsInHeroRoom(self))
+                        credit = DeathCredit.WorldOnly;
+                    // Ordinary deaths resolve solely by host ID. Send the centre
+                    // of the exact cell used by native Mob.dropLoot, including for
+                    // flyers whose current sprite may be above an inaccessible pit.
+                    if (!isBossDeathCandidate && self.lastStablePt is { } cell &&
+                        self._level?.map is { } map && cell.cx >= 0 && cell.cx < map.wid &&
+                        cell.cy >= 0 && cell.cy < map.hei)
+                    {
+                        dieX = (cell.cx + .5) * PixelsPerCase;
+                        dieY = (cell.cy + .5) * PixelsPerCase;
+                    }
+                    else
+                    {
+                        dieX = GetSyncX(self);
+                        dieY = GetSyncY(self);
+                    }
                     dieType = BuildMobStateTypeSignature(self);
                     // Native onDie can unregister the entity and clear its identity.
                     // Capture first, send only once a final death has been established.
@@ -133,7 +155,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 }
             }
 
-            orig(self);
+            var previous = _deathCredit;
+            _deathCredit = credit;
+            try { orig(self); }
+            finally { _deathCredit = previous; }
 
             if (self == null)
                 return;

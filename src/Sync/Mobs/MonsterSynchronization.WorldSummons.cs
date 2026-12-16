@@ -19,7 +19,9 @@ public partial class MobsSynchronization
     private static readonly ConditionalWeakTable<Level, HashSet<WorldVisit<Mob>>> s_worldDeaths = new();
     private static readonly ConditionalWeakTable<Level, HashSet<WorldSpawnPulse>> s_deferredCastleRooms = new();
     private static readonly ConditionalWeakTable<Mob, object> s_personalWorldSpawns = new();
-    [ThreadStatic] private static bool s_creatingWorldWave;
+    private sealed class AltarAnnouncement { public long NextSend; }
+    private static readonly ConditionalWeakTable<Level, AltarAnnouncement> s_altarAnnouncements = new();
+    [ThreadStatic] private static WorldWave<Mob> s_worldWave;
     [ThreadStatic] private static bool s_personalWorldWave;
     [ThreadStatic] private static dc.Entity? s_confirmedWorldEvent;
 
@@ -41,10 +43,17 @@ public partial class MobsSynchronization
         var net = WorldSession;
         if (net == null) { native(); return; }
         if (!net.IsHost) return;
-        var previous = s_creatingWorldWave;
-        s_creatingWorldWave = true;
+        s_worldWave.Begin();
         try { native(); }
-        finally { s_creatingWorldWave = previous; }
+        finally { FinishWorldWave(); }
+    }
+
+    private static void FinishWorldWave()
+    {
+        if (s_worldWave.End() is not { } children) return;
+        foreach (var child in children)
+            if (child is { destroyed: false, initDone: true, _level: not null })
+                MarkHostSummon(child);
     }
 
     private static void InstallWorldSummons()
@@ -74,10 +83,10 @@ public partial class MobsSynchronization
         {
             // This entity's own Delayer.update invokes the BatDasherPurple
             // closures, several frames after dynOnExecute has returned.
-            bool previous = s_creatingWorldWave;
-            s_creatingWorldWave = WorldSession is { IsHost: true };
+            if (WorldSession is not { IsHost: true }) { orig(manager); return; }
+            s_worldWave.Begin();
             try { orig(manager); }
-            finally { s_creatingWorldWave = previous; }
+            finally { FinishWorldWave(); }
         };
 
         // The gift carries the opener's curse and Christmas keys. A Twitch
@@ -102,7 +111,8 @@ public partial class MobsSynchronization
             if (s_personalWorldWave && entity is Zombie or Mage360)
                 s_personalWorldSpawns.GetOrCreateValue((Mob)entity);
             orig(level, entity);
-            if (s_creatingWorldWave && entity is Mob child) MarkHostSummon(child);
+            if (entity is ImpAltar) s_altarAnnouncements.Remove(level);
+            if (entity is Mob child) s_worldWave.Capture(child);
         };
 
         Hook_DarkCamp.onCustomEvent += (orig, camp, key, source) =>
@@ -220,6 +230,8 @@ public partial class MobsSynchronization
 
     private static void ConsumeWorldSpawns(NetNode net)
     {
+        if (net.IsHost && currentLevel is { } levelRoot)
+            PublishImpAltar(net, levelRoot);
         if (!net.IsHost && WorldSync.me?._level is { } active)
         {
             if (s_worldDeaths.TryGetValue(active, out var deaths) && deaths.Count != 0)
@@ -274,6 +286,32 @@ public partial class MobsSynchronization
     {
         if (level.entities is not { } entities || level.game?.hero is not { } hero) return;
         var cell = pulse.Cell;
+        if (cell.Kind is WorldSpawnKind.ImpAltar or WorldSpawnKind.ImpAltarPlacement)
+        {
+            if (net.IsHost && cell.Kind == WorldSpawnKind.ImpAltarPlacement) return;
+            var altar = FindImpAltar(level, cell, out int count);
+            if (altar == null || altar.cx != cell.X || altar.cy != cell.Y)
+            {
+                if (level.map is not { } map ||
+                    !cell.CanPlaceAltar(net.IsHost, count, altar?.isActivated == true, map.wid, map.hei)) return;
+                if (altar == null)
+                {
+                    // Native init registers the interactive object, sprite and
+                    // minimap entry. Only the host ever creates the two imps.
+                    altar = new ImpAltar(level, cell.X, cell.Y);
+                    altar.init();
+                }
+                else
+                {
+                    altar.setPosCase(cell.X, cell.Y, null, null);
+                    altar.minimapTracking();
+                }
+            }
+            if (cell.Kind == WorldSpawnKind.ImpAltarPlacement) return;
+            if (!altar.isActivated) ActivateImpAltar(altar, net.IsHost);
+            if (net.IsHost) net.SendWorldSpawn(pulse);
+            return;
+        }
         for (int i = 0, n = entities.length; i < n; i++)
         {
             if (entities.getDyn(i) is not dc.Entity entity) continue;
@@ -283,11 +321,6 @@ public partial class MobsSynchronization
             {
                 switch (entity)
                 {
-                    case ImpAltar { destroyed: false } altar when cell.Kind == WorldSpawnKind.ImpAltar &&
-                        altar.cx == cell.X && altar.cy == cell.Y:
-                        if (!altar.isActivated) ActivateImpAltar(altar, net.IsHost);
-                        if (net.IsHost) net.SendWorldSpawn(pulse);
-                        return;
                     case HiddenTrigger { destroyed: false } trigger when cell.Kind == WorldSpawnKind.CastleRoom &&
                         trigger.cx == cell.X && trigger.cy == cell.Y && trigger.genericEventId?.ToString() == CastleRoomEvent:
                         if (!trigger.used && !net.IsHost && (level.game.hasCinematic() ||
@@ -367,6 +400,38 @@ public partial class MobsSynchronization
             found = true;
         }
         return found;
+    }
+
+    private static void PublishImpAltar(NetNode net, Level level)
+    {
+        // A peer may still be changing maps when the host uses the altar.
+        // Repeating its state never replays onActivate on a client.
+        var state = s_altarAnnouncements.GetOrCreateValue(level);
+        long now = Environment.TickCount64;
+        if (now < state.NextSend || !TryGetCurrentLevelIdentityToken(out int generation)) return;
+        int room = MobRoom(level);
+        if (room < 0 || level.entities == null) return;
+        state.NextSend = long.MaxValue;
+        if (FindImpAltar(level, null, out _) is not { } altar) return;
+        state.NextSend = now + 3000;
+        var kind = altar.isActivated ? WorldSpawnKind.ImpAltar : WorldSpawnKind.ImpAltarPlacement;
+        net.SendWorldSpawn(new(generation, new(kind, altar.cx, altar.cy), room));
+    }
+
+    private static ImpAltar? FindImpAltar(Level level, WorldSpawn? cell, out int count)
+    {
+        // Level.createRandomEntities rolls both presence and position per peer.
+        ImpAltar? candidate = null;
+        count = 0;
+        var entities = level.entities;
+        for (int i = 0; i < entities.length; i++)
+        {
+            if (entities.getDyn(i) is not ImpAltar { destroyed: false } altar) continue;
+            if (cell is { } at && altar.cx == at.X && altar.cy == at.Y) return altar;
+            candidate = altar;
+            count++;
+        }
+        return count == 1 ? candidate : null;
     }
 
     private static void ActivateImpAltar(ImpAltar altar, bool host)

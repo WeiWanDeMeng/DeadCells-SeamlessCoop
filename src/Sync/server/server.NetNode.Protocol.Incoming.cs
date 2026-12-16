@@ -318,7 +318,7 @@ public sealed partial class NetNode
                             {
                                 if (TryParseMobHitEvent(ev, u.Index, u.X, u.Y, effectiveUserId, u.Type, u.Generation, out var hit))
                                 {
-                                    if (hit.GuardOnly && _role != NetRole.Host) continue;
+                                    if ((hit.GuardOnly || hit.Perks != ExecutionPerks.None || hit.Source.Valid) && _role != NetRole.Host) continue;
                                     if (_role == NetRole.Client)
                                         hit = hit with { HealthOrder = ++_mobHealthOrder };
                                     AddBoundedLocked(_pendingMobHits, hit, PendingMobHitLimit);

@@ -50,6 +50,7 @@ namespace SeamlessCoop
 {
     public partial class WorldSync(ModInfo info) : ModCore.Module,
         IOnGameEndInit,
+        IOnGameExit,
         IOnHeroInit,
         IOnHeroUpdate,
         IOnFrameUpdate,
@@ -133,7 +134,6 @@ namespace SeamlessCoop
         private int? _lastAnimQueueSent;
         private bool? _lastAnimGSent;
         private bool _visualSyncFailureLogged;
-        private long _suppressHeroAnimUntilTicks;
         /// <summary>
         /// Flint/powered-feedback weapons intentionally skip remote Weapon runtime construction.
         /// During this short window their safe vanilla body animation is allowed through ANIM so
@@ -417,6 +417,7 @@ namespace SeamlessCoop
         public void OnGameEndInit()
         {
             _ready = true;
+            EnsureSteamProcessExitHook();
             LobbySession.SetRole(NetRole.None);
             s_steamOverlayCallbackPending = true;
             s_steamOverlayCallbackRetryCount = 0;
@@ -476,6 +477,7 @@ namespace SeamlessCoop
             };
             Hook_LevelGen.generateGraph += Hook_LevelGen_generateGraph;
             Hook_Boot.update += hook_boot_update;
+            Hook_Boot.onExit += OnBootExit;
             Hook_Game.pause += Hook_Game_pause;
             EndingSync.Install();
             InstallRestartVote();
@@ -738,6 +740,8 @@ namespace SeamlessCoop
             {
                 senderGenericEventId = self.genericEventId?.ToString()?.Trim();
                 try { senderWasUsed = self.used; } catch { }
+                if (senderGenericEventId == "roomMedusa" && dh is Hero hero &&
+                    JoinActiveMedusa(self, hero)) return;
             }
 
             if (dh != null && me != null && ReferenceEquals(dh, me))
@@ -1102,7 +1106,8 @@ namespace SeamlessCoop
                     var isAttackAnim = IsAttackAnim(play);
                     var allowVisualOnlyWeaponAnim =
                         isAttackAnim &&
-                        Stopwatch.GetTimestamp() <= _visualOnlyWeaponAnimUntilTicks &&
+                        (Stopwatch.GetTimestamp() <= _visualOnlyWeaponAnimUntilTicks ||
+                         SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(play)) &&
                         !SeamlessCoop.Ghost.KingWeaponSupport.IsUnsafeRemoteGhostAnimation(play);
 
                     if (!SeamlessCoop.Ghost.KingWeaponSupport.IsInKingContext &&
@@ -1181,6 +1186,11 @@ namespace SeamlessCoop
         public void hook_level_changed(Hook_Hero.orig_onLevelChanged orig, Hero self, Level oldLevel)
         {
             kingInitialized = false;
+            if (IsMainLevelTransitionActive)
+            {
+                _medusaGeneration = 0;
+                _medusaIntroSeen = _medusaActive = false;
+            }
             _pendingBossCineApplyByLevel.Clear();
             _suppressBossCineEchoByLevel.Clear();
             _completedBossCineLevels.Clear();
@@ -1357,6 +1367,8 @@ namespace SeamlessCoop
 
             if (_netRole == NetRole.None || _net == null)
                 return;
+
+            SeamlessCoop.Ghost.FatalFallRecovery.Tick(localHero);
 
             stepStart = RuntimeHitchWatch.Start();
             EnsureCoopRuntimeBootstrap();

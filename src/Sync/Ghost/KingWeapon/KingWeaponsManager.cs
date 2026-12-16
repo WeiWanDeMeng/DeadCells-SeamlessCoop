@@ -6,20 +6,11 @@ using SeamlessCoop.Ghost.GhostBase;
 using SeamlessCoop.Tools;
 using ModCore.Utilities;
 using System.Collections.Generic;
-using System.Diagnostics;
 
 namespace SeamlessCoop.Ghost
 {
     public class KingWeaponsManager : HeroWeaponsManager
     {
-        // Vanilla affect ids used by shield block/hold/parry; remote clear must stay aligned with game data.
-        private const int ShieldAffectClearBlockOrHold0 = 96;
-        private const int ShieldAffectClearBlockOrHold1 = 98;
-        private const int ShieldAffectClearBlockOrHold2 = 99;
-
-        private const double ShieldReleaseAfterLastPulseSeconds = 0.22;
-        private const double ShieldPulseIgnoreAfterReleaseSeconds = 0.25;
-
         private readonly GhostKing king;
         private Inventory inventory = null!;
         private Weapon weapon = null!;
@@ -27,9 +18,6 @@ namespace SeamlessCoop.Ghost
         private int pendingAttacks;
         private int pendingInterrupts;
         private int pendingSlot = -1;
-        private long _shieldLastPulseTicks;
-        private bool _shieldActive;
-        private long _lastShieldReleaseTimestamp;
         private string _activeKindId = string.Empty;
         private bool _meleeSwingActive;
         private readonly HashSet<string> _quarantinedKinds = new(StringComparer.OrdinalIgnoreCase);
@@ -59,8 +47,6 @@ namespace SeamlessCoop.Ghost
             return false;
         }
         private readonly HashSet<string> _visualOnlyNoticeKinds = new(StringComparer.OrdinalIgnoreCase);
-
-        public bool IsShieldActive => _shieldActive;
 
         public KingWeaponsManager(Hero hero, GhostKing king) : base(hero)
         {
@@ -124,11 +110,7 @@ namespace SeamlessCoop.Ghost
 
                 weaponItem = item;
                 _activeKindId = kindId;
-                _shieldActive = false;
-                _shieldLastPulseTicks = 0;
-                _lastShieldReleaseTimestamp = 0;
                 _meleeSwingActive = false;
-                ClearShieldAffects();
 
                 // Do not construct an idle detached weapon merely because the remote player equipped it.
                 // A runtime is needed only when an actual remote attack arrives. Flint's sender never
@@ -141,7 +123,7 @@ namespace SeamlessCoop.Ghost
 
                 // Create only the raw vanilla runtime first. Flint/powered-feedback weapons must be
                 // recognized before binding the detached ghost or patching/advancing any skill.
-                var candidate = KingWeaponSupport.CreateWeaponCandidate(hero, item);
+                var candidate = KingWeaponSupport.CreateWeaponCandidate(hero, item, king);
                 weapon = candidate;
                 if(KingWeaponSupport.RequiresVisualOnlyRemoteReplay(kindId, candidate, out var unsafeReason))
                 {
@@ -166,86 +148,25 @@ namespace SeamlessCoop.Ghost
                             $"pendingSlot={pendingSlot} permanentId={item.permanentId} kind={kindId} weapon={weapon?.GetType().Name ?? "null"}"));
             }
 
-            var activeWeapon = weapon;
-            if(activeWeapon == null)
-                return;
+            if(weapon != null)
+                AdvanceRemoteWeapon(weapon, hitchStart, perfEnabled);
+        }
 
+        private void AdvanceRemoteWeapon(Weapon activeWeapon, long hitchStart, bool perfEnabled)
+        {
+            // Subclasses can write to owner before/after base.fixedUpdate.
+            // Include cooldown callbacks and the entire override
+            // in the same borrowed Hero frame. Inner hooks reuse this frame.
+            KingWeaponSupport.WithKingContext(activeWeapon, () => Advance(activeWeapon, hitchStart, perfEnabled));
+        }
+
+        private void Advance(Weapon activeWeapon, long hitchStart, bool perfEnabled)
+        {
             var game = dc.pr.Game.Class.ME;
-            if(game != null) activeWeapon.cd.update(game.tmod);
-            var now = Stopwatch.GetTimestamp();
-
-            if(activeWeapon is BaseShield)
+            if(game != null)
             {
-                var shieldStart = RuntimeHitchWatch.Start();
-                if(pendingInterrupts > 0)
-                {
-                    pendingInterrupts = 0;
-                    pendingAttacks = 0;
-                    if(_shieldActive || activeWeapon.isCharging())
-                        ReleaseShield(now);
-                }
-
-                if(pendingAttacks > 0)
-                {
-                    // Treat incoming ATK as "button still held" pulses. Don't stack them.
-                    pendingAttacks = 0;
-
-                    // When the remote releases the shield, a few late ATK packets can arrive and would re-trigger hold,
-                    // causing the animation/state to flicker (release -> hold -> release ...). Ignore pulses briefly after release.
-                    var ignorePulses = _lastShieldReleaseTimestamp != 0 &&
-                        Stopwatch.GetElapsedTime(_lastShieldReleaseTimestamp, now).TotalSeconds < ShieldPulseIgnoreAfterReleaseSeconds;
-                    if(!ignorePulses)
-                    {
-                        _shieldLastPulseTicks = now;
-
-                        if(!_shieldActive && activeWeapon.isReady())
-                        {
-                            ClearShieldAffects();
-                            KingWeaponSupport.SyncSource(activeWeapon);
-                            activeWeapon.prepare(getWeaponAttackSpeed(activeWeapon));
-                            _shieldActive = true;
-                        }
-                    }
-                }
-
-                if(_shieldActive && !activeWeapon.destroyed)
-                {
-                    if(activeWeapon is BaseShield shield)
-                    {
-                        try { shield.onShieldHolding(1.0); } catch { }
-                    }
-
-                    activeWeapon.fixedUpdate();
-                    activeWeapon.postUpdate();
-
-                    var sincePulseS = _shieldLastPulseTicks != 0
-                        ? Stopwatch.GetElapsedTime(_shieldLastPulseTicks, now).TotalSeconds
-                        : 0.0;
-                    if(_shieldLastPulseTicks != 0 && sincePulseS > ShieldReleaseAfterLastPulseSeconds)
-                        ReleaseShield(now);
-                }
-
-                if(perfEnabled)
-                    LogKingWeaponsStepIfSlow(
-                        "KingWeaponsManager.ShieldUpdate",
-                        shieldStart,
-                        string.Create(
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            $"shieldActive={(_shieldActive ? 1 : 0)} pendingAttacks={pendingAttacks} pendingInterrupts={pendingInterrupts} weapon={activeWeapon.GetType().Name}"));
-
-                var shieldTotalMs = RuntimeHitchWatch.GetElapsedMilliseconds(hitchStart);
-                if(perfEnabled && shieldTotalMs >= RuntimeHitchWatch.GhostRuntimeSlowThresholdMs)
-                {
-                    RuntimeHitchWatch.LogSlow(
-                        WorldSync.Instance?.Logger,
-                        "KingWeaponsManager.Update",
-                        shieldTotalMs,
-                        string.Create(
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            $"pendingAttacks={pendingAttacks} pendingInterrupts={pendingInterrupts} shieldActive={(_shieldActive ? 1 : 0)} weapon={activeWeapon.GetType().Name}"));
-                }
-
-                return;
+                KingWeaponSupport.TickOwnerTimers(king, game.tmod);
+                activeWeapon.cd.update(game.tmod);
             }
 
             if(pendingAttacks > 0 && activeWeapon.isReady())
@@ -307,7 +228,7 @@ namespace SeamlessCoop.Ghost
                     hitchMs,
                     string.Create(
                         System.Globalization.CultureInfo.InvariantCulture,
-                        $"pendingAttacks={pendingAttacks} pendingInterrupts={pendingInterrupts} shieldActive={(_shieldActive ? 1 : 0)} weapon={activeWeapon.GetType().Name}"));
+                        $"pendingAttacks={pendingAttacks} pendingInterrupts={pendingInterrupts} weapon={activeWeapon.GetType().Name}"));
             }
         }
 
@@ -325,20 +246,22 @@ namespace SeamlessCoop.Ghost
                 pendingInterrupts++;
         }
 
-        /// <summary>Disposes the managed weapon and clears shield state; call when GhostKing is torn down to avoid use-after-dispose.</summary>
-        internal void DisposeManagedWeapon()
+        // Retire the previous controller before a synchronized shield pose.
+        // Its delayed return to idle must not overwrite the parry or hold.
+        internal void StopReplayingWeapon()
         {
-            ClearShieldAffects();
             DisposeCurrentWeaponSafely();
             weaponItem = null!;
             _activeKindId = string.Empty;
             pendingAttacks = 0;
             pendingInterrupts = 0;
             pendingSlot = -1;
-            _shieldActive = false;
-            _shieldLastPulseTicks = 0;
-            _lastShieldReleaseTimestamp = 0;
             _meleeSwingActive = false;
+        }
+
+        internal void DisposeManagedWeapon()
+        {
+            StopReplayingWeapon();
             _quarantinedKinds.Clear();
             _visualOnlyNoticeKinds.Clear();
         }
@@ -367,10 +290,7 @@ namespace SeamlessCoop.Ghost
             _activeKindId = kindId;
             pendingAttacks = 0;
             pendingInterrupts = 0;
-            _shieldActive = false;
-            _shieldLastPulseTicks = 0;
-            _lastShieldReleaseTimestamp = 0;
-            ClearShieldAffects();
+            _meleeSwingActive = false;
 
             var logKey = string.IsNullOrWhiteSpace(kindId) ? "<unknown>" : kindId;
             if(_visualOnlyNoticeKinds.Add(logKey))
@@ -395,10 +315,7 @@ namespace SeamlessCoop.Ghost
             pendingAttacks = 0;
             pendingInterrupts = 0;
             pendingSlot = -1;
-            _shieldActive = false;
-            _shieldLastPulseTicks = 0;
-            _lastShieldReleaseTimestamp = 0;
-            ClearShieldAffects();
+            _meleeSwingActive = false;
 
             var logger = WorldSync.Instance?.Logger;
             if(logger != null)
@@ -451,39 +368,6 @@ namespace SeamlessCoop.Ghost
             if(item?.kind is InventItemKind.Weapon w)
                 return w.Param0?.ToString();
             return null;
-        }
-
-        private void ClearShieldAffects()
-        {
-            try { king.removeAllAffects(ShieldAffectClearBlockOrHold0); } catch { }
-            try { king.removeAllAffects(ShieldAffectClearBlockOrHold1); } catch { }
-            try { king.removeAllAffects(ShieldAffectClearBlockOrHold2); } catch { }
-        }
-
-        private void ReleaseShield(long now)
-        {
-            var hitchStart = RuntimeHitchWatch.Start();
-            if(weapon is BaseShield shieldToRelease)
-            {
-                try { shieldToRelease.tryToCancel(false); } catch { }
-                try { shieldToRelease.onShieldReleased(); } catch { }
-            }
-
-            try { weapon.interrupt(); } catch { }
-            try { weapon.fixedUpdate(); } catch { }
-            try { weapon.postUpdate(); } catch { }
-            _shieldActive = false;
-            _shieldLastPulseTicks = 0;
-            _lastShieldReleaseTimestamp = now;
-            ClearShieldAffects();
-            RestoreRemoteIdlePose();
-            if(RuntimeHitchWatch.Enabled)
-                LogKingWeaponsStepIfSlow(
-                    "KingWeaponsManager.ReleaseShield",
-                    hitchStart,
-                    string.Create(
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        $"weapon={weapon?.GetType().Name ?? "null"}"));
         }
 
         private void RestoreRemoteIdlePose()

@@ -86,6 +86,7 @@ internal static class SteamConnect
         {
             MainThreadPump.EnqueueMainThread(() =>
             {
+                if (WorldSync.SteamCalls.Blocked) return;
                 var id = result.m_ulSteamIDLobby;
                 var lobby = new CSteamID(id);
                 if (ioError || result.m_eResult != EResult.k_EResultOK || id == 0)
@@ -120,6 +121,7 @@ internal static class SteamConnect
         {
             MainThreadPump.EnqueueMainThread(() =>
             {
+                if (WorldSync.SteamCalls.Blocked) return;
                 if (ioError || result.m_ulSteamIDLobby != id ||
                     result.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
                 {
@@ -145,7 +147,7 @@ internal static class SteamConnect
     internal static void LockForRun(ulong id)
     {
         if (id == 0) return;
-        WorldSync.RunSteamNetworkingSerialized(() =>
+        WorldSync.SteamCalls.Run(() =>
         {
             var lobby = new CSteamID(id);
             SteamMatchmaking.SetLobbyJoinable(lobby, false);
@@ -156,11 +158,11 @@ internal static class SteamConnect
 
     internal static void LeaveLobby(ulong id)
     {
-        if (id != 0) WorldSync.RunSteamNetworkingSerialized(() => SteamMatchmaking.LeaveLobby(new CSteamID(id)));
+        if (id != 0) WorldSync.SteamCalls.Run(() => SteamMatchmaking.LeaveLobby(new CSteamID(id)));
     }
 
     internal static bool AllMembersConnected(ulong id, int players) =>
-        id != 0 && SteamMatchmaking.GetNumLobbyMembers(new CSteamID(id)) == players;
+        id != 0 && WorldSync.SteamCalls.Run(() => SteamMatchmaking.GetNumLobbyMembers(new CSteamID(id)) == players);
 
     internal static bool IsMember(ulong id, CSteamID peer)
     {
@@ -206,7 +208,7 @@ internal static class SteamConnect
     {
         try
         {
-            if (SteamUtils.IsOverlayEnabled()) { show(); error = ""; return true; }
+            if (!WorldSync.SteamCalls.Blocked && SteamUtils.IsOverlayEnabled()) { show(); error = ""; return true; }
             error = "Steam overlay disabled";
         }
         catch (Exception ex) { error = ex.Message; }

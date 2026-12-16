@@ -3,10 +3,52 @@ using dc.en;
 using dc.libs.heaps.slib;
 using dc.pr;
 using dc.tool;
+using dc.tool.signals;
 using dc.tool.skill;
 using HaxeProxy.Runtime;
 
 namespace SeamlessCoop.Ghost;
+
+// These controllers reach the owner from signals, frame callbacks or timers,
+// potentially after the replay has returned. Decide before Weapon.create:
+// KingScepter even subscribes to the owner's movement in its constructor.
+internal static class RemoteWeaponReplay
+{
+    private static readonly HashSet<string> OwnerOnly = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // All shield items, including Rampart. BaseShield subscribes to the
+        // hero's damage signal in its constructor, before the first parry.
+        "StartShield", "WarriorShield", "Shield", "AreaShield", "BumpShield",
+        "Rampart", "DashShield", "BloodShield", "GreedShield", "SpikeShield",
+        "ParryShield", "HoldShield", "ThunderShield", "IceShield", "AlucardShield",
+        "GiantStaff", "PureNail", "Trident", // parry, charge and directional owner state
+        "SnakeFang", "TPSword", // teleports can also change the owner's safe return point
+        "Club", "ClubBroken", "SnakeSwordWeapon", "SnakeSwordWeaponAlt", "SnakeSwordSwap",
+        "KingScepter", "Katana", "Scissor", // direct control locks and delayed attacks
+        "ElbowBlades", "HandHook", "TentacleWhip", // persistent movement and drag state
+        "HeavyAxe", "WreckingBall", // onEnterFrame can cancel the owner's velocity
+        "BarrelLauncher", "AdeleScythe", "NunchuckPan", // delayed recoil, boss and level callbacks
+        "QueenRapier", "QuickFists", // delayed strikes can outlive the borrowed owner
+        "GoldDigger", "GoldDiggerEvolved", // fixedUpdate replaces the item in the owner's inventory
+        "BehemothHammer" // Flint's item id, before the powered-feedback check
+    };
+
+    internal static bool NeedsOwner(string? compactKind) =>
+        compactKind != null && OwnerOnly.Contains(compactKind);
+
+    // BaseShield uses block* for raising/holding and blockEnd* for parrying.
+    // The hold may last longer than the short window used by melee swings.
+    internal static bool IsShieldPose(string? anim)
+    {
+        if (anim == null || !anim.StartsWith("block", StringComparison.OrdinalIgnoreCase)) return false;
+        var suffix = anim.AsSpan(5);
+        if (suffix.StartsWith("End", StringComparison.OrdinalIgnoreCase)) suffix = suffix[3..];
+        return suffix.IsEmpty || suffix.Equals("Bump", StringComparison.OrdinalIgnoreCase) ||
+            suffix.Equals("Rampart", StringComparison.OrdinalIgnoreCase) ||
+            suffix.EndsWith("Shield", StringComparison.OrdinalIgnoreCase) ||
+            suffix.EndsWith("AlucardShieldwithSword", StringComparison.OrdinalIgnoreCase);
+    }
+}
 
 // King weapons are created with Weapon.owner = the local Hero because engine APIs (Weapon.create, skills, areas)
 // require a Hero. Logical attribution uses ConditionalWeakTable binds to KingSkin. WithKingContextCore temporarily
@@ -21,21 +63,38 @@ internal static class KingWeaponSupport
     private static readonly ConditionalWeakTable<InventItem, object> RetiredRemoteItems = new();
     private static readonly object RetiredMarker = new();
 
+    // A controller can install callbacks directly on owner.heroSignals or
+    // mutate owner.cd.fastCheck without ever calling a Hero lock method. Give
+    // it a private native instance of each, from construction to disposal.
+    private sealed class ReplayOwner(KingSkin source)
+    {
+        internal readonly HeroSignals Signals = new();
+        internal readonly Cooldown Timers = new(source.cd?.baseFps ?? 60.0, null!);
+        internal readonly CPoint Stable = new(source.cx, source.cy);
+    }
+
+    private static readonly ConditionalWeakTable<KingSkin, ReplayOwner> ReplayOwners = new();
+    private static ReplayOwner GetReplayOwner(KingSkin source) =>
+        ReplayOwners.GetValue(source, static s => new ReplayOwner(s));
+
+    internal static void TickOwnerTimers(KingSkin source, double dt) =>
+        GetReplayOwner(source).Timers.update(dt);
+
     [ThreadStatic]
     private static int _contextDepth;
     [ThreadStatic]
     private static int _allowLocalHeroDamageDepth;
     [ThreadStatic]
     private static KingSkin? _currentContextSource;
+    [ThreadStatic]
+    internal static Hero? BorrowedHero;
 
     internal static bool IsInKingContext => _contextDepth > 0;
     internal static bool IsLocalHeroDamageAllowedInKingContext => _allowLocalHeroDamageDepth > 0;
 
     /// <summary>
-    /// Some Dead Cells weapons are not safe to instantiate or advance against the detached remote
-    /// ghost. Flint is the confirmed case: its powered feedback/timing path can dereference local
-    /// runtime state that does not exist for the ghost. These weapons stay visual-only; MobSync
-    /// remains responsible for authoritative enemy damage and death.
+    /// Some controllers must run only on the wielder. Peers show the sender's
+    /// animation and rely on MobSync for enemy damage and death.
     /// </summary>
     internal static bool RequiresVisualOnlyRemoteReplay(string? kindId)
     {
@@ -52,6 +111,13 @@ internal static class KingWeaponSupport
     {
         var kind = kindId?.Trim() ?? string.Empty;
         var compactKind = CompactWeaponId(kind);
+
+        if(RemoteWeaponReplay.NeedsOwner(compactKind) ||
+           runtimeWeapon is dc.tool.weap.BaseShield or dc.tool.weap.BehemothHammer or dc.tool.weap.Katana or dc.tool.weap.GoldDigger)
+        {
+            reason = "owner-state";
+            return true;
+        }
 
         // Lightning.tick also applies a separate overload hit to Weapon.owner (our
         // real hero on a detached replay). Never start its controller on a peer.
@@ -194,6 +260,17 @@ internal static class KingWeaponSupport
         public readonly int dir;
         public readonly double dx;
         public readonly double dy;
+        public readonly double bdx;
+        public readonly double bdy;
+        public readonly double recoilX;
+        public readonly bool hasRepelling;
+        public readonly bool hasGravity;
+        public readonly dc.CollisionMode? collisionMode;
+        public readonly CPoint? lastStablePt;
+        public readonly Cooldown? cd;
+        public readonly HeroSignals? heroSignals;
+        public readonly Hashlink.Virtuals.virtual_cx_untilY_? ignoreGround;
+        public readonly dc.tool.weap.BaseShield? lastParryShield;
 
         public KingWeaponRuntimeFrame(Hero hero)
         {
@@ -207,12 +284,25 @@ internal static class KingWeaponSupport
             dir = hero.dir;
             dx = hero.dx;
             dy = hero.dy;
+            bdx = hero.bdx;
+            bdy = hero.bdy;
+            recoilX = hero.recoilX;
+            hasRepelling = hero.hasRepelling;
+            hasGravity = hero.hasGravity;
+            collisionMode = hero.collisionMode;
+            lastStablePt = hero.lastStablePt;
+            cd = hero.cd;
+            heroSignals = hero.heroSignals;
+            ignoreGround = hero.ignoreGround;
+            lastParryShield = hero.lastParryShield;
         }
 
-        public void ApplyKingSkin(KingSkin? src, Hero hero)
+        public void ApplyKingSkin(KingSkin src, Hero hero)
         {
-            if(src == null)
-                return;
+            var owner = GetReplayOwner(src);
+            hero.cd = owner.Timers;
+            hero.heroSignals = owner.Signals;
+            hero.lastStablePt = owner.Stable;
             if(src.spr != null)
                 hero.spr = src.spr;
             if(src._level != null)
@@ -230,6 +320,12 @@ internal static class KingWeaponSupport
 
         public void Restore(Hero hero)
         {
+            hero.cd = cd!;
+            hero.heroSignals = heroSignals!;
+            hero.lastStablePt = lastStablePt!;
+            hero.collisionMode = collisionMode!;
+            hero.hasGravity = hasGravity;
+            hero.hasRepelling = hasRepelling;
             hero.spr = spr;
             hero._level = _level;
             hero._team = _team;
@@ -240,6 +336,11 @@ internal static class KingWeaponSupport
             hero.dir = dir;
             hero.dx = dx;
             hero.dy = dy;
+            hero.bdx = bdx;
+            hero.bdy = bdy;
+            hero.recoilX = recoilX;
+            hero.ignoreGround = ignoreGround!;
+            hero.lastParryShield = lastParryShield!;
         }
     }
 
@@ -254,7 +355,14 @@ internal static class KingWeaponSupport
         public HlAction<double>? DynOnInterrupt;
     }
 
-    public static Weapon CreateWeaponCandidate(Hero owner, InventItem item)
+    public static Weapon CreateWeaponCandidate(Hero owner, InventItem item, KingSkin source)
+    {
+        Weapon? candidate = null;
+        WithKingContextCore(owner, source, () => candidate = CreateNativeWeapon(owner, item));
+        return candidate ?? throw new InvalidOperationException("Invalid remote weapon owner");
+    }
+
+    private static Weapon CreateNativeWeapon(Hero owner, InventItem item)
     {
         Weapon weapon;
         try
@@ -284,7 +392,7 @@ internal static class KingWeaponSupport
 
     public static Weapon CreateWeapon(Hero owner, InventItem item, KingSkin source)
     {
-        var weapon = CreateWeaponCandidate(owner, item);
+        var weapon = CreateWeaponCandidate(owner, item, source);
         ActivateRemoteWeapon(weapon, source);
         return weapon;
     }
@@ -429,12 +537,6 @@ internal static class KingWeaponSupport
             return;
         }
 
-        if(_contextDepth > 0)
-        {
-            action();
-            return;
-        }
-
         WithKingContextCore(weapon?.owner, src, action);
     }
 
@@ -442,12 +544,6 @@ internal static class KingWeaponSupport
     {
         if(action == null)
             return;
-
-        if(_contextDepth > 0)
-        {
-            action();
-            return;
-        }
 
         WithKingContextCore(hero, source, action);
     }
@@ -478,25 +574,36 @@ internal static class KingWeaponSupport
     private static void WithKingContextCore(Hero? hero, KingSkin? src, Action action)
     {
         if(hero == null || src == null)
+            return;
+        if(ReferenceEquals(_currentContextSource, src) && ReferenceEquals(BorrowedHero, hero))
         {
             action();
             return;
         }
 
+        var frame = new KingWeaponRuntimeFrame(hero);
         _contextDepth++;
         var previousSource = _currentContextSource;
+        var previousHero = BorrowedHero;
         _currentContextSource = src;
+        BorrowedHero = hero;
 
-        var frame = new KingWeaponRuntimeFrame(hero);
         try
         {
-            frame.ApplyKingSkin(src, hero);
-            action();
+            try
+            {
+                frame.ApplyKingSkin(src, hero);
+                action();
+            }
+            finally
+            {
+                frame.Restore(hero);
+            }
         }
         finally
         {
-            frame.Restore(hero);
             _currentContextSource = previousSource;
+            BorrowedHero = previousHero;
             _contextDepth--;
         }
     }

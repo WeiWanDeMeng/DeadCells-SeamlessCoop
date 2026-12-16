@@ -2,10 +2,13 @@ using System.Globalization;
 
 namespace SeamlessCoop.Interaction;
 
-// Absolute destination in cells. The shaft stays fixed even as the platform moves.
+// Absolute destination in cells. The garden tower can extend its upper limit
+// when a repair switch higher in the tower is reached.
 public readonly record struct InterElevatorEvent(int UserId, long Sequence, string LevelId,
     int Room, int Left, int Right, int Top, int Bottom, int Destination)
 {
+    internal const string Garden = "PurpleGarden";
+
     internal bool Valid => CoopParty.IsPlayer(UserId) && Sequence > 0 &&
         !string.IsNullOrWhiteSpace(LevelId) && LevelId.Length <= 128 &&
         !LevelId.Contains('|') && !LevelId.Contains('\r') && !LevelId.Contains('\n') &&
@@ -14,6 +17,19 @@ public readonly record struct InterElevatorEvent(int UserId, long Sequence, stri
 
     internal bool Matches(int left, int right, int top, int bottom) =>
         Left == left && Right == right && Top == top && Bottom == bottom;
+
+    internal bool MatchesGarden(int left, int right, int top, int bottom, bool linkedCall, bool linkedTop) =>
+        Valid && LevelId == Garden && Left == left && Right == right && Bottom == bottom &&
+        (Top == top || (Top < top ? linkedTop : linkedCall)) &&
+        (Destination == bottom || Destination == top || linkedCall || (Destination == Top && linkedTop));
+
+    // Same rule as PurpleElevatorButton.onActivate. A one-cell equipment
+    // marker opens the next segment above the switch's own landing.
+    internal static int GardenLimit(int buttonY, int markerY, int markerHeight) =>
+        markerHeight > 1 ? buttonY : markerY;
+
+    internal static int GardenCabinTarget(int row, int target, int top, int bottom) =>
+        row == top || (row != bottom && target == top) ? bottom : top;
 
     internal string Payload() => string.Create(CultureInfo.InvariantCulture,
         $"{UserId}|{Sequence}|{LevelId}|{Room}|{Left}|{Right}|{Top}|{Bottom}|{Destination}");

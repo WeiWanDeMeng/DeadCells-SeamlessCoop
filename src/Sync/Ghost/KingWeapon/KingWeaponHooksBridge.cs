@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using dc.tool;
 using dc.tool.weap;
+using SeamlessCoop.Ghost;
 
 namespace SeamlessCoop;
 
@@ -8,12 +9,10 @@ public partial class WorldSync
 {
     private const double LocalAttackRepeatBlockSeconds = 0.06;
     private const double LocalInterruptRepeatBlockSeconds = 0.06;
-    private const double LocalShieldPulseSeconds = 0.08;
     private long _lastLocalAttackSendTicks;
     private string _lastLocalAttackKey = string.Empty;
     private long _lastLocalInterruptSendTicks;
     private string _lastLocalInterruptKey = string.Empty;
-    private long _lastLocalShieldPulseTicks;
     private readonly HashSet<string> _visualOnlyLocalWeaponNotices = new(StringComparer.OrdinalIgnoreCase);
 
     internal InventItem NotifyInventoryAddFromKingWeaponHooks(Hook_Inventory.orig_add orig, Inventory self, InventItem i)
@@ -65,7 +64,7 @@ public partial class WorldSync
 
     internal void NotifyLocalWeaponPrepareFromKingWeaponHooks(Weapon self)
     {
-        if(_netRole == NetRole.None || self == null || me == null)
+        if(_netRole == NetRole.None || self == null || me == null || KingWeaponSupport.IsInKingContext)
             return;
 
         if(!ReferenceEquals(self.owner, me))
@@ -90,33 +89,23 @@ public partial class WorldSync
             return;
         }
 
-        var isShield = IsShieldWeaponKind(kindId!);
-
         var slot = ResolveWeaponSlotForSend(me.inventory, item, kindId!);
         if(slot < 0)
             slot = 0;
 
         var now = Stopwatch.GetTimestamp();
         var attackKey = $"{kindId}|{slot}|{item.permanentId}";
-        if(!isShield)
-        {
-            var minRepeatTicks = (long)(Stopwatch.Frequency * LocalAttackRepeatBlockSeconds);
-            if(_lastLocalAttackSendTicks != 0 &&
-               now - _lastLocalAttackSendTicks < minRepeatTicks &&
-               string.Equals(_lastLocalAttackKey, attackKey, StringComparison.Ordinal))
-                return;
-
-            _lastLocalAttackSendTicks = now;
-            _lastLocalAttackKey = attackKey;
-        }
-        else
-        {
-            _lastLocalShieldPulseTicks = now;
-        }
+        var minRepeatTicks = (long)(Stopwatch.Frequency * LocalAttackRepeatBlockSeconds);
+        if(_lastLocalAttackSendTicks != 0 &&
+           now - _lastLocalAttackSendTicks < minRepeatTicks &&
+           string.Equals(_lastLocalAttackKey, attackKey, StringComparison.Ordinal))
+            return;
+        _lastLocalAttackSendTicks = now;
+        _lastLocalAttackKey = attackKey;
 
         var ammo = GetWeaponAmmoForSync(item);
         _net?.SendAttack(kindId!, slot, item.permanentId, ammo);
-        _suppressHeroAnimUntilTicks = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * 0.18);
+        _visualOnlyWeaponAnimUntilTicks = 0;
         // Attack poses travel via ATK, not ANIM. Invalidate the idle dedupe cache so a standing
         // re-idle after the swing is actually sent to peers.
         _lastAnimSent = null;
@@ -124,37 +113,9 @@ public partial class WorldSync
         _lastAnimGSent = null;
     }
 
-    internal void NotifyLocalShieldHoldingPulseFromKingWeaponHooks(BaseShield self, double ratio)
-    {
-        if(_netRole == NetRole.None || self == null || me == null)
-            return;
-
-        if(!ReferenceEquals(self.owner, me))
-            return;
-
-        var item = self.item;
-        if(item == null || !TryGetWeaponKindId(item, out var kindId) || string.IsNullOrWhiteSpace(kindId))
-            return;
-        if(!IsShieldWeaponKind(kindId!))
-            return;
-
-        var now = Stopwatch.GetTimestamp();
-        var pulseTicks = (long)(Stopwatch.Frequency * LocalShieldPulseSeconds);
-        if(_lastLocalShieldPulseTicks != 0 && now - _lastLocalShieldPulseTicks < pulseTicks)
-            return;
-
-        var slot = ResolveWeaponSlotForSend(me.inventory, item, kindId!);
-        if(slot < 0)
-            slot = 0;
-
-        var ammo = GetWeaponAmmoForSync(item);
-        _net?.SendAttack(kindId!, slot, item.permanentId, ammo);
-        _lastLocalShieldPulseTicks = now;
-    }
-
     internal void NotifyLocalWeaponInterruptFromKingWeaponHooks(Weapon self)
     {
-        if(_netRole == NetRole.None || self == null || me == null)
+        if(_netRole == NetRole.None || self == null || me == null || KingWeaponSupport.IsInKingContext)
             return;
 
         if(!ReferenceEquals(self.owner, me))
@@ -191,7 +152,7 @@ public partial class WorldSync
 
     internal void NotifyLocalBowShotFromKingWeaponHooks(BaseBow self)
     {
-        if(_netRole == NetRole.None || self == null || me == null)
+        if(_netRole == NetRole.None || self == null || me == null || KingWeaponSupport.IsInKingContext)
             return;
         if(!ReferenceEquals(self.owner, me))
             return;
@@ -245,12 +206,6 @@ public partial class WorldSync
             kindId,
             runtimeName,
             reason);
-    }
-
-    private static bool IsShieldWeaponKind(string kindId)
-    {
-        return kindId.IndexOf("shield", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               kindId.IndexOf("parry", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private int ResolveWeaponSlotForSend(Inventory? inv, InventItem item, string kindId)

@@ -13,7 +13,6 @@ namespace SeamlessCoop.Ghost;
 internal static class KingWeaponHooks
 {
     private static bool _installed;
-    private const double SuppressLocalHeroSkillLockMaxSeconds = 0.35;
 
 #if DEBUG
     private static void LogKingWeaponHookEx(Exception ex, string hookName)
@@ -42,9 +41,65 @@ internal static class KingWeaponHooks
         Hook_Inventory.equip += Hook_Inventory_equip;
         Hook_Inventory.swapWeapons += Hook_Inventory_swapWeapons;
         Hook_Inventory.replace += Hook_Inventory_replace;
+        Hook_Boot.slowMo += (orig, boot, speed, duration, a, b) =>
+        {
+            if (!KingWeaponSupport.IsInKingContext) orig(boot, speed, duration, a, b);
+        };
 
-        Hook_Hero.lockControlFromSkill += Hook_Hero_lockControlFromSkill;
-        Hook_Hero.unlockControls += Hook_Hero_unlockControls;
+        // The borrowed Hero's locks belong to this player. A parry or attack can
+        // clear a previous lock as well as add one, independently of OldSkill.
+        Hook_Hero.lockControlsS += (orig, hero, seconds) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, seconds);
+        };
+        Hook_Hero.lockControlsF += (orig, hero, frames) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, frames);
+        };
+        Hook_Hero.lockControlFromSkill += (orig, hero, seconds) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, seconds);
+        };
+        Hook_Hero.unlockControls += (orig, hero) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero);
+        };
+        Hook_Hero.cancelSkillControlLock += (orig, hero) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero);
+        };
+        // Hero.bump also writes recoilX before it reaches Entity.bump. A
+        // borrowed pose must not interrupt the player's actual charge or roll.
+        Hook_Hero.bump += (orig, hero, dx, dy, ignoreResist) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, dx, dy, ignoreResist);
+        };
+        Hook_Hero.cancelMainSkills += (orig, hero, except) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, except);
+        };
+        Hook_Hero.interruptHeroSkills += (orig, hero) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero);
+        };
+        Hook_Hero.onInvisibilityBreakingAction += (orig, hero) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero);
+        };
+        Hook_Hero.substractMoney += (orig, hero, amount, silent) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, amount, silent);
+        };
+        Hook_Hero.onFatalFallStart += (orig, hero, delay) =>
+        {
+            if (!IsBorrowedHero(hero)) orig(hero, delay);
+        };
+        Hook_Hero.onFatalFallDamage += (orig, hero) =>
+        {
+            if (IsBorrowedHero(hero)) return;
+            orig(hero);
+            FatalFallRecovery.AfterDamage(hero);
+        };
         Hook_Hero.addKillCount += Hook_Hero_addKillCount;
         Hook_Hero.onMobDeath += Hook_Hero_onMobDeath;
         Hook_Hero.onOwnAttackDealt += Hook_Hero_onOwnAttackDealt;
@@ -97,6 +152,7 @@ internal static class KingWeaponHooks
         Hook_Weapon.dynOnAttackAnim += Hook_Weapon_dynOnAttackAnim;
         Hook_Weapon.dynOnFxFrame += Hook_Weapon_dynOnFxFrame;
         Hook_Weapon.updateAmmoHud += Hook_Weapon_updateAmmoHud;
+        EquipmentCallbacks.Install();
         WorldSync.InstallLightningVisuals();
 
         Hook_BaseBow.dynOnAttackAnim += Hook_BaseBow_dynOnAttackAnim;
@@ -166,62 +222,8 @@ internal static class KingWeaponHooks
         orig(self, by, oldPos);
     }
 
-    private static void Hook_Hero_lockControlFromSkill(Hook_Hero.orig_lockControlFromSkill orig, Hero self, double sec)
-    {
-        if(KingWeaponSupport.IsInKingContext &&
-           sec > 0 &&
-           sec <= SuppressLocalHeroSkillLockMaxSeconds &&
-           WorldSync.me != null &&
-           ReferenceEquals(self, WorldSync.me) &&
-           !ShouldBypassKingContextControlSuppression(self))
-            return;
-        orig(self, sec);
-    }
-
-    private static void Hook_Hero_unlockControls(Hook_Hero.orig_unlockControls orig, Hero self)
-    {
-        orig(self);
-    }
-
-    private static bool ShouldBypassKingContextControlSuppression(Hero? hero)
-    {
-        if(hero == null)
-            return false;
-
-        dc.pr.Game game;
-        try
-        {
-            game = hero._level?.game ?? dc.pr.Game.Class.ME;
-        }
-        catch
-        {
-            game = null!;
-        }
-
-        if(game == null)
-            return false;
-
-        try
-        {
-            if(game._pauseAfterFrames > 0)
-                return true;
-        }
-        catch
-        {
-        }
-
-        try
-        {
-            var cine = game.curCine;
-            if(cine != null && !cine.destroyed)
-                return true;
-        }
-        catch
-        {
-        }
-
-        return false;
-    }
+    private static bool IsBorrowedHero(Entity self) =>
+        KingWeaponSupport.IsInKingContext && WorldSync.SameRuntimeObject(self, KingWeaponSupport.BorrowedHero);
 
     private static void Hook_Hero_addKillCount(Hook_Hero.orig_addKillCount orig, Hero self, Mob mob)
     {
@@ -260,28 +262,28 @@ internal static class KingWeaponHooks
 
     private static void Hook_Entity_recoil(Hook_Entity.orig_recoil orig, Entity self, double dx)
     {
-        if(KingWeaponSupport.IsInKingContext && WorldSync.me != null && ReferenceEquals(self, WorldSync.me))
+        if(IsBorrowedHero(self))
             return;
         orig(self, dx);
     }
 
     private static void Hook_Entity_bump(Hook_Entity.orig_bump orig, Entity self, double dy, double ignoreResist, bool? dx)
     {
-        if(KingWeaponSupport.IsInKingContext && WorldSync.me != null && ReferenceEquals(self, WorldSync.me))
+        if(IsBorrowedHero(self))
             return;
         orig(self, dy, ignoreResist, dx);
     }
 
     private static void Hook_Entity_bumpAwayFrom(Hook_Entity.orig_bumpAwayFrom orig, Entity self, Entity e, double? pow, bool? ignoreResist)
     {
-        if(KingWeaponSupport.IsInKingContext && WorldSync.me != null && ReferenceEquals(self, WorldSync.me))
+        if(IsBorrowedHero(self))
             return;
         orig(self, e, pow, ignoreResist);
     }
 
     private static void Hook_Entity_cancelVelocities(Hook_Entity.orig_cancelVelocities orig, Entity self)
     {
-        if(KingWeaponSupport.IsInKingContext && WorldSync.me != null && ReferenceEquals(self, WorldSync.me))
+        if(IsBorrowedHero(self))
             return;
         orig(self);
     }
@@ -691,146 +693,62 @@ internal static class KingWeaponHooks
         orig(self);
     }
 
-    private static bool Hook_BaseShield_tryToCancel(Hook_BaseShield.orig_tryToCancel orig, BaseShield self, bool byWeapon)
-    {
-        return RunBaseShieldHookBool(self, () => orig(self, byWeapon));
-    }
+    // Shields have no detached controller. A cosmetic attack running in a
+    // borrowed owner frame must never operate the local player's real shield.
+    private static bool SkipShield(BaseShield shield) =>
+        KingWeaponSupport.IsKingWeapon(shield) ||
+        (KingWeaponSupport.IsInKingContext && IsBorrowedHero(shield.owner));
+
+    private static bool Hook_BaseShield_tryToCancel(Hook_BaseShield.orig_tryToCancel orig, BaseShield self, bool byWeapon) =>
+        !SkipShield(self) && orig(self, byWeapon);
 
     private static void Hook_BaseShield_onShieldChargeStart(Hook_BaseShield.orig_onShieldChargeStart orig, BaseShield self)
     {
-        RunBaseShieldHookVoid(self, () => orig(self));
+        if (!SkipShield(self)) orig(self);
     }
 
     private static void Hook_BaseShield_onShieldReleased(Hook_BaseShield.orig_onShieldReleased orig, BaseShield self)
     {
-        RunBaseShieldHookVoid(self, () => orig(self));
+        if (!SkipShield(self)) orig(self);
     }
 
     private static void Hook_BaseShield_startParry(Hook_BaseShield.orig_startParry orig, BaseShield self)
     {
-        RunBaseShieldHookVoid(self, () => orig(self));
+        if (!SkipShield(self)) orig(self);
     }
 
     private static void Hook_BaseShield_onShieldStartParry(Hook_BaseShield.orig_onShieldStartParry orig, BaseShield self)
     {
-        RunBaseShieldHookVoid(self, () => orig(self));
+        if (!SkipShield(self)) orig(self);
     }
 
     private static void Hook_BaseShield_onShieldEndParry(Hook_BaseShield.orig_onShieldEndParry orig, BaseShield self)
     {
-        RunBaseShieldHookVoid(self, () => orig(self));
+        if (!SkipShield(self)) orig(self);
     }
 
     private static void Hook_BaseShield_onShieldHolding(Hook_BaseShield.orig_onShieldHolding orig, BaseShield self, double ratio)
     {
-        if(ShouldSuppressLocalHeroShieldInKingContext(self))
-            return;
-
-        if(KingWeaponSupport.IsKingWeapon(self))
-        {
-            KingWeaponSupport.WithKingContext(self, () =>
-            {
-                try
-                {
-                    orig(self, ratio);
-                }
-                catch(Exception ex)
-                {
-                    LogKingWeaponHookEx(ex, "BaseShield.onShieldHolding");
-                }
-            });
-            return;
-        }
-
-        WorldSync.Instance?.NotifyLocalShieldHoldingPulseFromKingWeaponHooks(self, ratio);
-        orig(self, ratio);
+        if (!SkipShield(self)) orig(self, ratio);
     }
 
     private static void Hook_BaseShield_onShieldBlock(Hook_BaseShield.orig_onShieldBlock orig, BaseShield self, AttackData sourceAtk, bool fullParry)
     {
-        RunBaseShieldHookVoid(self, () => orig(self, sourceAtk, fullParry));
+        if (!SkipShield(self)) orig(self, sourceAtk, fullParry);
     }
 
     private static void Hook_BaseShield_onShieldCounterSuccessful(Hook_BaseShield.orig_onShieldCounterSuccessful orig, BaseShield self, AttackData sourceAtk, bool fullParry)
     {
-        RunBaseShieldHookVoid(self, () => orig(self, sourceAtk, fullParry));
+        if (!SkipShield(self)) orig(self, sourceAtk, fullParry);
     }
 
     private static void Hook_BaseShield_counterGrenade(Hook_BaseShield.orig_counterGrenade orig, BaseShield self, Grenade repelled)
     {
-        RunBaseShieldHookVoid(self, () => orig(self, repelled));
+        if (!SkipShield(self)) orig(self, repelled);
     }
 
-    private static Bullet Hook_BaseShield_counterBullet(Hook_BaseShield.orig_counterBullet orig, BaseShield self, AttackData sourceAtk, Bullet cBullet, bool fullParry)
-    {
-        return RunBaseShieldHookBullet(self, cBullet, () => orig(self, sourceAtk, cBullet, fullParry));
-    }
-
-    private static void RunBaseShieldHookVoid(BaseShield self, Action origCall)
-    {
-        if(ShouldSuppressLocalHeroShieldInKingContext(self))
-            return;
-
-        if(KingWeaponSupport.IsKingWeapon(self))
-        {
-            KingWeaponSupport.WithKingContext(self, () =>
-            {
-                try
-                {
-                    origCall();
-                }
-                catch(Exception ex)
-                {
-                    LogKingWeaponHookEx(ex, "BaseShield");
-                }
-            });
-            return;
-        }
-
-        origCall();
-    }
-
-    private static bool RunBaseShieldHookBool(BaseShield self, Func<bool> origCall)
-    {
-        if(ShouldSuppressLocalHeroShieldInKingContext(self))
-            return false;
-
-        if(KingWeaponSupport.IsKingWeapon(self))
-            return KingWeaponSupport.WithKingContext(self, () =>
-            {
-                try
-                {
-                    return origCall();
-                }
-                catch(Exception ex)
-                {
-                    LogKingWeaponHookEx(ex, "BaseShield");
-                    return false;
-                }
-            });
-        return origCall();
-    }
-
-    private static Bullet RunBaseShieldHookBullet(BaseShield self, Bullet fallback, Func<Bullet> origCall)
-    {
-        if(ShouldSuppressLocalHeroShieldInKingContext(self))
-            return fallback;
-
-        if(KingWeaponSupport.IsKingWeapon(self))
-            return KingWeaponSupport.WithKingContext(self, () =>
-            {
-                try
-                {
-                    return origCall();
-                }
-                catch(Exception ex)
-                {
-                    LogKingWeaponHookEx(ex, "BaseShield.counterBullet");
-                    return fallback;
-                }
-            });
-        return origCall();
-    }
+    private static Bullet Hook_BaseShield_counterBullet(Hook_BaseShield.orig_counterBullet orig, BaseShield self, AttackData sourceAtk, Bullet cBullet, bool fullParry) =>
+        SkipShield(self) ? cBullet : orig(self, sourceAtk, cBullet, fullParry);
 
     private static void Hook_Ammo_startMagnet(Hook_Ammo.orig_startMagnet orig, Ammo self, Entity e)
     {
@@ -889,29 +807,6 @@ internal static class KingWeaponHooks
             return false;
 
         return true;
-    }
-
-    private static bool ShouldSuppressLocalHeroShieldInKingContext(BaseShield? self)
-    {
-        if(self == null)
-            return false;
-        if(!KingWeaponSupport.IsInKingContext)
-            return false;
-        if(KingWeaponSupport.IsKingWeapon(self))
-            return false;
-
-        var localHero = WorldSync.me;
-        if(localHero == null)
-            return false;
-
-        try
-        {
-            return IsSameEntity(self.owner, localHero);
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static bool ShouldSuppressLocalHeroKillProgress(Hero? self)

@@ -1,0 +1,266 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using dc.cine;
+using dc.en;
+using dc.en.mob;
+using dc.en.mob.boss;
+using dc.en.mob.boss.death;
+using dc.tool.atk;
+using HaxeProxy.Runtime;
+using SeamlessCoop.Ghost;
+
+namespace SeamlessCoop.Mobs.MobsSynchronization;
+
+public partial class MobsSynchronization
+{
+    // Mama Tick's isEmerged belongs to the pre-fight ritual. Combat uses
+    // independent hit, touch and submerged-protection switches.
+    [Flags]
+    private enum ArenaFlags
+    {
+        Ready = 1, Targetable = 2, Touch = 4, Protected = 8, OnSide = 16,
+        Emerged = 32, CameraOff = 64, FacingLeft = 128,
+        Hittable = 256, NextPhase = 512, Looped = 1024,
+        LeftVineHit = 2048, RightVineHit = 4096
+    }
+
+    private readonly record struct ArenaSnapshot(ArenaFlags Flags, int Stage, int Quarter)
+    {
+        internal bool Has(ArenaFlags bit) => (Flags & bit) != 0;
+    }
+
+    private sealed class ArenaMemory
+    {
+        internal ArenaSnapshot? Last;
+        internal bool Opening;
+    }
+
+    private static readonly ConditionalWeakTable<Boss, ArenaMemory> ArenaStates = new();
+    private const int TickSubmergedProtection = 5;
+
+    private static void InstallArenaPhases()
+    {
+        // Death overrides bossLevelUp without calling the base implementation.
+        Hook_Death.bossLevelUp += (orig, death) =>
+        {
+            orig(death);
+            if (WorldSession is { IsHost: true } && !death.destroyed && death.life > 0)
+                ForceEnemyState(death);
+        };
+        Hook_MamaTick.onDamage += (orig, tick, attack) =>
+        {
+            // The eye's native opener requires a Hero. A guest impact uses
+            // a ghost, so start just that scene without borrowing host perks.
+            if (!tick.ready && WorldSession is { IsHost: true } &&
+                WorldSync.SameRuntimeObject(_guestImpact.Target, tick) &&
+                WorldSync.SameRuntimeObject(_guestImpact.Attack, attack))
+                OpenTickArena(tick);
+            orig(tick, attack);
+        };
+        Hook_MamaTick.postUpdate += (orig, tick) =>
+        {
+            orig(tick);
+            ObserveArena(tick);
+        };
+        Hook_GardenerBoss.postUpdate += (orig, gardener) =>
+        {
+            orig(gardener);
+            ObserveArena(gardener);
+        };
+        Hook_GardenerBoss.onDamage += (orig, gardener, attack) =>
+        {
+            // Mob.onDamage dispatches direct hits once via tag 18. Let the
+            // Gardener override check the ground, move and ligaments itself.
+            // The base player-perk callback is filtered in InstallHitSourceHooks.
+            const int directHit = 18;
+            if (!IsGuestGardenerStrike(gardener, attack) || attack.hasTag(directHit))
+            {
+                orig(gardener, attack);
+                return;
+            }
+            attack.addTag(directHit);
+            try { orig(gardener, attack); }
+            finally { attack.removeTag(directHit); }
+        };
+        Hook_GardenerBoss.getHitLigament += (orig, gardener) =>
+        {
+            // Only a confirmed strike can cause a fall or stun. The guest
+            // still runs the native player-perk part of onDirectHitFromHero.
+            if (WorldSession is not { IsHost: false }) orig(gardener);
+        };
+        Hook_GardenerBoss.attackOnLigaments += (orig, gardener) =>
+        {
+            // This presentation callback picks the side using game.hero.x.
+            // Restore the hero before GardenerBoss evaluates the stun.
+            var hit = _guestImpact;
+            if (hit.Source.Direct && WorldSync.SameRuntimeObject(hit.Target, gardener) &&
+                hit.Attack?.source is KingSkin { destroyed: false } remote &&
+                gardener._level?.game?.hero is { destroyed: false } hero &&
+                WorldSync.SameRuntimeObject(gardener._level, remote._level))
+                KingWeaponSupport.WithKingContext(hero, remote, () => orig(gardener));
+            else
+                orig(gardener);
+        };
+    }
+
+    private static bool IsGuestGardenerStrike(Mob mob, AttackData attack) =>
+        mob is GardenerBoss && _guestImpact.Source.Direct &&
+        WorldSync.SameRuntimeObject(_guestImpact.Target, mob) &&
+        WorldSync.SameRuntimeObject(_guestImpact.Attack, attack);
+
+    private static void OpenTickArena(MamaTick tick)
+    {
+        if (tick.destroyed || tick.ready || tick.life <= 0 || OwnsOutro(tick) ||
+            tick._level?.game is not { hero: { destroyed: false } hero } game || game.hasCinematic() ||
+            !WorldSync.SameRuntimeObject(hero._level, tick._level)) return;
+        var state = ArenaStates.GetOrCreateValue(tick);
+        if (state.Opening) return;
+        state.Opening = true;
+        _ = new EnterRoomBoss(hero);
+        tick.isEmerged = false;
+    }
+
+    private static bool AdvanceArenaLevel(Boss boss, int target)
+    {
+        if (boss is Death death)
+        {
+            // The native transition cleans up the old scythe, resets the
+            // current action and configures all six skills for this difficulty.
+            if (death.phases == null || target >= death.phases.length) return true;
+            death.bossLevel = target - 1;
+            MarkClientBossPresentationLease(death);
+            WithClientNetworkAttackReplayContext(death, death.bossLevelUp);
+            return true;
+        }
+        if (boss is not MamaTick tick) return false;
+        // Steps 2/4 submerge, 3/5 move to the wall and restore the full
+        // hitbox. Replaying just the newest step avoids overlapping tweens.
+        var snapshot = ArenaStates.GetOrCreateValue(tick).Last;
+        if (snapshot is { } host && host.Stage == target)
+            tick.dir = host.Has(ArenaFlags.FacingLeft) ? -1 : 1;
+        tick.bossLevel = target - 1;
+        MarkClientBossPresentationLease(tick);
+        WithClientNetworkAttackReplayContext(tick, tick.bossLevelUp);
+        if (snapshot is { } latest && latest.Stage == target && !tick.destroyed)
+            RestoreArena(tick, latest);
+        return true;
+    }
+
+    private static ArenaSnapshot ReadArena(Boss boss)
+    {
+        ArenaFlags flags = boss.ready ? ArenaFlags.Ready : 0;
+        if (boss._targetable) flags |= ArenaFlags.Targetable;
+        if (boss is MamaTick tick)
+        {
+            if (tick.hasEntityTouchChecks) flags |= ArenaFlags.Touch;
+            if (tick.hasAffect(TickSubmergedProtection)) flags |= ArenaFlags.Protected;
+            if (tick.isOnSide) flags |= ArenaFlags.OnSide;
+            if (tick.isEmerged) flags |= ArenaFlags.Emerged;
+            if (tick.cameraTrackingDisabled) flags |= ArenaFlags.CameraOff;
+            if (tick.dir < 0) flags |= ArenaFlags.FacingLeft;
+            return new(flags, tick.bossLevel, 0);
+        }
+        var gardener = (GardenerBoss)boss;
+        if (gardener.isHittable) flags |= ArenaFlags.Hittable;
+        if (gardener.isNextStepANewPhase) flags |= ArenaFlags.NextPhase;
+        if (gardener.looped) flags |= ArenaFlags.Looped;
+        if (gardener.leftLigamentAttacked) flags |= ArenaFlags.LeftVineHit;
+        if (gardener.rightLigamentAttacked) flags |= ArenaFlags.RightVineHit;
+        return new(flags, gardener.phase, gardener.currentLifeQuarter);
+    }
+
+    private static void ObserveArena(Boss boss)
+    {
+        if (WorldSession is not { } session || boss.destroyed || boss.life <= 0 ||
+            OwnsOutro(boss) || WorldSync.IsLocalBossIntroCineActive()) return;
+        var state = ArenaStates.GetOrCreateValue(boss);
+        if (session.IsHost)
+        {
+            var now = ReadArena(boss);
+            if (now == state.Last) return;
+            state.Last = now;
+            ForceEnemyState(boss);
+        }
+        else if (state.Last is { } host && !IsPendingReplicaDeath(boss))
+        {
+            // Local delayed callbacks can run after the snapshot. Duplicate
+            // reliable keyframes are deduplicated before ApplyArenaState.
+            RestoreArena(boss, host);
+        }
+    }
+
+    internal static void AppendArenaState(List<string> parts, Mob mob)
+    {
+        if (mob is not (MamaTick or GardenerBoss) || mob.destroyed) return;
+        var s = ReadArena((Boss)mob);
+        parts.Add(string.Create(CultureInfo.InvariantCulture, $"arena:{(int)s.Flags}:{s.Stage}:{s.Quarter}"));
+    }
+
+    internal static void ApplyArenaState(Mob mob, string[] parts)
+    {
+        if (mob is not (MamaTick or GardenerBoss) || WorldSession is not { IsHost: false } ||
+            mob.destroyed || mob.life <= 0 || OwnsOutro(mob) || IsPendingReplicaDeath(mob)) return;
+        foreach (var token in parts)
+        {
+            if (!token.StartsWith("arena:", StringComparison.Ordinal)) continue;
+            var fields = token.Split(':');
+            if (fields.Length != 4 || !int.TryParse(fields[1], out var flags) || flags is < 0 or > 8191 ||
+                !int.TryParse(fields[2], out var stage) || stage is < 0 or > 5 ||
+                !int.TryParse(fields[3], out var quarter) || quarter is < 0 or > 64) return;
+            var boss = (Boss)mob;
+            if (boss is MamaTick && stage < boss.bossLevel) return;
+            var snapshot = new ArenaSnapshot((ArenaFlags)flags, stage, quarter);
+            ArenaStates.GetOrCreateValue(boss).Last = snapshot;
+            RestoreArena(boss, snapshot);
+            return;
+        }
+    }
+
+    private static void RestoreArena(Boss boss, ArenaSnapshot host)
+    {
+        if (!host.Has(ArenaFlags.Ready)) return;
+        if (boss is MamaTick tick)
+        {
+            if (!tick.ready)
+            {
+                // A delayed observer may have seen the ritual trigger but
+                // missed the eye hit that actually starts the battle.
+                OpenTickArena(tick);
+                return;
+            }
+            if (tick.bossLevel != host.Stage) return;
+            tick.hasEntityTouchChecks = host.Has(ArenaFlags.Touch);
+            tick.isOnSide = host.Has(ArenaFlags.OnSide);
+            tick.isEmerged = host.Has(ArenaFlags.Emerged);
+            tick.cameraTrackingDisabled = host.Has(ArenaFlags.CameraOff);
+            bool protect = host.Has(ArenaFlags.Protected);
+            if (tick.hasAffect(TickSubmergedProtection) != protect)
+            {
+                if (protect) tick.setAffectS(TickSubmergedProtection, 99999, Ref<double>.Null, null);
+                else tick.removeAllAffects(TickSubmergedProtection);
+            }
+        }
+        else if (boss is GardenerBoss { ready: true, isBeaten: false } gardener)
+        {
+            gardener.isHittable = host.Has(ArenaFlags.Hittable);
+            gardener.currentLifeQuarter = host.Quarter;
+            gardener.isNextStepANewPhase = host.Has(ArenaFlags.NextPhase);
+            gardener.looped = host.Has(ArenaFlags.Looped);
+            gardener.leftLigamentAttacked = host.Has(ArenaFlags.LeftVineHit);
+            gardener.rightLigamentAttacked = host.Has(ArenaFlags.RightVineHit);
+            // The native nextStep also derives phaseName. Running the whole
+            // method would roll a new independent attack and reset its counters.
+            if (host.Stage is >= 1 and <= 4 && (int?)gardener.phaseName?.Index != host.Stage)
+                gardener.phaseName = host.Stage switch
+                {
+                    1 => new Phase.HoeFork(),
+                    2 => new Phase.HoeForkSickles(),
+                    3 => new Phase.HoeForkSicklesShovel(),
+                    _ => new Phase.HoeForkSicklesShovelPlant()
+                };
+        }
+        else return;
+        bool targetable = host.Has(ArenaFlags.Targetable);
+        if (boss._targetable != targetable) boss.set_targetable(targetable);
+    }
+}

@@ -100,8 +100,16 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (!ShouldAcceptPacketGenerationLocked(die.Generation, ref rejectedCount, ref rejectedGeneration))
                         continue;
 
-                    if (die.MobIndex <= 0 || s_clientMobLifecycle.IsDead(die.Generation, die.MobIndex))
+                    if (die.MobIndex <= 0) continue;
+                    if (s_clientMobLifecycle.IsDead(die.Generation, die.MobIndex))
+                    {
+                        // A zero-life state can be consumed before MOBDIE in the
+                        // same frame. Complete only the missing drop location.
+                        if (!die.Despawn && s_pendingReplicaDeaths.TryGetValue(die.MobIndex, out var pending) &&
+                            pending.AttemptedAt == null)
+                            pending.Observation = pending.Observation.WithLoot(die.X, die.Y);
                         continue;
+                    }
 
                     // A host-confirmed death always wins over a dormant client tombstone: the
                     // identity is dead, never resurrected. Clear the tombstone so no later state/hit
@@ -125,7 +133,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         {
                             s_clientMobLifecycle.MarkDead(die.Generation, die.MobIndex);
                             if (!dormant)
+                            {
+                                UnboundDeathObservations[die.MobIndex] = ObserveDeath().WithLoot(die.X, die.Y);
                                 CaptureEarlyMobDeathLocked(die);
+                            }
                         }
 
                         // A dropped boss death is what strands the client boss at 0/1 HP with a
@@ -139,6 +150,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                     if (!BossSyncHelpers.IsBossMob(mob))
                     {
+                        UnboundDeathObservations[die.MobIndex] = ObserveDeath().WithLoot(die.X, die.Y);
                         QueueReplicaDeath(mob, die.MobIndex);
                         continue;
                     }
@@ -258,7 +270,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         continue;
 
                     if (isHost && LobbySession.NetRef?.WaitingForBossScene == true &&
-                        (BossSyncHelpers.IsBossMob(mob) || GiantOwner(mob) != null)) continue;
+                        (BossSyncHelpers.IsBossMob(mob) || mob is dc.en.mob.AmazonBase || GiantOwner(mob) != null)) continue;
                     var targetLife = System.Math.Clamp(hit.Hp, 0, maxLife);
                     if (!isHost)
                     {
@@ -304,7 +316,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         syncId,
                         isBoss,
                         replaySpecialHit,
-                        hit.DamageHint) { GuardOnly = hit.GuardOnly });
+                        hit.DamageHint) { GuardOnly = hit.GuardOnly, Perks = hit.Perks, Source = hit.Source });
                 }
             }
 
@@ -351,7 +363,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     // mob so native invulnerability, damage caps and phase changes still apply.
                     if (!isHost)
                         TryWakeMobForForcedSimulation(mob);
-                    TryReplayIncomingSpecialHitReaction(mob, update.DamageHint, update.SourceUserId);
+                    if (KeeperChangingPhase(mob)) continue;
+                    TryReplayIncomingSpecialHitReaction(mob, update.DamageHint, update.SourceUserId, update.Perks, update.Source);
                     appliedLife = GetMobLifeOrFallback(mob, lifeBeforeApply);
                 }
                 else if (update.ForceDie)
@@ -444,9 +457,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             try
             {
                 var damage = System.Math.Max(1.0, targetMaxLife * 8.0);
-                if (CoopParty.IsGuest(attackerId) && HasDirectionalReaction(mob))
+                if (CoopParty.IsGuest(attackerId))
                 {
-                    RunWithSuppressedMobHitSend(() => ReplayAcceptedDirectionalHit(mob, attackerId, damage));
+                    RunWithSuppressedMobHitSend(() => ReplayGuestHit(mob, attackerId, damage));
                     TryFinalizeHostMobDeath(mob);
                     return;
                 }

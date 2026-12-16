@@ -261,7 +261,8 @@ public sealed partial class NetNode
 
     private Task SendLineToSteamClientSafe(SteamClientConnection client, string line, EP2PSend? sendType = null)
     {
-        if (_steamBridge == null)
+        var bridge = _steamBridge;
+        if (bridge == null)
             return Task.CompletedTask;
         var encoded = ProtocolWire.Encode(line, MaxProtocolLineChars);
         if (!encoded.Success)
@@ -271,7 +272,7 @@ public sealed partial class NetNode
         }
         var bytes = encoded.Bytes;
         var st = sendType ?? ResolveSteamSendType(line);
-        if (!_steamBridge.TrySend(client.SteamId.m_SteamID, st, SteamP2PChannelHostToClient, bytes, out var err))
+        if (!bridge.TrySend(client.SteamId.m_SteamID, st, SteamP2PChannelHostToClient, bytes, out var err))
         {
             NetTrafficDiagnostics.RecordSendError();
             _log.Warning("[NetNode] Steam send failed to {SteamId}: {Error}", client.SteamId.m_SteamID, err);
@@ -282,7 +283,8 @@ public sealed partial class NetNode
 
     private Task SendLineToSteamBridgeSafe(ulong steamId, string line, EP2PSend sendType, int channel)
     {
-        if (_steamBridge == null || steamId == 0UL)
+        var bridge = _steamBridge;
+        if (bridge == null || steamId == 0UL)
             return Task.CompletedTask;
 
         if (!ProtocolWire.TryEncode(line, (int)Math.Min((uint)MaxProtocolLineChars, SteamMaxPacketSizeBytes), out var bytes))
@@ -293,7 +295,7 @@ public sealed partial class NetNode
                 MaxProtocolLineChars);
             return Task.CompletedTask;
         }
-        if (!_steamBridge.TrySend(steamId, sendType, channel, bytes, out var err))
+        if (!bridge.TrySend(steamId, sendType, channel, bytes, out var err))
         {
             NetTrafficDiagnostics.RecordSendError();
             var ctx = line.StartsWith("HELLO", StringComparison.Ordinal) ? " HELLO" : string.Empty;

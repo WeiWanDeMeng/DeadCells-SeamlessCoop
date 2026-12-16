@@ -1558,6 +1558,8 @@ namespace SeamlessCoop
                         continue;
                     }
 
+                    if (SeamlessCoop.Ghost.KingWeaponSupport.RequiresVisualOnlyRemoteReplay(attack.Kind))
+                        continue;
                     if (!TryApplyRemoteWeaponUpdate(attack.Id, attack.Kind, attack.Slot, attack.PermanentId, attack.Ammo))
                         continue;
                     if (!TryGetClientIndex(localId, attack.Id, out var index))
@@ -1626,7 +1628,7 @@ namespace SeamlessCoop
                         managerStart,
                         string.Create(
                             System.Globalization.CultureInfo.InvariantCulture,
-                            $"slot={i} remoteId={clientIds[i]} shield={(client.kingWeaponsManager.IsShieldActive ? 1 : 0)}"));
+                            $"slot={i} remoteId={clientIds[i]}"));
             }
 
             var hitchMs = RuntimeHitchWatch.GetElapsedMilliseconds(hitchStart);
@@ -1668,31 +1670,28 @@ namespace SeamlessCoop
             if (client?.spr?._animManager == null) return;
             if (string.IsNullOrWhiteSpace(anim)) return;
             if (SeamlessCoop.Ghost.KingWeaponSupport.IsUnsafeRemoteGhostAnimation(anim)) return;
-            var shieldActive = client.kingWeaponsManager != null && client.kingWeaponsManager.IsShieldActive;
-            if (shieldActive && ShouldLoopRemoteAnim(anim))
+            var animManager = client.spr._animManager;
+            if (SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(anim))
             {
+                // The sender may have queued block behind a custom sequence.
+                // Play it directly on the ghost, which has no such sequence.
+                client.kingWeaponsManager?.StopReplayingWeapon();
+                var group = anim.AsHaxeString();
+                if (client.spr.lib?.groups?.exists(group) == true)
+                    animManager.play(group, null, null).stopOnLastFrame(Ref<bool>.Null);
                 return;
             }
-
             if (anim.IndexOf("hold", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 anim.IndexOf("shield", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 anim.IndexOf("parry", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 anim.IndexOf("block", StringComparison.OrdinalIgnoreCase) >= 0)
                 return;
-
-            var animManager = client.spr._animManager;
             var current = client.spr.groupName;
             if(current != null && string.Equals(current.ToString(), anim, StringComparison.Ordinal))
                 return;
 
             if (ShouldLoopRemoteAnim(anim))
             {
-                if (!shieldActive)
-                {
-                    client.removeAllAffects(96);
-                    client.removeAllAffects(98);
-                    client.removeAllAffects(99);
-                }
                 animManager.play(anim.AsHaxeString(), null, null).loop(null);
                 return;
             }

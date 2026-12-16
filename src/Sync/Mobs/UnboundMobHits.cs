@@ -3,13 +3,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 // Each intent is one real hit, including multiple identical hits on one frame.
 // Never infer a NetId from position/type or send against an unbound id.
 internal readonly record struct ClientHitIntent(int Life, double Damage, double X, double Y, string Type, int Room = 0,
-    bool GuardOnly = false)
+    bool GuardOnly = false, NetNode.ExecutionPerks Perks = NetNode.ExecutionPerks.None,
+    NetNode.HitSource Source = default)
 {
-    internal NetNode.MobEventUpdate ToEvent(int id, int generation) =>
-        new(id, X, Y, 0, [GuardOnly
-            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hit|{Life}|{Damage:R}|{Room}|guard")
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"hit|{Life}|{Damage:R}") + (Room == 0 ? string.Empty : "|" + Room.ToString(System.Globalization.CultureInfo.InvariantCulture))], Type, generation);
+    internal NetNode.MobEventUpdate ToEvent(int id, int generation)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var tag = GuardOnly ? "guard" : Perks == NetNode.ExecutionPerks.None
+            ? null : "p" + ((byte)Perks).ToString(culture);
+        var origin = Source.ExtraDamage ? "x" : Source.Direct ? (Source.HeroScaling ? "d1" : "d0") : Source.HeroScaling ? "1" : "0";
+        var payload = !GuardOnly && Source.Valid ? string.Create(culture,
+            $"hit|{Life}|{Damage:R}|{Room}|{tag ?? "strike"}|{Source.Tier}|{origin}|{Source.Bonus:R}|{Source.Extra:R}|{Source.Add:R}")
+            : tag != null ? string.Create(culture, $"hit|{Life}|{Damage:R}|{Room}|{tag}")
+            : Room != 0 ? string.Create(culture, $"hit|{Life}|{Damage:R}|{Room}")
+            : string.Create(culture, $"hit|{Life}|{Damage:R}");
+        return new(id, X, Y, 0, [payload], Type, generation);
+    }
 }
 
 internal sealed class UnboundMobHits<T> where T : class

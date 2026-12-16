@@ -114,6 +114,9 @@ public partial class InteractionSync
                     case Elevator elevator:
                         CachedInteractionLevelData.Elevators.Add(elevator);
                         break;
+                    case PurpleElevatorButton call:
+                        CachedInteractionLevelData.GardenLiftButtons.Add(call);
+                        break;
                     case VineLadder vineLadder:
                         CachedInteractionLevelData.VineLadders.Add(vineLadder);
                         break;

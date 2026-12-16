@@ -5,6 +5,7 @@ using dc.en;
 using dc.en.mob;
 using dc.en.mob.boss;
 using GiantEye = dc.en.mob.boss.giant.Eye;
+using Encounter = SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization;
 
 namespace SeamlessCoop.Mobs.Bosses;
 
@@ -13,7 +14,6 @@ public static class BossStateSync
     private const string BossMarker = "bb:1";
     private const string PhasePrefix = "bp:";
     private const string ActionPrefix = "ba:";
-    private const string EmergedPrefix = "bemg:";
     // NOTE: there are deliberately no "bproj:" / "btent:" / "barena:" payload fields.
     //
     // Boss-owned entities — Conjunctivius' tentacles, Death's scythe, spawner projectiles and the
@@ -35,6 +35,11 @@ public static class BossStateSync
     {
         if (mob == null)
             return basePayload ?? string.Empty;
+
+        if (mob is dc.en.mob.boss.giant.Hand hand)
+            return Encounter.AppendGiantHandState(hand, basePayload ?? string.Empty);
+        if (mob is AmazonBase sister)
+            return Encounter.AppendServantState(sister, basePayload ?? string.Empty);
 
         // The eye has its own sync id. Position alone doesn't open the damage window.
         if (mob is GiantEye eye)
@@ -106,21 +111,12 @@ public static class BossStateSync
             {
                 // ignore
             }
-
-            // Mama Tick's emergence is a separate boolean from her level-up stage: while buried she
-            // is a different encounter shape entirely. The verified proxy member is isEmerged - an
-            // "emerge" member has never existed on the type, so the previous Mama Tick special case
-            // read nothing and wrote nothing, and her phase never crossed the wire at all.
-            try
-            {
-                if (BossReflection.TryReadMember(mob, "isEmerged") is bool emerged)
-                    parts.Add(EmergedPrefix + (emerged ? "1" : "0"));
-            }
-            catch
-            {
-                // ignore
-            }
         }
+
+        Encounter.AppendArenaState(parts, mob);
+        Encounter.AppendCollectorState(parts, mob);
+        Encounter.AppendQueenState(parts, mob);
+        if (mob is DookuBeast beast) Encounter.AppendBeastState(parts, beast);
 
         // Boss-specific arena state that has no entity of its own (Conjunctivius vulnerability and
         // arena platforms). Appended last so it never interferes with the generic fields above.
@@ -185,6 +181,17 @@ public static class BossStateSync
         if (mob == null || mob.destroyed || string.IsNullOrWhiteSpace(payload))
             return;
 
+        if (mob is dc.en.mob.boss.giant.Hand handReplica)
+        {
+            Encounter.ApplyGiantHandState(handReplica, payload);
+            return;
+        }
+        if (mob is AmazonBase sister)
+        {
+            Encounter.ApplyServantState(sister, payload);
+            return;
+        }
+
         if (mob is GiantEye eye)
         {
             if (eye.giant is not { destroyed: false }) return;
@@ -205,7 +212,6 @@ public static class BossStateSync
 
         int? phaseVal = null;
         int? actionVal = null;
-        bool? emergedVal = null;
         bool? vulnerableVal = null;
         bool? platformsVal = null;
 
@@ -227,12 +233,6 @@ public static class BossStateSync
                 var s = t[BeholderArenaSync.PlatformsPrefix.Length..].Trim();
                 if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var p))
                     platformsVal = p != 0;
-            }
-            else if (t.StartsWith(EmergedPrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                var s = t[EmergedPrefix.Length..].Trim();
-                if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var e))
-                    emergedVal = e != 0;
             }
             else if (t.StartsWith(PhasePrefix, StringComparison.OrdinalIgnoreCase))
             {
@@ -280,17 +280,16 @@ public static class BossStateSync
         }
         else if (mob is not Collector)
         {
-            // Generic boss phase/action application for every other boss type.
-            if (phaseVal.HasValue)
+            if (phaseVal.HasValue && mob is Boss boss && MobsSynchronization.MobsSynchronization.UsesBossLevels(boss))
+            {
+                MobsSynchronization.MobsSynchronization.ConfirmBossLevel(boss, phaseVal.Value);
+            }
+            else if (phaseVal.HasValue)
             {
                 try
                 {
-                    // Compare against the last phase this replica actually consumed, not against a
-                    // fresh read. For bosses whose phase member is read-only to us (bossLevel), a
-                    // re-read still reports the old value after we decline to write it, so a
-                    // re-read comparison would treat every single state packet as a fresh phase
-                    // change and interrupt the boss's skills continuously - which looks exactly
-                    // like a boss that never attacks on the client.
+                    // Compare against the last accepted snapshot so that an
+                    // unchanged keyframe never repeatedly interrupts a skill.
                     var isFirstObservation = !TryGetLastAppliedBossPhase(mob, out var before);
                     if (isFirstObservation || before != phaseVal.Value)
                     {
@@ -332,27 +331,13 @@ public static class BossStateSync
                     // ignore
                 }
             }
-
-            if (emergedVal.HasValue)
-            {
-                try
-                {
-                    if (BossReflection.TryReadMember(mob, "isEmerged") is bool localEmerged &&
-                        localEmerged != emergedVal.Value)
-                    {
-                        BossReflection.TryWriteMember(mob, "isEmerged", emergedVal.Value);
-                        BossSyncDiag.Trace(
-                            "boss emerged applied emerged={Emerged} type={Type}",
-                            emergedVal.Value,
-                            mob.GetType().Name);
-                    }
-                }
-                catch
-                {
-                    // ignore
-                }
-            }
         }
+
+        Encounter.ApplyArenaState(mob, parts);
+        Encounter.ApplyCollectorState(mob, parts);
+        Encounter.ApplyQueenState(mob, parts, phaseVal);
+        if (mob is DookuBeast beast && phaseVal >= beast.bossLevel && parts.Contains(Encounter.BeastForeground))
+            Encounter.RestoreBeastForeground(beast);
 
         // Conjunctivius vulnerability / arena platforms. Applied for every boss type branch above,
         // because it is keyed on the concrete Beholder type and is a no-op for anything else.
@@ -435,12 +420,8 @@ public static class BossStateSync
     // Without combatPhase/bossLevel the generic path missed most bosses.
     private static readonly string[] BossPhaseReadMemberNames = { "phase", "combatPhase", "bossLevel" };
 
-    // Writes are deliberately narrower than reads. phase/combatPhase are plain behaviour ints, but
-    // bossLevel is the counter vanilla itself compares against levelUpSteps to fire a level-up:
-    // writing it on a replica risks running a second, local phase transition, which is precisely
-    // the "client advances the boss on its own" failure this sync exists to prevent. Reading it is
-    // still worthwhile — it is what lets the client notice the host's phase change and drop a stale
-    // looping attack.
+    // Native bossLevel advances through ConfirmBossLevel. These fields belong
+    // to the separate room/wave scripts and must never trigger a level-up.
     private static readonly string[] BossPhaseWriteMemberNames = { "phase", "combatPhase" };
 
     // Action member is also per-boss: GardenerBoss/KingsHand use action, Dooku and DookuBeast use
@@ -472,6 +453,8 @@ public static class BossStateSync
     {
         if (mob == null)
             return null;
+        if (mob is Boss boss && MobsSynchronization.MobsSynchronization.UsesBossLevels(boss))
+            return boss.bossLevel;
 
         for (var i = 0; i < BossPhaseReadMemberNames.Length; i++)
         {

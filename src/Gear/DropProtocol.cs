@@ -19,10 +19,12 @@ internal sealed record GearData(string Kind, int Level, int Ammo, int? Value,
 internal enum DropOp { Offer, Land, Request, Release, Take, Grant, Busy, Gone, Released }
 
 internal sealed record DropEvent(Guid Session, long Run, int Map, Guid Id, DropOp Op, int Seat,
-    Guid Ticket = default, double X = 0, double Y = 0, GearData? Gear = null, int Attempt = 0)
+    Guid Ticket = default, double X = 0, double Y = 0, GearData? Gear = null, int Attempt = 0, int Room = 0)
 {
     internal const int MaxWire = 16384;
-    internal bool Valid() => Session != Guid.Empty && Run > 0 && Attempt >= 0 && Map > 0 && Id != Guid.Empty &&
+    // ZDoor layers on the same floor can share the map seed and coordinates.
+    internal bool InRoom(int map, int room) => Map == map && Room == room && room >= 0;
+    internal bool Valid() => Session != Guid.Empty && Run > 0 && Attempt >= 0 && Map > 0 && Room >= 0 && Id != Guid.Empty &&
         CoopParty.IsPlayer(Seat) && X is >= 0 and <= 65536 && Y is >= 0 and <= 65536 &&
         Op switch
         {
@@ -51,9 +53,9 @@ internal sealed record DropEvent(Guid Session, long Run, int Map, Guid Id, DropO
 // same reservation as a remote player. A modal replacement can stay open indefinitely.
 internal sealed class DropAuthority
 {
-    private sealed class Entry(int owner, int map)
+    private sealed class Entry(int owner, int map, int room)
     {
-        internal readonly int Owner = owner, Map = map;
+        internal readonly int Owner = owner, Map = map, Room = room;
         internal int Holder;
         internal Guid Ticket;
         internal HashSet<(int Seat, Guid Ticket)>? Released;
@@ -74,10 +76,10 @@ internal sealed class DropAuthority
         if (sender != e.Seat || !e.Valid()) return null;
         if (e.Op == DropOp.Offer)
         {
-            if (_closed.Contains(e.Id) || _active.Count >= 1024 || !_active.TryAdd(e.Id, new(sender, e.Map))) return null;
+            if (_closed.Contains(e.Id) || _active.Count >= 1024 || !_active.TryAdd(e.Id, new(sender, e.Map, e.Room))) return null;
             return e;
         }
-        if (!_active.TryGetValue(e.Id, out var item) || e.Map != item.Map)
+        if (!_active.TryGetValue(e.Id, out var item) || !e.InRoom(item.Map, item.Room))
         {
             // A release is also final if the request never reached us or the map was retired.
             if (e.Op == DropOp.Release) return e with { Op = DropOp.Released };

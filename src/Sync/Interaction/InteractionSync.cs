@@ -227,7 +227,7 @@ public partial class InteractionSync :
             ApplyAndRelease(elevEvents, ApplyRemoteElevatorEvents);
 
         ResumePendingElevators();
-        if (net.IsHost && net.HasRemote) SyncMultiFloorStops();
+        if (net.IsHost && net.HasRemote) SyncElevatorStops();
 
         if (net.TryConsumeInterPressurePlateEvents(out var plateEvents))
             ApplyAndRelease(plateEvents, ApplyRemotePressurePlateEvents);
@@ -300,7 +300,7 @@ public partial class InteractionSync :
         _lastAuthoritativeDoorState.Clear();
         _lastDoorStateSentTickMs.Clear();
         _pendingElevatorFloors.Clear();
-        _nextMultiFloorSync = 0;
+        _nextElevatorStopSync = 0;
         _elevatorLastAppliedSequence.Clear();
         _pressurePlateLastAppliedSequence.Clear();
         _buttonActivationState.Clear();

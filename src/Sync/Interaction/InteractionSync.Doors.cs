@@ -28,6 +28,9 @@ public partial class InteractionSync
         map.id?.ToString() == "ClockTower" &&
         map.getRoomAt(door.cx, door.cy)?.tplName?.ToString() == "ClockTowerEntrance";
 
+    private static bool IsLocalArenaDoor(Door door) =>
+        door is dc.en.inter.door.BossDoor && door._level?.map?.id?.ToString() is "Swamp" or "DookuCastleHard";
+
     private static string? UnlockedKeyAction(Door door) =>
         door is dc.en.inter.door.LockedDoor { locked: false, _closed: false, broken: false } keyed &&
         keyed.keyKind?.ToString() is { Length: > 0 } kind ? KeyOpenPrefix + kind : null;
@@ -52,7 +55,9 @@ public partial class InteractionSync
         if (SharedProgress.Borrows(VisitGates.DoorGate(self)))
             VisitGates.OpenDoor(self);
         orig(self);
-        if (self == null)
+        // Arena seals are controlled by each player's entrance and the local
+        // end of the fight. They must keep their native auto-close behaviour.
+        if (self == null || IsLocalArenaDoor(self))
             return;
 
         _doorStableAnchors[self] = ComputeDoorStableAnchor(self);
@@ -93,7 +98,7 @@ public partial class InteractionSync
 
     private void TrySendDoorEvent(Door self, string action)
     {
-        if (_applyingRemoteDoorEvents)
+        if (_applyingRemoteDoorEvents || IsLocalArenaDoor(self))
             return;
         var net = LobbySession.NetRef;
         if (!IsNetReadyForSend(net))
@@ -235,7 +240,7 @@ public partial class InteractionSync
         for (var i = 0; i < cache.Doors.Count; i++)
         {
             var door = cache.Doors[i];
-            if (door == null)
+            if (door == null || IsLocalArenaDoor(door))
                 continue;
 
             var state = GetAuthoritativeDoorState(door);
@@ -419,7 +424,7 @@ public partial class InteractionSync
                 }
 
                 var door = FindDoorByPos(level, ev.X, ev.Y);
-                if (door == null)
+                if (door == null || IsLocalArenaDoor(door))
                     continue;
 
                 try
@@ -587,7 +592,7 @@ public partial class InteractionSync
         {
             try
             {
-                if (door == null || IsDoorGone(door))
+                if (door == null || IsLocalArenaDoor(door) || IsDoorGone(door))
                 {
                     _scratchDoorsToRemove.Add(door!);
                     continue;

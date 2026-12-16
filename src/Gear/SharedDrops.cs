@@ -24,6 +24,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
     private readonly List<InventItem> _removed = new();
     private readonly List<ItemDrop> _candidates = new();
     private int _map;
+    private int _room = -1;
     private dc.pr.Level? _level;
     private bool _creating;
 
@@ -33,6 +34,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         public ItemDrop? Actor = actor;
         public bool Failed;
         public bool Landed;
+        public bool MoveWhenActive;
         public long CheckAt = Environment.TickCount64 + 600;
     }
 
@@ -80,10 +82,13 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
     private void ForgetLevel(dc.pr.Level level)
     {
         // A sub-room can be disposed while a different room is active. Only
-        // release entities actually owned by the outgoing level.
+        // release its own entities and any offers still awaiting our first visit.
+        var map = MobsSynchronization.ComputeLevelIdentityToken(level);
+        var room = MobsSynchronization.MobRoom(level);
+        _candidates.RemoveAll(d => Same(d._level, level));
         foreach (var (id, ground) in _items.ToArray())
         {
-            if (ground.Actor == null || !Same(ground.Actor._level, level)) continue;
+            if (ground.Actor != null ? !Same(ground.Actor._level, level) : !ground.Offer.InRoom(map, room)) continue;
             if (_pending?.Id == id) Finish(false);
             _items.Remove(id);
             _gone.Add(id);
@@ -130,23 +135,38 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             if (_pending != null) Finish(false);
             _level = level;
             _map = MobsSynchronization.ComputeLevelIdentityToken(level);
+            _room = MobsSynchronization.MobRoom(level);
         }
+        // An early activation can precede completion of the ZDoor graph.
+        // Refresh provisional slots only while there is work for this layer.
+        else if ((_room is < 0 or > 0x40000000) && (_items.Count != 0 || _candidates.Count != 0))
+            _room = MobsSynchronization.MobRoom(level);
         _removed.Clear();
-        foreach (var d in _candidates)
+        int deferred = 0;
+        for (int i = 0; i < _candidates.Count; i++)
         {
+            var d = _candidates[i];
             try
             {
-                if (d.destroyed || !Same(d._level, level) || !GearItems.Equipment(d.item) ||
+                if (d.destroyed || d._level is not { } origin || !GearItems.Equipment(d.item) ||
                     Held(d.item) || Find(d) != null || !_net.HasRemote) continue;
+                // A swap can finish on the same frame the hero leaves through a door.
+                if (MobsSynchronization.ComputeLevelIdentityToken(origin) != _map) continue;
+                var room = MobsSynchronization.MobRoom(origin);
+                if (room < 0)
+                {
+                    _candidates[deferred++] = d;
+                    continue;
+                }
                 var offer = new DropEvent(_session, _run, _map, Guid.NewGuid(), DropOp.Offer, _net.id,
-                    X: d.cx + d.xr, Y: d.cy + d.yr, Gear: GearItems.Capture(d), Attempt: _attempt);
+                    X: d.cx + d.xr, Y: d.cy + d.yr, Gear: GearItems.Capture(d), Attempt: _attempt, Room: room);
                 if (!offer.Valid()) continue;
                 _items[offer.Id] = new(offer, d);
                 Submit(offer);
             }
             catch (Exception ex) { Log.Warning(ex, "[Drops] inventory drop skipped"); }
         }
-        _candidates.Clear();
+        _candidates.RemoveRange(deferred, _candidates.Count - deferred);
 
         long now = Environment.TickCount64;
         for (int i = 0; i < 128 && _net.TryReadDrop(out var packet); i++)
@@ -161,9 +181,14 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         foreach (var ground in _items.Values)
         {
             var e = ground.Offer;
-            if (e.Map != _map || ground.Failed) continue;
+            if (!e.InRoom(_map, _room) || ground.Failed) continue;
             if (ground.Actor == null) Spawn(ground, level);
             if (ground.Actor is not { destroyed: false } actor || !Same(actor._level, level)) continue;
+            if (ground.MoveWhenActive)
+            {
+                if (Inside(level, e)) Move(actor, e);
+                ground.MoveWhenActive = false;
+            }
             if (ground.Landed || now < ground.CheckAt || e.Seat != _net.id) continue;
             ground.CheckAt = now + 200;
             if (!actor.landed && Math.Abs(actor.dy) > 0.001) continue;
@@ -175,7 +200,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
     private GroundItem? Find(ItemDrop drop)
     {
         foreach (var item in _items.Values)
-            if (item.Offer.Map == _map && Same(item.Actor, drop)) return item;
+            if (Same(item.Actor, drop)) return item;
         return null;
     }
 
@@ -222,11 +247,12 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         }
         if (e.Op == DropOp.Land && _items.TryGetValue(e.Id, out var ground))
         {
-            if (e.Seat == _net.id || e.Map != ground.Offer.Map) return;
+            if (e.Seat == _net.id || !e.InRoom(ground.Offer.Map, ground.Offer.Room)) return;
             ground.Offer = ground.Offer with { X = e.X, Y = e.Y };
             ground.Landed = true;
-            if (ground.Actor is { destroyed: false } d && e.Map == _map && Inside(d._level, e))
-                Move(d, e);
+            // A delayed landing may arrive after this room has been suspended.
+            // Spawn handles a first visit. Existing actors move when we return.
+            ground.MoveWhenActive = ground.Actor != null;
             return;
         }
         if (e.Seat != _net.id || _pending?.Ticket != e.Ticket || _pending.Id != e.Id) return;

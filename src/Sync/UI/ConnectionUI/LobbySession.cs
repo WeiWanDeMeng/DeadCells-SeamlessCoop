@@ -946,12 +946,11 @@ namespace SeamlessCoop
 
             try
             {
-                NetRef?.Dispose();
+                WorldSync.ReleaseNetworkSession(NetRef);
             }
             catch { }
 
             SetRole(NetRole.None);
-            NetRef = null;
             ResetClientConnectState();
             ResetLobbyReadyState();
             _menuSelection = NetRole.None;

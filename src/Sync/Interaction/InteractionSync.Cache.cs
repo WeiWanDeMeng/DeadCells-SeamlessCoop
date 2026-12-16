@@ -9,6 +9,7 @@ public partial class InteractionSync
     {
         public readonly List<Door> Doors = new();
         public readonly List<Elevator> Elevators = new();
+        public readonly List<PurpleElevatorButton> GardenLiftButtons = new();
         public readonly List<VineLadder> VineLadders = new();
         public readonly List<Teleport> Teleports = new();
         public readonly List<Portal> Portals = new();
@@ -26,6 +27,7 @@ public partial class InteractionSync
         {
             Doors.Clear();
             Elevators.Clear();
+            GardenLiftButtons.Clear();
             VineLadders.Clear();
             Teleports.Clear();
             Portals.Clear();

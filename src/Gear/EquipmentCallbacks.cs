@@ -14,6 +14,12 @@ internal static class EquipmentCallbacks
 {
     internal static void Install()
     {
+        // The torch writes fire directly into the level after the weapon
+        // callback, even on a miss. An old controller can outlive a swap.
+        Hook_Burner.onExecute += (orig, weapon) =>
+            IsHeld(weapon, allowBackpack: true) && weapon.owner._level?.viewport != null &&
+            weapon.owner._level.fx != null && orig(weapon);
+
         // Flint and Hattori's Katana bind onExecute to a skill timer. The
         // inventory can change both before release and before the timer fires.
         Hook_BehemothHammer.onExecute += (orig, weapon) =>
@@ -53,6 +59,15 @@ internal static class EquipmentCallbacks
         Hook_BeheadedActiveSkillsManager.useSkillItem += (orig, manager, slot, item) =>
         {
             if (CanUseSkill(manager, slot, item)) orig(manager, slot, item);
+        };
+        // endDash restores movement before calling onEnd. The latter still
+        // reads the hero's sprite and cooldowns after Power.onEnd returns,
+        // even if the hero has been disposed during the hit.
+        Hook_Dash.onEnd += (orig, dash) =>
+        {
+            if (dash.owner is Hero { destroyed: false, spr: not null, cd.fastCheck: not null,
+                inventory: not null, activeSkillsManager: not null } && dash.item != null)
+                orig(dash);
         };
         // Tonic's onEnd saves the cooldown even for an unequipped item. Let
         // it finish and only skip its optional icon restore during HUD teardown.
@@ -105,11 +120,13 @@ internal static class EquipmentCallbacks
     {
         if (item == null && manager is BeheadedActiveSkillsManager)
             return false;
-        if (item?.kind is not InventItemKind.Active active || active.Param0?.ToString() != "ExtraHeal")
+        if (item?.kind is not InventItemKind.Active active)
             return true;
+        var kind = active.Param0?.ToString();
+        if (kind is not ("ExtraHeal" or "Dash" or "BackDash")) return true;
 
-        // ExtraHeal reads the old skill's cooldown and hides its icon without
-        // null checks. Never start the effect on another item's slot.
+        // Lightspeed changes the occupied slot into its return trip. Do not
+        // dispatch an old request into a replacement item or detached team.
         return manager.hero is { destroyed: false, inventory: { } inventory } hero && hero._level?.game?.data != null &&
                WorldSync.SameRuntimeObject(hero, Game.Class.ME?.hero) &&
                WorldSync.SameRuntimeObject(hero.activeSkillsManager, manager) &&
@@ -117,6 +134,8 @@ internal static class EquipmentCallbacks
                WorldSync.SameRuntimeObject(inventory.getActiveOn(slot), item) &&
                manager.activeSkills is { } skills && slot < skills.length &&
                skills.getDyn(slot) is HeroActiveSkill { skill: not null } entry && entry.posId == slot &&
-               HUD.Class.ME?.skillPowers is { } icons && slot < icons.length && icons.getDyn(slot) != null;
+               (kind == "ExtraHeal"
+                   ? HUD.Class.ME?.skillPowers is { } icons && slot < icons.length && icons.getDyn(slot) != null
+                   : hero.cd?.fastCheck != null && hero.spr != null && hero._team?.opponentsIterator != null);
     }
 }

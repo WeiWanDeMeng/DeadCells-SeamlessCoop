@@ -57,6 +57,9 @@ public partial class MobsSynchronization
     {
         if (mob is TimeKeeper && id == "levelUpRadius") return false;
         if (mob is Pitcher && id == "throwHardy") return true;
+        // A local charge completion followed by the host release would
+        // restart the rotation, its hit timer and the movement lock.
+        if (mob is Spinner && id == "spin") return true;
         if (IsElectricSkill(id)) return true;
         // Beast lasers are already fully cued at telegraph time.
         if (mob is DookuBeast && IsBeastLaser(id)) return false;

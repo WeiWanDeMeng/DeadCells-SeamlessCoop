@@ -569,6 +569,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!CanUseAttack(self, self.owner)) return;
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
+            if (ownerMob is dc.en.mob.Spinner spinner && self?.id?.ToString() == "spin" &&
+                !CanStartSpin(spinner)) return;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return;
 

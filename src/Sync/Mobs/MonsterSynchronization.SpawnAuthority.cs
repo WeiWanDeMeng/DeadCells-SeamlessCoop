@@ -92,6 +92,9 @@ public partial class MobsSynchronization
 
     private static void CaptureHostRemoval(Hook_Mob.orig_destroy orig, Mob mob)
     {
+        // A kill during the spin bypasses stopSpin. Don't run its stun and
+        // effects on a dead actor just to clear the remaining rotation flag.
+        if (mob is Spinner spinner) spinner.spinning = false;
         var net = LobbySession.NetRef;
         int id = 0, generation = 0;
         if (net is { IsAlive: true, IsHost: true, HasRemote: true } &&

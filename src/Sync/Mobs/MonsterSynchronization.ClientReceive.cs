@@ -792,7 +792,18 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             {
                 try
                 {
-                    mob.removeAllAffects(staleAffectIds[i]);
+                    var id = staleAffectIds[i];
+                    // Fire, poison and bleeding stack per application. A guest's
+                    // timed stacks report their own ticks via MOBHIT. The host's
+                    // presence snapshot only describes the zero-damage marker
+                    // created below, even if the two players hit the same mob.
+                    if (id is 88 or 89 or 90 && mob.getHighestAffectValue(id) > 0)
+                    {
+                        if (mob.getAffect(id, 0.0) is { } marker)
+                            mob.removeAffects(marker);
+                        continue;
+                    }
+                    mob.removeAllAffects(id);
                 }
                 catch
                 {
@@ -1210,6 +1221,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             var action = OldSkillAction(skillId);
+            if (mob is dc.en.mob.Spinner spinner && action == "spin" && !CanStartSpin(spinner)) return;
             if (mob is dc.en.mob.Pitcher && action == "grabHardy") return;
             if (IsElectricSkill(action) && !EnsureElitePower(mob, action)) return;
             MobSyncTrace.LogClientAttackRoute(traceRoute, traceSyncId, skillId);

@@ -61,6 +61,21 @@ public partial class MobsSynchronization
 
     private static void InstallImpactHooks()
     {
+        // Spinner calls Mob first, then uses its own timer, hit area and
+        // sprite even if the base update returned early for a pending death.
+        Hook_Spinner.fixedUpdate += (orig, spinner) =>
+        {
+            if (CanUpdateSpinner(spinner)) orig(spinner);
+        };
+        Hook_Spinner.postUpdate += (orig, spinner) =>
+        {
+            if (CanUpdateSpinner(spinner)) orig(spinner);
+        };
+        Hook_Spinner.stopSpin += (orig, spinner) =>
+        {
+            // Both the cooldown and an interruption can end the same spin.
+            if (spinner.spinning && CanUpdateSpinner(spinner)) orig(spinner);
+        };
         Hook_Bullet.onTouchValidTarget += OnProjectileContact;
         dc.Hook_Fx.linePreview += (orig, fx, x, y, angle, length, duration, color, delay, keep) =>
             orig(fx, x, y, _rotorPreview ?? angle, length, duration, color, delay, keep);
@@ -85,18 +100,52 @@ public partial class MobsSynchronization
         dc.Hook_Entity.applyAttackResult += (orig, victim, hit) =>
         {
             // Native skill areas can bypass AttackUtils.hit entirely.
-            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero) return;
+            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero)
+            {
+                MarkSkippedImpact(hit, victim);
+                return;
+            }
             orig(victim, hit);
         };
         Hook__AttackUtils.hit += (orig, hit, victim) =>
         {
-            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero) return;
-            if (victim is Hero && hit?.source is Mob source &&
-                !WorldSync.SameRuntimeObject(source._level, victim._level)) return;
-            if (victim is KingSkin && hit?.source is Mob { elite: true } &&
-                LobbySession.NetRef is { IsAlive: true, HasRemote: true }) return;
-            orig(hit!, victim);
+            if (hit == null) return;
+            if (victim == null || victim is Ghost.GhostBase.GhostKing ||
+                victim is Hero && (_steppingRemoteRoom || hit.source is Mob source &&
+                    !WorldSync.SameRuntimeObject(source._level, victim._level)) ||
+                victim is KingSkin && hit.source is Mob { elite: true } &&
+                    LobbySession.NetRef is { IsAlive: true, HasRemote: true } ||
+                victim is Mob or Hero && IsCosmeticStrike(hit))
+            {
+                MarkSkippedImpact(hit, victim);
+                return;
+            }
+            orig(hit, victim);
         };
+    }
+
+    private static bool CanUpdateSpinner(Spinner spinner) =>
+        !spinner.destroyed && spinner.life > 0 && !spinner.onDieDone &&
+        spinner.cd?.fastCheck != null && spinner.spr != null && spinner._level?.fx != null;
+
+    private static bool CanStartSpin(Spinner spinner) =>
+        CanUpdateSpinner(spinner) && !spinner.spinning && spinner.hitArea != null &&
+        spinner._team?.opponentsIterator != null;
+
+    // Spinner and other area attacks reuse one AttackData across targets.
+    // Skipping native hit initialization leaves the previous victim's success
+    // visible to the stun, knockback and on-hit callbacks after hit returns.
+    private static void MarkSkippedImpact(AttackData? hit, dc.Entity? victim)
+    {
+        if (hit == null) return;
+        hit.hitResult = new dc.HitResult.Miss();
+        hit.lastHitTarget = victim!;
+        hit.rawFinalDmg = 0;
+        hit.finalDmg = 0;
+        hit.finalMissedDmg = 0;
+        hit.inflictedDmg = 0;
+        hit.dmgBonusMul = 0;
+        hit.dmgScaledAdd = 0;
     }
 
     // Bullet.onTouchValidTarget runs beforeHit, AttackUtils.hit and onBulletHit

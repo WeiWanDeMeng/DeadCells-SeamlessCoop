@@ -76,7 +76,17 @@ public partial class MobsSynchronization
             // Both the cooldown and an interruption can end the same spin.
             if (spinner.spinning && CanUpdateSpinner(spinner)) orig(spinner);
         };
+        dc.tool.Hook_Weapon._executeImpl += (orig, weapon, charge) =>
+        {
+            using var swing = new WeaponContact(weapon);
+            orig(weapon, charge);
+        };
         Hook_Bullet.onTouchValidTarget += OnProjectileContact;
+        Hook_Mob.onLand += OnMobLand;
+        Hook_Mob.fallSplashDamage += (orig, mob, damage, radius) =>
+        {
+            if (!WorldSync.SameRuntimeObject(mob, _replicaLanding)) orig(mob, damage, radius);
+        };
         dc.Hook_Fx.linePreview += (orig, fx, x, y, angle, length, duration, color, delay, keep) =>
             orig(fx, x, y, _rotorPreview ?? angle, length, duration, color, delay, keep);
 
@@ -91,6 +101,18 @@ public partial class MobsSynchronization
         Hook_Earthquaker.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_ThrowableMushroom.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_SpikedSatyr.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        // ShopMimic has a shield counter after the base hit. A remote
+        // weapon animation must never stun the purchaser or start a parry.
+        Hook_ShopMimic.applyAttackResult += (orig, mob, hit) =>
+        {
+            if (!IsCosmeticStrike(hit) && !ForeignMimicTarget(mob, hit.source)) orig(mob, hit);
+        };
+        // Local encounters skip party threat assignment, but the native
+        // opponents iterator still visits the other players' avatars.
+        Hook_Mob.addThreat += (orig, mob, target, amount, maximum) =>
+        {
+            if (!ForeignMimicTarget(mob, target)) orig(mob, target, amount, maximum);
+        };
         dc.en.mob.boss.Hook_Queen.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         dc.en.mob.boss.Hook_KingsHand.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_Enforcer.applyAttackResult += OnEnforcerHit;
@@ -100,7 +122,8 @@ public partial class MobsSynchronization
         dc.Hook_Entity.applyAttackResult += (orig, victim, hit) =>
         {
             // Native skill areas can bypass AttackUtils.hit entirely.
-            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero)
+            if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero ||
+                victim is KingSkin && ForeignMimicTarget(hit?.source, victim))
             {
                 MarkSkippedImpact(hit, victim);
                 return;
@@ -111,9 +134,10 @@ public partial class MobsSynchronization
         {
             if (hit == null) return;
             if (victim == null || victim is Ghost.GhostBase.GhostKing ||
+                _replicaLanding != null && hit.source == null && WorldSync.SameRuntimeObject(victim, _replicaLanding) ||
                 victim is Hero && (_steppingRemoteRoom || hit.source is Mob source &&
                     !WorldSync.SameRuntimeObject(source._level, victim._level)) ||
-                victim is KingSkin && hit.source is Mob { elite: true } &&
+                victim is KingSkin && (hit.source is Mob { elite: true } or ShopMimic) &&
                     LobbySession.NetRef is { IsAlive: true, HasRemote: true } ||
                 victim is Mob or Hero && IsCosmeticStrike(hit))
             {
@@ -123,6 +147,9 @@ public partial class MobsSynchronization
             orig(hit, victim);
         };
     }
+
+    private static bool ForeignMimicTarget(dc.Entity? source, dc.Entity? target) =>
+        source is ShopMimic && target is KingSkin && WorldSession != null;
 
     private static bool CanUpdateSpinner(Spinner spinner) =>
         !spinner.destroyed && spinner.life > 0 && !spinner.onDieDone &&
@@ -156,8 +183,17 @@ public partial class MobsSynchronization
     private static void OnProjectileContact(Hook_Bullet.orig_onTouchValidTarget orig,
         Bullet bullet, dc.Entity victim)
     {
+        if (bullet is dc.en.bu.Javelin && bullet.parent is JavelinSnake snake &&
+            WorldSession is { IsHost: false } net && WorldSync.SameRuntimeObject(victim, WorldSync.me) &&
+            WorldSync.SameRuntimeObject(snake.currentJavelinBullet, bullet))
+        {
+            orig(bullet, victim);
+            if (bullet.destroyed) ReportJavelinStop(net, snake);
+            return;
+        }
         if (bullet.atk?.sourceWeapon is not { } weapon || !KingWeaponSupport.IsKingWeapon(weapon))
         {
+            using var contact = new WeaponContact(bullet.atk?.sourceWeapon);
             orig(bullet, victim);
             return;
         }
@@ -213,6 +249,7 @@ public partial class MobsSynchronization
             hit.useHeroScaling = source.HeroScaling;
         }
         ResolveGuestImpact(hit, mob, perks, source);
+        ApplyWeaponPush(mob, hit, source.Push);
     }
 
     private const string ShieldEvent = "@guard:enforcer";

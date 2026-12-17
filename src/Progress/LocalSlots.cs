@@ -27,11 +27,13 @@ internal static class LocalSlots
         SaveIO.exists += (orig, name) =>
         {
             if (!Resolve(name, out string file, out var source)) return orig(name);
+            if (IsCustomLaunchFile(source)) return true;
             return IO.Exists(file) || (CanImport(file, source) && orig(source.AsHaxeString()));
         };
         SaveIO.getBytes += (orig, name) =>
         {
             if (!Resolve(name, out string file, out var source)) return orig(name);
+            if (IsCustomLaunchFile(source)) return Bytes.Create(LobbySession.CustomLaunchBytes!);
             if (TrySlot(source, out int slot) && slot == LobbySession.ResolveSaveSlotNumber(null) &&
                 WorldSync.TakeRichterReturn() is { } castle)
                 return Bytes.Create(castle);
@@ -46,7 +48,12 @@ internal static class LocalSlots
         SaveIO.saveBytes += (orig, name, bytes) =>
         {
             if (name == null || TrySlot(name.ToString(), out _)) return;
-            if (Resolve(name, out var file, out _)) Store(file, bytes.AsSpan());
+            if (Resolve(name, out var file, out var source))
+            {
+                if (IsCustomLaunchFile(source)) return;
+                Store(file, bytes.AsSpan());
+                LobbySession.NoteCustomSave(source);
+            }
             else orig(name, bytes);
         };
         SaveIO.delete += (orig, name) =>
@@ -64,6 +71,10 @@ internal static class LocalSlots
         };
     }
 
+    private static bool IsCustomLaunchFile(string source) =>
+        LobbySession.CustomLaunchBytes != null && source.StartsWith("customGameData_", StringComparison.Ordinal) &&
+        !source.Contains("_customPreset_", StringComparison.Ordinal);
+
     private static bool Resolve(dc.String name, out string local, out string source)
     {
         const string prefix = LobbySession.MultiplayerSaveFolderName + "/";
@@ -75,6 +86,8 @@ internal static class LocalSlots
         else return false;
         if (source is "" or "." or ".." || source.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidDataException("Invalid save path.");
+        if (source.StartsWith("customGameData_", StringComparison.Ordinal))
+            source = LobbySession.EditorFile(source);
         local = LobbySession.GetAbsoluteSavePath(prefix + source);
         return true;
     }

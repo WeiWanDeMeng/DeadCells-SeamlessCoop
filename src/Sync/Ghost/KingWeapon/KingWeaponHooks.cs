@@ -7,6 +7,7 @@ using dc.tool.atk;
 using dc.tool.weap;
 using Hashlink.Virtuals;
 using HaxeProxy.Runtime;
+using MobSync = SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization;
 
 namespace SeamlessCoop.Ghost;
 
@@ -115,6 +116,16 @@ internal static class KingWeaponHooks
         {
             if (!KingWeaponSupport.IsKingWeapon(weapon)) orig(weapon, target, tier);
         };
+        // Comb sets an affect before checking the hit. BumpBoots can push
+        // even on a miss. A visual swing must do neither on a real monster.
+        Hook_Comb.hitFromWeapon += (orig, weapon, target, tier) =>
+        {
+            if (target is not Mob || !KingWeaponSupport.IsKingWeapon(weapon)) orig(weapon, target, tier);
+        };
+        Hook_BumpBoots.hitFromWeapon += (orig, weapon, target, tier) =>
+        {
+            if (target is not Mob || !KingWeaponSupport.IsKingWeapon(weapon)) orig(weapon, target, tier);
+        };
         Hook_AnathemaProjectile.tryApplyCurse += (orig, projectile) =>
         {
             // A delayed detonation may run outside the ghost context and
@@ -122,7 +133,7 @@ internal static class KingWeaponHooks
             if (!KingWeaponSupport.IsKingWeapon(projectile.weapon)) orig(projectile);
         };
         Hook_Hero.setAffectS += Hook_Hero_setAffectS;
-        Hook_Viewport.bumpDir += Hook_Viewport_bumpDir;
+        WeaponCamera.Install();
 
         Hook_Entity.recoil += Hook_Entity_recoil;
         Hook_Entity.bump += Hook_Entity_bump;
@@ -253,37 +264,33 @@ internal static class KingWeaponHooks
         orig(self, atk, target);
     }
 
-    private static void Hook_Viewport_bumpDir(Hook_Viewport.orig_bumpDir orig, Viewport self, int dir, double? pow)
-    {
-        if(KingWeaponSupport.IsInKingContext)
-            return;
-        orig(self, dir, pow);
-    }
+    private static bool IsVisualMotion(Entity self) =>
+        IsBorrowedHero(self) || self is Mob && (KingWeaponSupport.IsInKingContext || WeaponCamera.InRemoteImpact);
 
     private static void Hook_Entity_recoil(Hook_Entity.orig_recoil orig, Entity self, double dx)
     {
-        if(IsBorrowedHero(self))
+        if(IsVisualMotion(self))
             return;
         orig(self, dx);
     }
 
-    private static void Hook_Entity_bump(Hook_Entity.orig_bump orig, Entity self, double dy, double ignoreResist, bool? dx)
+    private static void Hook_Entity_bump(Hook_Entity.orig_bump orig, Entity self, double dx, double dy, bool? ignoreResist)
     {
-        if(IsBorrowedHero(self))
+        if(IsVisualMotion(self) || self is Mob mob && MobSync.CaptureWeaponPush(mob, dx, dy))
             return;
-        orig(self, dy, ignoreResist, dx);
+        orig(self, dx, dy, ignoreResist);
     }
 
     private static void Hook_Entity_bumpAwayFrom(Hook_Entity.orig_bumpAwayFrom orig, Entity self, Entity e, double? pow, bool? ignoreResist)
     {
-        if(IsBorrowedHero(self))
+        if(IsVisualMotion(self))
             return;
         orig(self, e, pow, ignoreResist);
     }
 
     private static void Hook_Entity_cancelVelocities(Hook_Entity.orig_cancelVelocities orig, Entity self)
     {
-        if(IsBorrowedHero(self))
+        if(IsVisualMotion(self))
             return;
         orig(self);
     }

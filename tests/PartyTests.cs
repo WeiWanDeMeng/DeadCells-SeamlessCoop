@@ -1,9 +1,35 @@
+using SeamlessCoop.MultiplayerModUI.Minimap;
 using Xunit;
 
 namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public sealed class PartyTests
 {
+    [Theory]
+    [InlineData(400, 300)]
+    [InlineData(-6, 5)]
+    [InlineData(797, 9)]
+    public void OverlappingFlamesKeepAllSixNamesSeparateAndOnTheMap(int x, int y)
+    {
+        var flame = new MapBox(x, y, 20, 32);
+        var occupied = new MapBox[CoopParty.Capacity + 1];
+        occupied[0] = flame;
+        for (int i = 1; i < occupied.Length; i++)
+        {
+            var tag = flame.Place(48 + 10 * i, 22, 800, 450, occupied.AsSpan(0, i));
+            Assert.InRange(tag.X, 0, 800 - tag.W);
+            Assert.InRange(tag.Y, 0, 450 - tag.H);
+            for (int j = 0; j < i; j++)
+                Assert.True(tag.Y + tag.H <= occupied[j].Y || tag.Y >= occupied[j].Y + occupied[j].H);
+            if (y == 300)
+            {
+                Assert.Equal(flame.X + flame.W / 2, tag.X + tag.W / 2);
+                Assert.True(tag.Y < flame.Y);
+            }
+            occupied[i] = tag;
+        }
+    }
+
     [Fact]
     public void EachPlayerSeesTheOtherFiveInIndependentSlots()
     {

@@ -60,6 +60,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static readonly Dictionary<Mob, int> hostLastSentContactTargetUserIdByMob = new(ReferenceEqualityComparer.Instance);
         private static readonly Dictionary<Mob, string> clientQueuedOldSkillMarkers = new(ReferenceEqualityComparer.Instance);
         private static readonly Dictionary<Mob, ClientMobHealth> clientMobHealth = new(ReferenceEqualityComparer.Instance);
+        private static readonly Dictionary<Mob, MobBarPreview> clientBarPreviews = new(ReferenceEqualityComparer.Instance);
         private static readonly Dictionary<int, string> clientLastSentAffectPayloadBySyncId = new();
         private static readonly Dictionary<int, ClientDrawSentState> clientLastSentDrawStateBySyncId = new();
         private static readonly Dictionary<int, string> clientLastAppliedHostAffectPayloadBySyncId = new();
@@ -617,6 +618,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_OldSkill.prepare += Hook_OldSkill_prepare;
             Hook_OldSkill.execute += Hook_OldSkill_execute;
             InstallCombatViewHooks();
+            dc.en.mob.Hook_HauntedArmor.awake += BeginArmorWake;
+            dc.en.mob.Hook_Golem.setAttackTarget += SetGolemTarget;
+            dc.en.mob.Hook_Golem.initSkills += InstallGolemPull;
+            dc.en.mob.Hook_JavelinSnake.initSkills += InstallJavelinSkills;
+            dc.en.mob.Hook_JavelinSnake.postUpdate += TrackJavelinFlight;
             Hook_OldMobSkill.prepareOnOwnerTarget += Hook_OldMobSkill_prepareOnOwnerTarget;
             Hook_OldMobSkill.execute += Hook_OldMobSkill_execute;
             Hook_MobSkill.execute += Hook_MobSkill_execute;
@@ -1360,6 +1366,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (IsPendingReplicaDeath(self))
                         return;
 
+                    DrawPendingHit(self);
                     ObserveClientMobForDirtyQueue(self);
                     ApplyClientAnimationStateBeforeUpdate(self);
                     if (IsClientNetworkAttackActive(self))
@@ -1372,6 +1379,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             orig(self);
             if (IsSyncMob(self))
             {
+                if (self.elite) KeepEliteGuardInside(self);
                 if (self is dc.en.mob.boss.Beholder eye && BeholderArenaSync.ObserveVulnerability(eye))
                     ForceEnemyState(eye);
                 // The host is the authoritative vanilla simulation. Observe what vanilla produced,
@@ -1535,10 +1543,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             return false;
         }
 
+        // The native attack source for a bite, a familiar's projectile or a
+        // grenade worm can be the companion itself. Enemy escorts also count
+        // as sidekicks, so never attribute a hit by isSideKick() or team alone.
+        private static bool IsCompanion(Entity? source) =>
+            source is dc.en.Pet or dc.en.pet.PetMob or dc.en.pet.AdeleScytheGhost or
+                dc.en.mob.S_HeroWorm or dc.en.mob.S_HeroChicken or dc.en.mob.Decoy;
+
         private static bool IsLocalPlayerDamageSource(Entity? source, Entity? localHero, Entity? gameHero)
         {
             if (source == null)
                 return false;
+
+            if (IsCompanion(source))
+                return source.parent is Hero { destroyed: false } owner &&
+                       (WorldSync.SameRuntimeObject(owner, localHero) || WorldSync.SameRuntimeObject(owner, gameHero)) &&
+                       WorldSync.SameRuntimeObject(source._level, owner._level);
 
             if (localHero != null && IsSameEntityForDamage(source, localHero))
                 return true;

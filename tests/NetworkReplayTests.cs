@@ -288,6 +288,33 @@ public partial class NetworkReplayTests
     }
 
     [Fact]
+    public void JavelinAimAndStopIdentifyTheSameThrowWithoutReportingDamage()
+    {
+        using var host = Peer(1);
+        using var guest = Peer(3);
+        int aim = (644 << 16) | 181;
+        var release = MobWireCodec.BuildMobEventsLine([new(124, 10, 20, 1,
+            [$"attack|%40oldcc%3AjavelinThrow|0|0|0|{aim}|3|1|91"], "JavelinSnake", 42)]);
+        Receive(guest, release);
+        Assert.True(guest.TryConsumeMobAttacks(out var shots));
+        var shot = Assert.Single(shots);
+        Assert.Equal("@oldcc:javelinThrow", shot.SkillId);
+        Assert.Equal(aim, shot.Data);
+        Assert.Equal(91, shot.AttackSeq);
+
+        var contact = MobWireCodec.BuildMobEventsLine([new(124, 10, 20, 1,
+            ["javelinStop|91", "javelinStop|-1", "javelinStop|0", "javelinStop|91|2"], "JavelinSnake", 42)]);
+        Assert.Null(Receive(host, contact, 3));
+        Assert.True(host.TryConsumeMobAttacks(out var reports));
+        var stop = Assert.Single(reports);
+        Assert.Equal((shot.Index, shot.Generation, shot.AttackSeq, 3),
+            (stop.Index, stop.Generation, stop.AttackSeq, stop.TargetUserId));
+        Assert.False(host.TryConsumeMobHits(out _));
+        Receive(guest, contact);
+        Assert.False(guest.TryConsumeMobAttacks(out _));
+    }
+
+    [Fact]
     public void OnlyHostConfirmsDeathsEvenInsideMixedEventBatch()
     {
         using var host = Peer(1);

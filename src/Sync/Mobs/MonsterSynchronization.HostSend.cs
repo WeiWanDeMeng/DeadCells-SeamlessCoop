@@ -218,7 +218,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             PromoteMobToSyncVisibleState(mob);
         }
 
-        private static void PromoteMobToSyncVisibleState(Mob mob)
+        private static void PromoteMobToSyncVisibleState(dc.Entity mob)
         {
             if (mob == null)
                 return;
@@ -575,7 +575,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
 
             if (IsClient(net) && ownerMob != null && self?.id?.ToString() is { Length: > 0 } action &&
-                UsesHostRelease(ownerMob, action))
+                WaitForHostRelease(ownerMob, action, self))
             {
                 if (!WorldSync.SameRuntimeObject(self, _bossRelease))
                 {
@@ -768,7 +768,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             Entity? explicitTarget = null;
             try { explicitTarget = ownerMob.aTarget; } catch { }
-            TrySendHostMobAttack(ownerMob, OldSkillPreparePacketPrefix + skillId, false, e, explicitTarget);
+            // The snake also calls prepare directly. Its inner hook already sent the cue.
+            if (!IsJavelinSkill(ownerMob, skillId))
+                TrySendHostMobAttack(ownerMob, OldSkillPreparePacketPrefix + skillId, false, e, explicitTarget);
             return true;
         }
 

@@ -31,7 +31,9 @@ internal static partial class LobbySession
         string launchKind,
         string? bossRushType = null)
     {
-        var bossCells = ReadBossCellsForLaunch();
+        var bossCells = GameDataSync.IsBossRushLaunchKind(launchKind)
+            ? ReadBossCellsForLaunch()
+            : CustomDifficulty ?? ReadBossCellsForLaunch();
         var initialLevelId = GameDataSync.IsBossRushLaunchKind(launchKind)
             ? "BossRushZone"
             : "PrisonStart";

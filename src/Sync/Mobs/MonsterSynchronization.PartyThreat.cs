@@ -83,6 +83,9 @@ public partial class MobsSynchronization
             var now = GetCurrentFrame(mob) / 60d;
             int prior = state.Current;
             var old = prior > 0 ? ResolveHostPlayerCombatEntity(prior) : null;
+            // A living hero can now belong to a different sublevel. Do not
+            // reapply that seat from the fast path during a door transition.
+            if (old != null && !WorldSync.SameRuntimeObject(old._level, mob._level)) old = null;
             var at = mob.aTarget;
             var nt = mob.nemesisTarget;
             // Leave deployables, scripted objects and other intentional targets alone.

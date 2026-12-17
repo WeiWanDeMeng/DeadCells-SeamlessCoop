@@ -12,8 +12,6 @@ using dc.hl.types;
 using dc;
 using dc.libs.heaps.slib;
 using Rand = dc.libs.Rand;
-using dc.ui.hud;
-using dc.h2d;
 using dc.shader;
 using Hashlink.Virtuals;
 using dc.tool;
@@ -30,7 +28,6 @@ using SeamlessCoop.Ghost.GhostBase;
 using ModCore.Events;
 using SeamlessCoop.Mobs.MobsSynchronization;
 using SeamlessCoop.Interface.ModuleInitializing;
-using SeamlessCoop.MultiplayerModUI.Minimap;
 using SeamlessCoop.MultiplayerModUI.lifeUI;
 using SeamlessCoop.MultiplayerModUI.LevelExit;
 using SeamlessCoop.MultiplayerModUI.Connection;
@@ -142,8 +139,6 @@ namespace SeamlessCoop
         private long _visualOnlyWeaponAnimUntilTicks;
         private string? _lastSentHeroSkin;
         private string? _lastSentHeroHeadSkin;
-
-        public static MiniMap miniMap = null!;
 
         public static bool kingInitialized = false;
 
@@ -455,7 +450,6 @@ namespace SeamlessCoop
             Hook_Game.onDispose += Hook_Game_onDispose;
             Hook__Save.save += Hook__Save_save;
             Hook_AnimManager.play += Hook_AnimManager_play;
-            Hook_MiniMap.track += Hook_MiniMap_track;
             Hook__LevelStruct.get += Hook__LevelStruct_get;
             Hook_LevelGen.generate += (orig, generator, user, seed, info, reset) =>
             {
@@ -824,6 +818,16 @@ namespace SeamlessCoop
                 GameDataSync.SwapToLocalSerializerSync();
             }
 
+            // The level and its hero are already disposed here. Returning to the
+            // title and joining another lobby can both reset the network before
+            // the next Game.init. Only detach references owned by this run.
+            if (SameRuntimeObject(me, self?.hero))
+                me = null!;
+            if (SameRuntimeObject(game, self))
+                game = null;
+            if (SameRuntimeObject(_ghostOwnerGame, self))
+                ClearCoopGhostRuntimeRefs();
+
             orig(self);
         }
 
@@ -1059,13 +1063,6 @@ namespace SeamlessCoop
             return root!;
         }
 
-
-        private void Hook_MiniMap_track(Hook_MiniMap.orig_track orig, MiniMap self, Entity col, int? iconId, dc.String forcedIconColor, int? blink, bool? customTile, Tile text, dc.String itemKind, dc.String isInfectedFood)
-        {
-
-            miniMap = self;
-            orig(self, col, iconId, forcedIconColor, blink, customTile, text, itemKind, isInfectedFood);
-        }
 
         private AnimManager Hook_AnimManager_play(Hook_AnimManager.orig_play orig, AnimManager self, dc.String plays, int? queueAnim, bool? g)
         {
@@ -1352,7 +1349,6 @@ namespace SeamlessCoop
             ApplyReceivedBossCine();
             UpdateSpectatorMenu();
             EnforceBossIntroCineControlUnlock();
-            CheckDownedHostTimeKeeperOutro();
             TraceActiveCineTypeChange();
 
             var hitchMs = RuntimeHitchWatch.GetElapsedMilliseconds(hitchStart);
@@ -1606,6 +1602,16 @@ namespace SeamlessCoop
             left != null && right != null &&
             (ReferenceEquals(left, right) ||
              (left.HashlinkPointer != IntPtr.Zero && left.HashlinkPointer == right.HashlinkPointer));
+
+        // During teardown a managed hero proxy can outlive its native cooldown.
+        // Calling even cancelSkillControlLock then faults inside the game VM.
+        internal static Hero? GetLiveLocalHero()
+        {
+            if (dc.pr.Game.Class.ME is not { destroyed: false, hero: { destroyed: false } hero } ||
+                !SameRuntimeObject(me, hero) || hero.cd?.fastCheck == null)
+                return null;
+            return hero;
+        }
 
         private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero, bool allowRefill = false)
         {

@@ -1,11 +1,11 @@
 using dc;
 using dc.h2d;
 using dc.haxe.io;
-using dc.hl.types;
 using dc.ui.hud;
 using SeamlessCoop.Interface.ModuleInitializing;
 using HaxeProxy.Runtime;
 using ModCore.Events;
+using ModCore.Utilities;
 
 namespace SeamlessCoop.MultiplayerModUI.Minimap
 {
@@ -14,6 +14,9 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
     IOnAdvancedModuleInitializing
     {
         private readonly Graphics?[] _markers = new Graphics?[CoopParty.Capacity];
+        private readonly MMTracker?[] _teammates = new MMTracker?[CoopParty.Capacity];
+        private MiniMap? _owner;
+        private MapPlayerNames? _names;
         public Minimapreveal() => EventSystem.AddReceiver(this);
 
         void IOnAdvancedModuleInitializing.OnAdvancedModuleInitializing(WorldSync entry)
@@ -21,11 +24,25 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
             entry.Logger.Information("\x1b[32m[[WorldSync.Minimapreveal] Initializing Minimapreveal...]\x1b[0m ");
             Hook_MiniMap.postUpdate += Hook_MiniMap_postUpdate;
             Hook_MiniMap.initContainers += Hook_MiniMap_initContainers;
+            Hook_MiniMap.onDispose += (orig, map) =>
+            {
+                if (WorldSync.SameRuntimeObject(_owner, map))
+                {
+                    _owner = null;
+                    _names = null;
+                    Array.Clear(_markers);
+                    Array.Clear(_teammates);
+                }
+                orig(map);
+            };
         }
 
         private void Hook_MiniMap_initContainers(Hook_MiniMap.orig_initContainers orig, MiniMap self, Bytes max)
         {
             orig(self, max);
+            _owner = self;
+            _names = null;
+            Array.Clear(_teammates);
             for (var i = 0; i < _markers.Length; i++)
             {
                 bool create = true;
@@ -42,9 +59,14 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
 
         private void Hook_MiniMap_postUpdate(Hook_MiniMap.orig_postUpdate orig, MiniMap self)
         {
-            orig(self);
-            var local = WorldSync._net?.id ?? 0;
-            var active = !WorldSync.IsRemoteKingTransitionActive && !WorldSync.IsRemoteKingCreationBlocked;
+            if (!WorldSync.SameRuntimeObject(_owner, self))
+            {
+                orig(self);
+                return;
+            }
+            var local = WorldSync._net is { IsAlive: true, HasRemote: true } net ? net.id : 0;
+            var active = CoopParty.IsPlayer(local) && !WorldSync.IsRemoteKingTransitionActive &&
+                !WorldSync.IsRemoteKingCreationBlocked && WorldSync.SameRuntimeObject(self.level, WorldSync.me?._level);
             for (int i = 0; i < _markers.Length; i++)
             {
                 var marker = _markers[i];
@@ -55,13 +77,38 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
                     !WorldSync.SameRuntimeObject(teammate._level, WorldSync.me?._level))
                 {
                     if (marker.visible) marker.set_visible(false);
+                    if (_teammates[i] is { } old)
+                    {
+                        self.stopTracking(old.e);
+                        _teammates[i] = null;
+                    }
                     continue;
                 }
 
-                marker.x = teammate.cx;
-                marker.y = teammate.cy;
+                // The circles reveal the fog. The actual dots are native map
+                // trackers. Only register remote seats, leaving the hero intact.
+                if (!WorldSync.SameRuntimeObject(_teammates[i]?.e, teammate))
+                {
+                    if (_teammates[i] is { } old) self.stopTracking(old.e);
+                    self.track(teammate, CoopParty.Color(i + 1), "minimapHero".AsHaxeString(), null, true, null, null, null);
+                    var list = self.trackers;
+                    _teammates[i] = list.length > 0 && list.getDyn(list.length - 1) is MMTracker added &&
+                        WorldSync.SameRuntimeObject(added.e, teammate) ? added : null;
+                }
+                if (marker.x != teammate.cx || marker.y != teammate.cy)
+                {
+                    marker.x = teammate.cx;
+                    marker.y = teammate.cy;
+                    marker.posChanged = true;
+                }
                 if (!marker.visible) marker.set_visible(true);
             }
+
+            orig(self);
+            if (active && self.isFullscreen && self.mask.visible)
+                (_names ??= new MapPlayerNames(self.mask)).Update(self, local, _teammates);
+            else
+                _names?.Hide();
         }
     }
 }

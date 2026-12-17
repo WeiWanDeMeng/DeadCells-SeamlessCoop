@@ -525,6 +525,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             clientQueuedOldSkillMarkers.Clear();
             hostLastSentContactTargetUserIdByMob.Clear();
             clientMobHealth.Clear();
+            clientBarPreviews.Clear();
             s_unboundClientHits.Clear();
             _roll = default;
             clientLastSentAffectPayloadBySyncId.Clear();
@@ -726,6 +727,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             clientQueuedOldSkillMarkers.Remove(mob);
             hostLastSentContactTargetUserIdByMob.Remove(mob);
             clientMobHealth.Remove(mob);
+            clientBarPreviews.Remove(mob);
             clientLastAppliedAnimPayloadByMob.Remove(mob);
             clientLastAnimationApplyFrameByMob.Remove(mob);
             clientLastForcedBossAnimByMob.Remove(mob);
@@ -880,6 +882,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             clientQueuedOldSkillMarkers.Remove(mob);
             hostLastSentContactTargetUserIdByMob.Remove(mob);
             clientMobHealth.Remove(mob);
+            clientBarPreviews.Remove(mob);
             clientLastAppliedAnimPayloadByMob.Remove(mob);
             clientLastAnimationApplyFrameByMob.Remove(mob);
             clientLastForcedBossAnimByMob.Remove(mob);

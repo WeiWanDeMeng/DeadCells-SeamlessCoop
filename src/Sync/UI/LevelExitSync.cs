@@ -353,9 +353,11 @@ public partial class LevelExitSync :
         if (WorldSync.IsLocalPlayerDowned())
             return;
 
+        // An out-of-range activation (e.g. a moving exit or a stale prompt)
+        // must never bypass the vote and transition just this instance.
         if (!IsPassage(target) && !IsEntityInsideExitCircle(localHero, target))
         {
-            origActivate();
+            if (!net.HasRemote) origActivate();
             return;
         }
 

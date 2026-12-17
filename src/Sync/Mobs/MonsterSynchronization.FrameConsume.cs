@@ -17,6 +17,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             ConsumeGoldPickups(net);
             ConsumeIncomingClientMobStates(net);
             ConsumeIncomingMobDraws(net);
+            ConsumeJavelinStops(net);
             ConsumeIncomingMobDies(net);
             ConsumeIncomingMobHits(net);
         }

@@ -14,6 +14,7 @@ public partial class MobsSynchronization
         internal int Room;
         internal long Seen;
         internal double X, Y;
+        internal bool Riding;
         internal int Dir;
         internal GhostKing? Actor;
     }
@@ -44,6 +45,7 @@ public partial class MobsSynchronization
         slot.Room = room;
         slot.X = remote.X;
         slot.Y = remote.Y;
+        slot.Riding = remote.RidingShaft > 0;
         slot.Dir = remote.Dir;
         slot.Seen = Environment.TickCount64;
     }
@@ -83,6 +85,7 @@ public partial class MobsSynchronization
             }
             if (entity is not Entity { destroyed: false, parent: Mob } shot ||
                 shot is not (Bullet or Grenade)) continue;
+            if (IsActiveJavelin(shot)) continue;
             if (capture) shots.Existing.Add(shot);
             else if (!shots.Existing.Contains(shot)) shot.destroy();
         }
@@ -149,9 +152,7 @@ public partial class MobsSynchronization
                 target.hasEntityTouchChecks = false;
             }
             var actor = slot.Actor!;
-            // Player coordinates are at the feet on the tile boundary.
-            // Use the same sub-pixel offset as the visible remote avatar.
-            actor.setPosPixel(slot.X, slot.Y - 0.2);
+            GhostHero.PlaceRemoteFeet(actor, slot.X, slot.Y, slot.Riding);
             actor.dir = slot.Dir;
         }
     }
@@ -160,6 +161,11 @@ public partial class MobsSynchronization
     // the preceding wake, interrupting AI and skills on every off-screen tick.
     private static void UpdateFightingMobCulling(Hook_Entity.orig_updateCulling orig, Entity entity)
     {
+        if (_steppingRemoteRoom && IsActiveJavelin(entity))
+        {
+            PromoteMobToSyncVisibleState(entity);
+            return;
+        }
         if (entity is Mob mob && LobbySession.NetRef is { IsHost: true, IsAlive: true, HasRemote: true } &&
             !mob.destroyed && mob.life > 0 && (_steppingRemoteRoom || RemoteInterest.Contains(mob)))
         {
@@ -213,6 +219,8 @@ public partial class MobsSynchronization
                 for (int i = 0; i < steps && !mob.destroyed && mob.life > 0; i++)
                     if (mob.canUpdate()) mob.fixedUpdate();
                 if (!mob.destroyed && mob.life > 0) mob.postUpdate();
+                if (mob is dc.en.mob.JavelinSnake { destroyed: false, life: > 0 } snake)
+                    StepRemoteJavelin(snake, steps);
             }
         }
         finally

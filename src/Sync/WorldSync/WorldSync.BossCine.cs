@@ -1075,45 +1075,29 @@ namespace SeamlessCoop
             }
         }
 
-        private dc.GameCinematic? _waitingTimeKeeperOutro;
-        private long _timeKeeperStunStart;
-
-        private void CheckDownedHostTimeKeeperOutro()
+        internal void PrepareTimeKeeperOutro(dc.GameCinematic cine)
         {
-            // The final dialogue holds the boss at 1 HP in "stun". A spectating
-            // host can have controls locked for the entire wait. Confirm just this
-            // step, leaving the native exit sequence and its rewards intact.
-            try
-            {
-                if (_netRole != NetRole.Host || !_localFakeDead || _net?.IsAlive != true ||
-                    dc.pr.Game.Class.ME is not { } game || game.curCine is not { } cine ||
-                    cine.destroyed || cine.GetType() != typeof(dc.GameCinematic) ||
-                    game.curLevel?.boss is not TimeKeeper boss || boss.destroyed ||
-                    boss.life != 1 || boss.spr?.groupName?.ToString() != "stun")
-                {
-                    _waitingTimeKeeperOutro = null;
-                    return;
-                }
+            if (_net is not { IsAlive: true, HasRemote: true } || cine.destroyed ||
+                IsMainLevelTransitionActive || PartyDefeatActive ||
+                dc.pr.Game.Class.ME is not { } game || !SameRuntimeObject(game.curCine, cine) ||
+                game.curLevel?.boss is not TimeKeeper { isBeaten: true, life: 1, destroyed: false } boss ||
+                game.hero is not { destroyed: false, spr: not null } hero) return;
 
-                if (!ReferenceEquals(_waitingTimeKeeperOutro, cine))
-                {
-                    _waitingTimeKeeperOutro = cine;
-                    _timeKeeperStunStart = Stopwatch.GetTimestamp();
-                    return;
-                }
+            // Even late in the outro the native queue reads nemesisTarget.spr
+            // again, just before kill(). Repair any combat retarget or disconnect
+            // immediately before the queued callbacks run on this peer.
+            if (!SameRuntimeObject(boss.nemesisTarget, hero)) boss.nemesisTarget = hero;
 
-                if (_timeKeeperStunStart == 0 || Stopwatch.GetElapsedTime(_timeKeeperStunStart).TotalSeconds < 8)
-                    return;
-
-                _timeKeeperStunStart = 0;
-                cine.cm?.signal("next".AsHaxeString());
-                Logger.Information("[NetMod] Advanced waiting Time Keeper outro for downed host");
-            }
-            catch (Exception ex)
-            {
-                _timeKeeperStunStart = 0;
-                Logger.Warning(ex, "[NetMod] Could not advance Time Keeper outro");
-            }
+            // Only advance the single dialogue wait for a spectator or locked
+            // controller. The phase change uses the same cinematic class.
+            if (game.paused || (!_localFakeDead && game.controller is { manualLock: false, parent.isLocked: false }) ||
+                cine.framesToSec(cine.ftime) < 8 || cine.cm?.curQueue is not { length: > 0 } queue) return;
+            var head = queue.getDyn(0);
+            var step = head as Hashlink.Virtuals.virtual_f_s_t_ ??
+                (head as HaxeDynObj)?.ToVirtual<Hashlink.Virtuals.virtual_f_s_t_>();
+            if (step?.s?.ToString() is not ("" or "next")) return;
+            cine.cm.signal("next".AsHaxeString());
+            Logger.Information("[Outro] Advanced waiting Time Keeper dialogue for player {Seat}", _net.id);
         }
 
         private dc.GameCinematic? _watchedBossIntroCine;

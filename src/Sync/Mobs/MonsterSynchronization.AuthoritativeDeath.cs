@@ -211,6 +211,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 RemoveClientMobTombstoneLocked(syncId, "confirmed_death");
                 clientMobTargets.Remove(mob);
                 clientMobHealth.Remove(mob);
+                clientBarPreviews.Remove(mob);
                 clientCachedAttackTargetByMob.Remove(mob);
                 clientActiveNetworkAttackMobs.Remove(mob);
                 clientPendingSuppressedMobDies.Remove(mob);

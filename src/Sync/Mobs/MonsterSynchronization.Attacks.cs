@@ -28,6 +28,79 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
     IOnFrameUpdate,
     IEventReceiver
     {
+        private const string GolemPull = "@golemPull";
+
+        private static void SetGolemTarget(dc.en.mob.Hook_Golem.orig_setAttackTarget orig,
+            dc.en.mob.Golem golem, Entity target)
+        {
+            var prior = golem.nemesisTarget;
+            orig(golem, target);
+            if (target == null || golem.destroyed || WorldSession is not { IsHost: true } ||
+                !IsSyncMob(golem)) return;
+            // The subclass overwrites nemesisTarget with game.hero after
+            // Mob.setAttackTarget. Its pull reads that slot throughout the cast.
+            // An attack on a decoy must not introduce a new player to chase.
+            golem.nemesisTarget = IsPreservablePlayerCombatTargetForMob(golem, target) ? target :
+                prior != null && IsPreservablePlayerCombatTargetForMob(golem, prior) ? prior : null;
+        }
+
+        private static void InstallGolemPull(dc.en.mob.Hook_Golem.orig_initSkills orig, dc.en.mob.Golem golem)
+        {
+            orig(golem);
+            var pull = golem.getOldSkill("teleport".AsHaxeString());
+            if (pull?.dynOnChargeComplete is not { } complete) return;
+            Entity? pursued = null;
+            if (pull.dynOnChargeStart is { } start)
+                pull.dynOnChargeStart = () =>
+                {
+                    pursued = golem.nemesisTarget;
+                    start.Invoke();
+                };
+            bool StillPursuing() => pursued != null && !golem.destroyed && golem.life > 0 &&
+                WorldSync.SameRuntimeObject(pursued, golem.nemesisTarget) &&
+                IsPreservablePlayerCombatTargetForMob(golem, pursued);
+            // The vanilla charging callback dereferences nemesisTarget.
+            // A disconnect, room change or down can invalidate it mid-cast.
+            if (pull.dynOnCharging is { } charging)
+                pull.dynOnCharging = progress =>
+                {
+                    if (WorldSession is { IsHost: true } && !StillPursuing())
+                    {
+                        pull.interrupt();
+                        return;
+                    }
+                    charging.Invoke(progress);
+                };
+            // The native charge callback moves the target and clears tcx
+            // before OldMobSkill.execute. Interrupted casts never reach here.
+            pull.dynOnChargeComplete = () =>
+            {
+                if (WorldSession is not { } net || !IsSyncMob(golem))
+                {
+                    complete.Invoke();
+                    return;
+                }
+                if (!net.IsHost || !StillPursuing() || golem.tcx is not { } x ||
+                    golem.nemesisTarget is not { } victim) return;
+                int y = golem.cy;
+                complete.Invoke();
+                if (victim is KingSkin && !golem.destroyed && golem.tcx == null &&
+                    x is >= 0 and <= 32767 && y is >= 0 and <= 65535)
+                    TrySendHostMobAttack(golem, GolemPull, false, (x << 16) | y, victim);
+            };
+        }
+
+        private static void ReceiveGolemPull(dc.en.mob.Golem golem, int seat, int? data)
+        {
+            if (WorldSession is not { IsHost: false } net || net.id != seat ||
+                data is not > 0 || !IsInHeroRoom(golem) || golem._level?.map is not { } map ||
+                !TryResolveClientDirectPlayerCombatTarget(golem, seat, out var target) ||
+                target is not Hero hero) return;
+            int x = data.Value >> 16, y = data.Value & 65535;
+            if ((uint)x >= map.wid || (uint)y >= map.hei) return;
+            hero.setPosCase(x, y, null, null);
+        }
+
         private static void TrySendHostMobAttack(Mob mob, string skillId, bool requiresTargetInArea, int? data, Entity? explicitTarget = null)
         {
             if (mob == null || string.IsNullOrWhiteSpace(skillId))
@@ -52,7 +125,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!TryGetCurrentLevelIdentityToken(out var identityToken))
                 return;
 
-            var targetEntity = ResolveMobAttackTargetEntity(mob, explicitTarget);
+            var targetEntity = skillId == GolemPull ? explicitTarget : ResolveMobAttackTargetEntity(mob, explicitTarget);
 
             var targetUserId = ResolveHostTargetUserId(targetEntity, net!.id);
 
@@ -61,6 +134,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var dir = NormalizeDir(mob.dir);
             var reqTarget = requiresTargetInArea ? 1 : 0;
             var dataVal = data ?? 0;
+            if (mob is dc.en.mob.JavelinSnake snake && !EncodeJavelin(snake, skillId, ref dataVal)) return;
             if (mob is dc.en.mob.Pitcher pitcher &&
                 skillId is OldSkillPreparePacketPrefix + "throwHardy" or MushroomRelease)
             {
@@ -85,9 +159,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 dataVal = GiantChargeHand(charging)?.superCharges ?? 0;
             if (mob is dc.en.mob.boss.Collector collector && skillId == OldSkillPreparePacketPrefix + "switchRoom")
                 dataVal = new PortableCore.CollectorRoom(collector.phase, collector.drinkPhase).Encode();
-            // Phase 3: per-boss monotonic attack sequence (0 for non-bosses) so the client can drop
-            // replayed / out-of-order boss attacks deterministically via a high-water mark.
-            var attackSeq = skillId == FocusEvent ? 0 : NextHostBossAttackSeq(mob);
+            // A guest can stop only the specific javelin it collided with.
+            var attackSeq = mob is dc.en.mob.JavelinSnake launcher && skillId == JavelinRelease
+                ? JavelinFlights.GetOrCreateValue(launcher).Sequence
+                : skillId == FocusEvent ? 0 : NextHostBossAttackSeq(mob);
             var attackEvent = $"attack|{encodedSkill}|0|0|{reqTarget}|{dataVal}|{targetUserId}|{dir}|{attackSeq}";
             var mobType = BuildMobStateTypeSignature(mob);
             var update = new NetNode.MobEventUpdate(mobSyncId, x, y, dir, SingleEvent(attackEvent), mobType, identityToken);
@@ -108,6 +183,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private void Hook_Mob_setAttackTarget(Hook_Mob.orig_setAttackTarget orig, Mob self, Entity e)
         {
+            if (ForeignMimicTarget(self, e)) return;
             // Never substitute another target from inside vanilla's target setter. Elite skills and
             // normal AI deliberately clear/swap targets while changing state; replacing null or an
             // invalid target here can leave the behavior tree waiting forever on the old phase.
@@ -116,6 +192,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private void Hook_Mob_setNemesisTarget(Hook_Mob.orig_setNemesisTarget orig, Mob self, Entity e)
         {
+            if (ForeignMimicTarget(self, e)) return;
             // Keep vanilla target-container transitions intact. Co-op may repair only the immediate
             // attack target later, after the mob's own update has completed.
             orig(self, e);

@@ -561,6 +561,36 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             return false;
         }
 
+        // Vanilla redraws the bar from life every postUpdate. An older snapshot
+        // between the local impact and its confirmation made it flash back to
+        // full. Adjust the fill only, after vanilla has computed its layout.
+        private static void DrawPendingHit(Mob mob)
+        {
+            MobBarPreview hit;
+            lock (Sync)
+            {
+                if (!clientBarPreviews.TryGetValue(mob, out hit)) return;
+                if (!clientMobHealth.TryGetValue(mob, out var health) ||
+                    !hit.Applies(health, Environment.TickCount64))
+                {
+                    clientBarPreviews.Remove(mob);
+                    return;
+                }
+            }
+            if (mob.life != hit.From || mob.maxLife != hit.Max ||
+                mob.lifeBar is not { bar: { } fill } bar || bar.lastV != hit.From) return;
+            if (!bar.visible)
+            {
+                if (hit.From != hit.Max || dc.ui.Console.Class.ME?.flags.exists(dc.ui.Console.Class.HIDE_UI) == true)
+                    return;
+                bar.visible = bar.bg.visible = bar.outline.visible = bar.lastMax.visible = fill.visible = true;
+                if (bar.lines is { } lines)
+                    for (int i = 0; i < lines.length; i++)
+                        if (lines.getDyn(i) is dc.h2d.Object line) line.visible = true;
+            }
+            fill.scaleX *= (double)hit.To / hit.From;
+        }
+
         private static void ApplyAuthoritativeLifeState(Mob mob, int targetLife, int targetMaxLife)
         {
             if (mob == null || mob.destroyed || IsPendingReplicaDeath(mob) || OwnsOutro(mob)) return;

@@ -16,6 +16,15 @@ internal readonly record struct MobBatchMetadata(NetNode.MobAnimation Animation,
         };
 }
 
+// A short-lived drawing hint for a nonlethal hit. Never use the hint as HP
+// for combat, death, execution thresholds, or the next outgoing hit.
+internal readonly record struct MobBarPreview(int From, int To, int Max, long Until)
+{
+    internal bool Applies(ClientMobHealth host, long now) =>
+        To > 0 && To < From && From <= Max && host.Life == From &&
+        host.MaxLife == Max && now < Until;
+}
+
 // Only reliable host messages write this value. An older position can carry
 // the newest HP, and a later phase transition can legitimately restore life.
 internal readonly record struct ClientMobHealth(int Life, int MaxLife, long Order)

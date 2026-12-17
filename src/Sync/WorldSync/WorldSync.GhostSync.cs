@@ -567,7 +567,7 @@ namespace SeamlessCoop
                     }
 
                     var drawX = remote.X;
-                    var drawY = Interaction.InteractionSync.RemoteRiderY(me._level, remote) - 0.2d;
+                    var drawY = Interaction.InteractionSync.RemoteRiderY(me._level, remote);
                     var useDownedOffset = false;
                     var headDirty = !hadClientBefore;
                     if (_remoteDowned.TryGetValue(remote.Id, out var downed))
@@ -620,7 +620,7 @@ namespace SeamlessCoop
                     if (useDownedOffset)
                         DownedPlacement.Place(client, drawX, drawY);
                     else
-                        client.setPosPixel(drawX, drawY);
+                        GhostHero.PlaceRemoteFeet(client, drawX, drawY, remote.RidingShaft > 0);
                     rLastX[index] = drawX;
                     rLastY[index] = drawY;
                     if (posChanged)

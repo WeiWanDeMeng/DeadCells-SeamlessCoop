@@ -11,6 +11,9 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
         var culture = System.Globalization.CultureInfo.InvariantCulture;
         var tag = GuardOnly ? "guard" : Perks == NetNode.ExecutionPerks.None
             ? null : "p" + ((byte)Perks).ToString(culture);
+        var push = Source.Push;
+        bool hasPush = !GuardOnly && !Source.ExtraDamage && Source.ScissorSwing == 0 && push.Valid;
+        if (hasPush) tag ??= "strike";
         var origin = Source.ExtraDamage ? "x" : Source.Direct ? (Source.HeroScaling ? "d1" : "d0") : Source.HeroScaling ? "1" : "0";
         if (Source.ScissorSwing != 0) origin = NetNode.ScissorOrigin(Source);
         var payload = !GuardOnly && Source.Valid ? string.Create(culture,
@@ -18,6 +21,8 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
             : tag != null ? string.Create(culture, $"hit|{Life}|{Damage:R}|{Room}|{tag}")
             : Room != 0 ? string.Create(culture, $"hit|{Life}|{Damage:R}|{Room}")
             : string.Create(culture, $"hit|{Life}|{Damage:R}");
+        if (hasPush)
+            payload = string.Create(culture, $"{payload}|b{(byte)push.Kind}|{push.X:R}|{push.Y:R}|{push.WallPower:R}");
         return new(id, X, Y, 0, [payload], Type, generation);
     }
 }

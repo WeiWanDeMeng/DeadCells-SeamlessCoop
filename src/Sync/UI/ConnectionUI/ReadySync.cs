@@ -42,7 +42,7 @@ namespace SeamlessCoop
             _receivedLaunchPayload = false;
             _receivedNewCoopWorldPrepared = false;
             _remoteCustomGameDataReady = false;
-            _pendingRemoteCustomGameDataJson = null;
+            _customWorld = null;
             ResetClientLaunchSessionLocked();
         }
 

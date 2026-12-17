@@ -32,6 +32,7 @@ public partial class NetworkReplayTests
     [InlineData("rv")]
     [InlineData("hid")]
     [InlineData("up")]
+    [InlineData("aw")]
     public void AmbushMarkerIsIndependentOfOtherState(string tag)
     {
         var stage = new EnemyStage(2, 1);

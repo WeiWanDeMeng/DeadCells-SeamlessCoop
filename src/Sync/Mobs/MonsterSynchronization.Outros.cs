@@ -35,7 +35,7 @@ public partial class MobsSynchronization
         Hook_Queen.tryToPreventDeath += (orig, boss, attack, hp) =>
             OnFinisher(boss, () => orig(boss, attack, hp));
         Hook_TimeKeeper.tryToPreventDeath += (orig, boss, attack, hp) =>
-            OnFinisher(boss, () => orig(boss, attack, hp));
+            OnFinisher(boss, () => FinishTimeKeeper(boss, () => orig(boss, attack, hp)));
         dc.en.mob.Hook_Medusa.tryToPreventDeath += (orig, boss, attack, hp) =>
             OnFinisher(boss, () => orig(boss, attack, hp));
         dc.en.mob.boss.giant.Hook_Eye.tryToPreventDeath += (orig, boss, attack, hp) =>
@@ -50,6 +50,24 @@ public partial class MobsSynchronization
             OnFinisher(boss, () => orig(boss, attack, hp));
         dc.en.mob.boss.Hook_Collector.tryToPreventDeath += (orig, boss, attack, hp) =>
             OnFinisher(boss, () => CollectorFinisher(boss, attack, () => orig(boss, attack, hp)));
+    }
+
+    private static bool FinishTimeKeeper(TimeKeeper keeper, Func<bool> native)
+    {
+        if (LobbySession.NetRef is not { IsAlive: true, HasRemote: true } ||
+            keeper._level?.game?.hero is not { destroyed: false } hero || WorldSync.PartyDefeatActive)
+            return native();
+
+        // The native escape script uses the nemesis for the teleport, camera and
+        // hero reaction. A combat target can be a temporary KingSkin or disappear.
+        keeper.nemesisTarget = hero;
+        if (!hero.onDieDone || !WorldSync.IsLocalPlayerDowned()) return native();
+
+        // Vanilla otherwise stops after setting isBeaten and permanent immunity,
+        // before it creates the scene. A spectator is still in the winning party.
+        hero.onDieDone = false;
+        try { return native(); }
+        finally { if (!hero.destroyed) hero.onDieDone = true; }
     }
 
     private static bool OnFinisher(Mob boss, Func<bool> native)

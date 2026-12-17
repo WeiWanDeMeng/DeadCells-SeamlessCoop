@@ -21,6 +21,18 @@ public sealed class PlacementTests
     }
 
     [Theory]
+    [InlineData(1272.0, 52, 1.0)]
+    [InlineData(1271.8, 52, 0.99166666667)]
+    [InlineData(1272.2, 53, 0.00833333333)]
+    public void RemoteFootOnlyReportsGroundAtTheExactTileEdge(double y, int cy, double yr)
+    {
+        var feet = MobFoot.FromPixels(1236, y);
+        Assert.Equal(cy, feet.Cy);
+        Assert.Equal(yr, feet.Yr, 8);
+        Assert.Equal(y, feet.Y, 8);
+    }
+
+    [Theory]
     [InlineData(3877.3, 1392.0, 161, 57)]
     [InlineData(3777.1, 1264.8, 157, 52)]
     public void DownedAnchorPreservesFootPosition(double x, double y, int column, int row)

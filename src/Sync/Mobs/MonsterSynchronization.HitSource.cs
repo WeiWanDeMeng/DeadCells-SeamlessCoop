@@ -58,9 +58,18 @@ public partial class MobsSynchronization
         Hook_AttackTargetImpl.computeReduceMul += (orig, target, attack) =>
         {
             var reduction = orig(target, attack);
-            if (WorldSession is { IsHost: false } && target.parent is Mob mob && attack.source is Hero)
-                _roll = new() { Attack = attack, Target = mob, Reduction = reduction };
+            if (WorldSession is { IsHost: false } && target.parent is Mob mob &&
+                (attack.source is Hero || IsCompanion(attack.source)))
+                _roll = new() { Attack = attack, Target = mob, Reduction = reduction, Extra = 1 };
             return reduction;
+        };
+        // Companion sources use AttackSourceImpl's affix bonus and its
+        // neutral extra multiplier/addition. Only heroes override the latter.
+        Hook_AttackSourceImpl.computeBonusMul += (orig, source, attack, target) =>
+        {
+            var bonus = orig(source, attack, target);
+            if (_roll.Matches(attack)) _roll.Bonus = bonus;
+            return bonus;
         };
         Hook_HeroAttackSource.computeBonusMul += (orig, hero, attack, target) =>
         {

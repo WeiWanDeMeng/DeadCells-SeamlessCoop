@@ -1010,6 +1010,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Ref<double> ignoreResist,
             bool? allowResist)
         {
+            if (id == WallImpact && self is Mob kicked &&
+                (Ghost.KingWeaponSupport.IsInKingContext || CaptureKickPower(kicked, ignoreResist))) return;
             // Pylons and Protectors refresh this every tick. An independent local
             // refresh after a host removal would make the target immune again.
             if (id == ShieldAffect && ShieldSourceDepth > 0 && suppressClientAffectDirtyDepth == 0 &&

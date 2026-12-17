@@ -525,7 +525,11 @@ public sealed partial class NetNode
         int room = 0;
         if (parts.Length > 3 && !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out room))
             return false;
-        if (parts.Length > 5 && parts.Length != 10) return false;
+        // An optional movement tail belongs to this one reliable strike.
+        // It may accompany either a rolled source or a damage-only fallback.
+        bool hasPush = parts.Length is 9 or 14;
+        int fields = hasPush ? parts.Length - 4 : parts.Length;
+        if (fields > 5 && fields != 10) return false;
         bool guardOnly = false;
         var perks = ExecutionPerks.None;
         HitSource source = default;
@@ -535,7 +539,7 @@ public sealed partial class NetNode
             switch (parts[4])
             {
                 case "guard" when parts.Length == 5: guardOnly = true; break;
-                case "strike" when parts.Length == 10: break;
+                case "strike" when fields == 10 || hasPush: break;
                 case { Length: 2 or 3 } tag when tag[0] == 'p':
                     if (!byte.TryParse(tag.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var flags) ||
                         flags is 0 or > 15) return false;
@@ -546,7 +550,7 @@ public sealed partial class NetNode
                 default: return false;
             }
         }
-        if (parts.Length == 10)
+        if (fields == 10)
         {
             var culture = CultureInfo.InvariantCulture;
             if (!TryReadScissorOrigin(ref parts[6], out int scissorSwing)) return false;
@@ -558,6 +562,18 @@ public sealed partial class NetNode
             source = new(tier, parts[6] is "1" or "d1" or "x", bonus, extra, add,
                 ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1", ScissorSwing: scissorSwing);
             if (!source.Valid) return false;
+        }
+        if (hasPush)
+        {
+            if (guardOnly || source.ExtraDamage || source.ScissorSwing != 0 ||
+                parts[fields] is not ['b', >= '0' and <= '3'] ||
+                !double.TryParse(parts[fields + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var dx) ||
+                !double.TryParse(parts[fields + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out var dy) ||
+                !double.TryParse(parts[fields + 3], NumberStyles.Float, CultureInfo.InvariantCulture, out var power))
+                return false;
+            var push = new WeaponPush(dx, dy, (PushKind)(parts[fields][1] - '0'), power);
+            if (!push.Valid) return false;
+            source = source with { Push = push };
         }
         hit = new MobHit(userId, index, life, x, y, mobType ?? string.Empty, generation, damageHint, room)
             { GuardOnly = guardOnly, Perks = perks, Source = source };

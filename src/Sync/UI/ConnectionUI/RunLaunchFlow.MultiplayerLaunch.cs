@@ -14,16 +14,14 @@ namespace SeamlessCoop
         internal static bool _authoritativePendingNewGameStreamEnabled;
         internal static string _cachedGeneratePayloadSignature = string.Empty;
         internal static string? _cachedGeneratePayloadJson;
-        // Host Custom Mode rules live in save/customGameData_{slot}.json. The client must receive
-        // that file before startNewGame(true); otherwise GameData.load/checkIntegrity null-derefs.
         internal static bool _remoteCustomGameDataReady;
-        internal static string? _pendingRemoteCustomGameDataJson;
 
         internal static void InitializeMultiplayerLaunchHooks()
         {
             if (_launchHooksAttached)
                 return;
 
+            InstallCustomMode();
             Hook_TitleScreen.startNewGame += Hook_TitleScreen_startNewGame;
             Hook_TitleScreen.confirmNewGame += Hook_TitleScreen_confirmNewGame;
             _launchHooksAttached = true;
@@ -34,10 +32,6 @@ namespace SeamlessCoop
             var streamEnabled = TryGetStreamEnabled(self);
             NormalizePendingNewGameLaunch(ref custom, ref streamEnabled);
             RememberPendingLaunch(PendingLaunchAction.NewGame, custom, streamEnabled, sendToRemote: _role == NetRole.Host);
-            // CustomGame.close() saves customGameData_{slot}.json immediately before this hook.
-            // Push that authoritative file to the client before the RunLaunch barrier / native load.
-            if (custom && _role == NetRole.Host)
-                SendCustomGameDataToRemote();
             orig(self, custom);
         }
 
@@ -46,8 +40,6 @@ namespace SeamlessCoop
             var streamEnabled = TryGetStreamEnabled(self);
             NormalizePendingNewGameLaunch(ref custom, ref streamEnabled);
             RememberPendingLaunch(PendingLaunchAction.NewGame, custom, streamEnabled, sendToRemote: _role == NetRole.Host);
-            if (custom && _role == NetRole.Host)
-                SendCustomGameDataToRemote();
             orig(self, custom);
         }
 
@@ -196,315 +188,41 @@ namespace SeamlessCoop
             TryLaunchContinue(screen);
         }
 
-        internal static void OpenHostCustomMode(TitleScreen screen)
-        {
-            if (!AllPlayersReady())
-                return;
-
-            if (!EnsureCustomModeScreenUser(screen))
-            {
-                _log?.Warning("[NetMod] Failed to prepare custom mode user for selected multiplayer save slot");
-                return;
-            }
-
-            SetAuthoritativePendingNewGameLaunch(
-                custom: true,
-                streamEnabled: TryGetStreamEnabled(screen));
-            RememberPendingLaunch(
-                PendingLaunchAction.NewGame,
-                custom: true,
-                TryGetStreamEnabled(screen),
-                sendToRemote: true,
-                assignNewCoopWorld: false);
-
-            try
-            {
-                // Vanilla CustomGame's "for mod" constructor path clears CustomGame.user and
-                // exits through _Boot.exit() on close. The preset widgets then dereference
-                // user.itemMeta, which crashes on default preset clicks. Use the normal
-                // title-screen custom mode flow and keep multiplayer launch state in our
-                // pending-launch hooks instead of opting into the native mod-only branch.
-                screen.customModeMenu(isForMod: false);
-            }
-            catch (Exception ex)
-            {
-                _log?.Warning("[NetMod] Failed to open custom mode menu: {Message}", ex.Message);
-            }
-        }
-
-        internal static bool EnsureCustomModeScreenUser(TitleScreen? screen)
-        {
-            if (screen == null)
-                return false;
-
-            if (TryPrepareCustomModeUser(screen.user, out var currentUser))
-            {
-                screen.user = currentUser;
-                return true;
-            }
-
-            try
-            {
-                var loadedUser = Save.Class.tryLoad.Invoke();
-                if (TryPrepareCustomModeUser(loadedUser, out var preparedLoadedUser))
-                {
-                    screen.user = preparedLoadedUser;
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                _log?.Debug("[NetMod] Save.tryLoad() failed while opening custom mode: {Message}", ex.Message);
-            }
-
-            try
-            {
-                var freshUser = new User();
-                if (TryPrepareCustomModeUser(freshUser, out var preparedFreshUser))
-                {
-                    screen.user = preparedFreshUser;
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                _log?.Debug("[NetMod] Fresh User() failed while opening custom mode: {Message}", ex.Message);
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Main.getGame(NewGame) loads User via Save.tryLoad independently of TitleScreen.user.
-        /// Prepare the live User that User.newGame will use so CustomGameData.checkIntegrity
-        /// does not null-deref itemMeta on the client.
-        /// </summary>
         internal static bool PrepareUserForCustomModeLaunch(User? user)
         {
-            return TryPrepareCustomModeUser(user, out _);
-        }
-
-        internal static bool TryPrepareCustomModeUser(User? candidate, out User preparedUser)
-        {
-            preparedUser = null!;
-            if (candidate == null)
-                return false;
-
-            try
+            if (user == null) return false;
+            // Never rerun the save migration on a live profile. It traverses
+            // the previous run and is not reentrant when reopening the editor.
+            if (user.itemMeta == null)
             {
-                candidate.onReload();
+                user.itemMeta = new ItemMetaManager(user);
+                user.itemMeta.onReload();
             }
-            catch
-            {
-            }
-
-            try
-            {
-                var itemMeta = candidate.itemMeta ?? new ItemMetaManager(candidate);
-                itemMeta._user = candidate;
-                try
-                {
-                    itemMeta.onReload();
-                }
-                catch
-                {
-                }
-
-                candidate.itemMeta = itemMeta;
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                var mainGameData = candidate.mainGameData;
-                if (mainGameData != null && mainGameData.sUser == null)
-                    mainGameData.sUser = candidate;
-            }
-            catch
-            {
-            }
-
-            if (candidate.itemMeta == null)
-                return false;
-
-            preparedUser = candidate;
-            return true;
-        }
-
-        internal static string GetCustomGameDataRelativePath(int? slot = null)
-        {
-            return string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"customGameData_{ResolveSaveSlotNumber(slot)}.json");
-        }
-
-        internal static bool TryReadLocalCustomGameDataJson(out string json)
-        {
-            json = string.Empty;
-            try
-            {
-                var relativePath = GetCustomGameDataRelativePath();
-                if (!dc.tool.File.Class.exists.Invoke(MakeHLString(relativePath)))
-                {
-                    _log?.Warning(
-                        "[NetMod] Host customGameData file missing at {Path}",
-                        GetAbsoluteSavePath(relativePath));
-                    return false;
-                }
-
-                var bytes = dc.tool.File.Class.getBytes.Invoke(MakeHLString(relativePath));
-                var text = bytes?.toString()?.ToString();
-                if (string.IsNullOrWhiteSpace(text))
-                {
-                    _log?.Warning("[NetMod] Host customGameData file is empty: {Path}", relativePath);
-                    return false;
-                }
-
-                json = text;
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _log?.Warning("[NetMod] Failed to read host customGameData: {Message}", ex.Message);
-                return false;
-            }
-        }
-
-        internal static bool TryWriteLocalCustomGameDataJson(string json)
-        {
-            if (string.IsNullOrWhiteSpace(json))
-                return false;
-
-            try
-            {
-                var relativePath = GetCustomGameDataRelativePath();
-                var absolutePath = GetAbsoluteSavePath(relativePath);
-                var directory = System.IO.Path.GetDirectoryName(absolutePath);
-                if (!string.IsNullOrWhiteSpace(directory))
-                    System.IO.Directory.CreateDirectory(directory);
-
-                // Prefer the game File API so PATH / relative resolution matches CustomGameData.load.
-                var hlBytes = dc.haxe.io.Bytes.Class.ofString.Invoke(MakeHLString(json), null);
-                dc.tool.File.Class.saveBytes.Invoke(MakeHLString(relativePath), hlBytes);
-                _log?.Information(
-                    "[NetMod] Wrote host customGameData ({Length} chars) to {Path}",
-                    json.Length,
-                    relativePath);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _log?.Warning("[NetMod] Failed to write customGameData via File API: {Message}", ex.Message);
-            }
-
-            try
-            {
-                var absolutePath = GetAbsoluteSavePath(GetCustomGameDataRelativePath());
-                var directory = System.IO.Path.GetDirectoryName(absolutePath);
-                if (!string.IsNullOrWhiteSpace(directory))
-                    System.IO.Directory.CreateDirectory(directory);
-                System.IO.File.WriteAllText(absolutePath, json);
-                _log?.Information(
-                    "[NetMod] Wrote host customGameData ({Length} chars) via absolute path",
-                    json.Length);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _log?.Warning("[NetMod] Failed to write customGameData: {Message}", ex.Message);
-                return false;
-            }
-        }
-
-        internal static void SendCustomGameDataToRemote()
-        {
-            var net = NetRef;
-            if (net == null || !net.IsAlive || !net.IsHost)
-                return;
-
-            if (!TryReadLocalCustomGameDataJson(out var json))
-            {
-                _log?.Warning("[NetMod] Skipping CGDATA send: local customGameData unavailable");
-                return;
-            }
-
-            net.SendCustomGameData(json);
-            lock (Sync)
-            {
-                // Host already has the file; mark ready so local state stays consistent.
-                _remoteCustomGameDataReady = true;
-                _pendingRemoteCustomGameDataJson = json;
-            }
+            if (user.mainGameData is { sUser: null } data) data.sUser = user;
+            return user.itemMeta != null;
         }
 
         public static void ReceiveCustomGameData(string? payload)
         {
-            if (string.IsNullOrWhiteSpace(payload))
-            {
-                _log?.Warning("[NetMod] Ignoring empty CGDATA payload");
+            if (NetRef is not { IsHost: false } net || string.IsNullOrWhiteSpace(payload) || payload.Length > 90000)
                 return;
-            }
 
-            string json;
             try
             {
-                // Wire format is base64 so indented customGameData JSON cannot split the line protocol.
-                var raw = Convert.FromBase64String(payload.Trim());
-                json = System.Text.Encoding.UTF8.GetString(raw);
+                var world = CustomRules.Read(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+                lock (Sync)
+                {
+                    // The launch beacon can replay this packet. Do not change a
+                    // running world's rules or touch a local file in response.
+                    if (!ReferenceEquals(net, NetRef) || _inActualRun || _customWorld != null) return;
+                    _customWorld = world;
+                    _remoteCustomGameDataReady = true;
+                    SignalClientLaunchProgressLocked();
+                }
             }
             catch (Exception ex)
             {
-                _log?.Warning("[NetMod] Failed to decode CGDATA payload: {Message}", ex.Message);
-                return;
-            }
-
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                _log?.Warning("[NetMod] Decoded CGDATA payload was empty");
-                return;
-            }
-
-            lock (Sync)
-            {
-                _pendingRemoteCustomGameDataJson = json;
-            }
-
-            // Disk write must happen on the game thread-safe path before auto-start consumes it.
-            MainThreadPump.EnqueueCriticalMainThreadCoalesced(
-                "game:apply-custom-game-data",
-                () =>
-                {
-                    string? pending;
-                    lock (Sync)
-                        pending = _pendingRemoteCustomGameDataJson;
-
-                    if (string.IsNullOrWhiteSpace(pending))
-                        return;
-
-                    if (!TryWriteLocalCustomGameDataJson(pending))
-                    {
-                        _log?.Warning("[NetMod] Client failed to materialize host customGameData");
-                        return;
-                    }
-
-                    lock (Sync)
-                    {
-                        _remoteCustomGameDataReady = true;
-                        SignalClientLaunchProgressLocked();
-                    }
-
-                    _log?.Information("[NetMod] Client applied host customGameData ({Length} chars)", pending.Length);
-                });
-        }
-
-        internal static void ClearRemoteCustomGameDataState()
-        {
-            lock (Sync)
-            {
-                _remoteCustomGameDataReady = false;
-                _pendingRemoteCustomGameDataJson = null;
+                _log?.Warning("[Custom] Ignored invalid world settings: {Message}", ex.Message);
             }
         }
 
@@ -632,32 +350,20 @@ namespace SeamlessCoop
         {
             SetAuthoritativePendingNewGameLaunch(custom, streamEnabled);
 
-            if (custom && screen != null)
-            {
-                // Best-effort TitleScreen prep. Main.getGame reloads User via Save.tryLoad;
-                // GameDataSync.user_hook_new_game prepares that live instance before GameData ctor.
-                if (!EnsureCustomModeScreenUser(screen) && _role == NetRole.Host)
-                {
-                    _log?.Warning(
-                        "[NetMod] Custom Mode launch aborted: TitleScreen user/itemMeta is not ready on host");
-                    return;
-                }
-            }
-
-            // Client Custom Mode: go straight to Main.launchGame. TitleScreen.startNewGame can
-            // divert into the mods options UI when showModsUI is enabled, which never starts a run.
-            if (custom && _role == NetRole.Client)
+            // Both sides have already completed editor/slot selection. Avoid
+            // re-entering the title's optional mods panel on a custom launch.
+            if (custom)
             {
                 var main = dc.Main.Class.ME;
                 if (main == null)
                 {
-                    _log?.Warning("[NetMod] Custom Mode client launch aborted: Main is unavailable");
+                    _log?.Warning("[NetMod] Custom Mode launch aborted: Main is unavailable");
                     return;
                 }
 
                 try
                 {
-                    if (_structuredLaunchExecuteSequence > 0)
+                    if (_role == NetRole.Client && _structuredLaunchExecuteSequence > 0)
                         NotifyClientLaunchQueued(_structuredLaunchExecuteSequence);
 
                     _log?.Information(
@@ -669,7 +375,7 @@ namespace SeamlessCoop
                 }
                 catch (Exception ex)
                 {
-                    _log?.Warning("[NetMod] Direct custom-mode client launch failed: {Message}", ex.Message);
+                    _log?.Warning("[NetMod] Direct custom-mode launch failed: {Message}", ex.Message);
                 }
 
                 return;
@@ -778,21 +484,9 @@ namespace SeamlessCoop
                 _authoritativePendingNewGameCustom = action == PendingLaunchAction.NewGame && launchCustom;
                 _authoritativePendingNewGameStreamEnabled = action == PendingLaunchAction.NewGame && launchStreamEnabled;
                 RunLaunchCoordinator.SetPendingLaunchIntent(action, launchCustom, launchStreamEnabled);
-                // Opening Custom Mode announces custom=true before CGDATA exists. Clear readiness
-                // until the host's saved customGameData file arrives — but only if we have not
-                // already received that file. This announcement is re-published by the host launch
-                // beacon, and unconditionally clearing readiness there would revoke a prerequisite
-                // the client had already satisfied, on every beat, forever.
-                if (action == PendingLaunchAction.NewGame && launchCustom)
-                {
-                    if (string.IsNullOrWhiteSpace(_pendingRemoteCustomGameDataJson))
-                        _remoteCustomGameDataReady = false;
-                }
-                else
-                {
-                    _remoteCustomGameDataReady = true;
-                    _pendingRemoteCustomGameDataJson = null;
-                }
+                // Rules and launch intent travel independently. An ordinary
+                // launch never waits for rules or reuses them in the loader.
+                _remoteCustomGameDataReady = launchCustom && _customWorld != null;
             }
         }
 

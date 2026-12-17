@@ -68,6 +68,7 @@ public partial class MobsSynchronization
     private static void InstallWorldSummons()
     {
         InstallMushroomHooks();
+        InstallEliteEntrances();
         // These are autonomous rolls. The infection timer and Dracula's
         // dialogue still run on each machine, but only one roll creates actors.
         // A chest ambush can overlap a pre-existing zombie on the same
@@ -180,7 +181,7 @@ public partial class MobsSynchronization
             }
             var cell = new WorldSpawn(WorldSpawnKind.CastleRoom, trigger.cx, trigger.cy);
             if (RequestWorldEvent(net, trigger._level, cell, trigger)) return;
-            orig(trigger, by);
+            TriggerCastleArena(trigger, () => orig(trigger, by));
             if (trigger.used && net.IsHost) net.SendWorldSpawn(new(ComputeLevelIdentityToken(trigger._level), cell, MobRoom(trigger._level)));
         };
         Hook_ATStatue.release += (orig, statue) =>
@@ -255,6 +256,7 @@ public partial class MobsSynchronization
 
     private static void ConsumeWorldSpawns(NetNode net)
     {
+        if (WorldSync.me?._level is { } here) UpdateCastleEntrances(here);
         if (currentLevel is { } levelRoot)
             PublishImpAltar(net, levelRoot);
         if (!net.IsHost && WorldSync.me?._level is { } active)

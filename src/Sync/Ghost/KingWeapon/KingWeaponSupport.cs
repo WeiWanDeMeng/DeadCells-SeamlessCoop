@@ -29,6 +29,7 @@ internal static class RemoteWeaponReplay
         "HeavyAxe", "WreckingBall", // onEnterFrame can cancel the owner's velocity
         "BarrelLauncher", "AdeleScythe", "NunchuckPan", // delayed recoil, boss and level callbacks
         "QueenRapier", "QuickFists", // delayed strikes can outlive the borrowed owner
+        "ThrowingSpear", // teleport on reuse also writes to the level's viewport
         // The native controllers place persistent or ticking areas directly
         // on the level, even when every individual strike misses.
         "Burner", "FlameThrower", "OilSword", "Freeze", "LightningWhip",
@@ -118,7 +119,7 @@ internal static class KingWeaponSupport
         if(RemoteWeaponReplay.NeedsOwner(compactKind) ||
            runtimeWeapon is dc.tool.weap.BaseShield or dc.tool.weap.BehemothHammer or dc.tool.weap.Katana or dc.tool.weap.GoldDigger
                or dc.tool.weap.Burner or dc.tool.weap.FlameThrower or dc.tool.weap.OilSword
-               or dc.tool.weap.Freeze or dc.tool.weap.LightningWhip)
+               or dc.tool.weap.Freeze or dc.tool.weap.LightningWhip or dc.tool.weap.ThrowingSpearWeapon)
         {
             reason = "owner-state";
             return true;

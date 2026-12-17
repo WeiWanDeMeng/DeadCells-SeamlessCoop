@@ -31,6 +31,13 @@ public partial class InteractionSync
     private static bool IsLocalArenaDoor(Door door) =>
         door is dc.en.inter.door.BossDoor && door._level?.map?.id?.ToString() is "Swamp" or "DookuCastleHard";
 
+    // HiddenTrigger closes the entrance on the local hero's crossing. Only
+    // suppress a remote close. The Ossuary's release plate remains shared.
+    private static bool IsEliteSeal(Door door) =>
+        door is dc.en.inter.door.TriggeredDoor { markerCustomId: { } marker } seal &&
+        Mobs.MobsSynchronization.EliteEntrance.IsScriptedSeal(
+            seal._level?.map?.getRoomAt(seal.cx, seal.cy)?.tplName?.ToString(), marker.ToString());
+
     private const string BankCardOpen = KeyOpenPrefix + "BankFloor1Keycard";
     private static string? UnlockedKeyAction(Door door) =>
         door is dc.en.inter.door.BankNpcDoor { locked: false, broken: false } &&
@@ -113,7 +120,7 @@ public partial class InteractionSync
 
     private void TrySendDoorEvent(Door self, string action)
     {
-        if (_applyingRemoteDoorEvents || IsLocalArenaDoor(self))
+        if (_applyingRemoteDoorEvents || IsLocalArenaDoor(self) || action == "close" && IsEliteSeal(self))
             return;
         var net = LobbySession.NetRef;
         if (!IsNetReadyForSend(net))
@@ -298,6 +305,8 @@ public partial class InteractionSync
         // reversible switch must never be opened by this heartbeat.
         if (!door._closed && _plateDoors.TryGetValue(door, out _))
             return PlateDoorOpen;
+        if (IsEliteSeal(door))
+            return string.Empty;
 
         // Native story doors retain locked=true even when the constructor
         // has already removed their collision. Don't re-seal them by heartbeat.
@@ -470,7 +479,8 @@ public partial class InteractionSync
                         }
                         continue;
                     }
-                    if (ev.Action is "close" or "state_closed" && _plateDoors.TryGetValue(door, out _))
+                    if (ev.Action is "close" or "state_closed" &&
+                        (_plateDoors.TryGetValue(door, out _) || IsEliteSeal(door)))
                         continue;
                     if (ev.Action is "close" or "state_closed" && SharedProgress.Borrows(VisitGates.DoorGate(door)))
                         continue;

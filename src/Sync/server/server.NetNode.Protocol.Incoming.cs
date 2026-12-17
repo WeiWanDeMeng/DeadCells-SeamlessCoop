@@ -314,11 +314,23 @@ public sealed partial class NetNode
                                 if (TryParseMobAttackEvent(ev, u.Index, u.X, u.Y, u.Dir, u.Type, u.Generation, out var attack))
                                     AddBoundedLocked(_pendingMobAttacks, attack, PendingMobAttackLimit);
                             }
+                            else if (_role == NetRole.Host && ev.StartsWith("javelinStop|", StringComparison.Ordinal) &&
+                                     CoopParty.IsGuest(effectiveUserId) &&
+                                     int.TryParse(ev.AsSpan("javelinStop|".Length), NumberStyles.None,
+                                         CultureInfo.InvariantCulture, out var shot) && shot > 0)
+                            {
+                                // Host inbound uses the attack queue only for collision reports.
+                                // The sender is the connection seat, never a client-selected target.
+                                AddBoundedLocked(_pendingMobAttacks, new MobAttack(u.Index, "javelinStop", false,
+                                    null, u.X, u.Y, effectiveUserId, generation: u.Generation, attackSeq: shot),
+                                    PendingMobAttackLimit);
+                            }
                             else if (ev.StartsWith("hit|", StringComparison.Ordinal))
                             {
                                 if (TryParseMobHitEvent(ev, u.Index, u.X, u.Y, effectiveUserId, u.Type, u.Generation, out var hit))
                                 {
-                                    if ((hit.GuardOnly || hit.Perks != ExecutionPerks.None || hit.Source.Valid) && _role != NetRole.Host) continue;
+                                    if (_role != NetRole.Host && (hit.GuardOnly || hit.Perks != ExecutionPerks.None ||
+                                        hit.Source.Valid || hit.Source.Push.Valid)) continue;
                                     if (_role == NetRole.Client)
                                         hit = hit with { HealthOrder = ++_mobHealthOrder };
                                     AddBoundedLocked(_pendingMobHits, hit, PendingMobHitLimit);
@@ -942,6 +954,7 @@ public sealed partial class NetNode
 
         if (line.StartsWith("CGDATA|", StringComparison.OrdinalIgnoreCase))
         {
+            if (IsHost) return true;
             var payload = line["CGDATA|".Length..];
             lock (_sync) _hasRemote = true;
             RunLaunchFlow.ReceiveCustomGameData(payload);

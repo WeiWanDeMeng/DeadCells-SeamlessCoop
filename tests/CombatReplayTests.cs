@@ -6,6 +6,25 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public partial class NetworkReplayTests
 {
+    [Fact]
+    public void RemoteCameraSuppressionEndsWithTheImpactEvenOnFailure()
+    {
+        Assert.True(WeaponCamera.ShouldSuppress(true));
+        Assert.False(WeaponCamera.ShouldSuppress(false));
+        using (new WeaponCamera.Impact(false)) Assert.False(WeaponCamera.ShouldSuppress(false));
+        static void InterruptImpact()
+        {
+            using var remote = new WeaponCamera.Impact(true);
+            Assert.True(WeaponCamera.ShouldSuppress(false));
+            using (new WeaponCamera.Impact(false)) Assert.True(WeaponCamera.ShouldSuppress(false));
+            using (new WeaponCamera.Impact(true)) Assert.True(WeaponCamera.ShouldSuppress(false));
+            Assert.True(WeaponCamera.ShouldSuppress(false));
+            throw new InvalidOperationException("interrupted projectile");
+        }
+        Assert.Throws<InvalidOperationException>(InterruptImpact);
+        Assert.False(WeaponCamera.ShouldSuppress(false));
+    }
+
     [Theory]
     [InlineData(true, true, "PrisonStart", null, true)]
     [InlineData(true, true, "PrisonStart", "PrisonArmory", false)]
@@ -45,6 +64,7 @@ public partial class NetworkReplayTests
     [InlineData("QueenRapier")]
     [InlineData("QuickFists")]
     [InlineData("Burner")]
+    [InlineData("ThrowingSpear")]
     [InlineData("FlameThrower")]
     [InlineData("OilSword")]
     [InlineData("Freeze")]

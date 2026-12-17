@@ -97,8 +97,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (attack.isBlocked() && HasDirectionalReaction(self)) return;
                 var damage = EstimateClientAttackDamageHint(intent, before, life, suppressed);
                 if (damage <= 0 || !double.IsFinite(damage)) return;
+                if (local && life > 0 && life < before && self.lifeBar != null &&
+                    !Bosses.BossSyncHelpers.IsBossMob(self))
+                {
+                    lock (Sync)
+                    {
+                        if (clientMobHealth.TryGetValue(self, out var hp) && hp.Life > life)
+                            clientBarPreviews[self] = new(hp.Life, life, hp.MaxLife, Environment.TickCount64 + 400);
+                    }
+                }
                 if (local && !extra) source = TrackScissorHit(self, attack, suppressed, source);
                 var hit = new ClientHitIntent(life, damage, x, y, type, room, Perks: perks, Source: source);
+                if (local && !extra && source.ScissorSwing == 0 &&
+                    QueueWeaponHit(net, self, id, generation, hit, attack)) return;
                 SendClientHit(net, self, id, generation, hit);
             }
             finally

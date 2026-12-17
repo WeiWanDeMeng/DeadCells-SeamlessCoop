@@ -393,7 +393,7 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
         }
 
         /// <summary>The name plate is small; trim long Steam names so they stay inside it.</summary>
-        private static string FitDisplayName(string displayName)
+        internal static string FitDisplayName(string displayName)
         {
             const int maxChars = 9;
             if (string.IsNullOrWhiteSpace(displayName))

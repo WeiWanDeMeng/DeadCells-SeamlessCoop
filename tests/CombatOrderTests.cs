@@ -8,6 +8,55 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData(346, 346, 317, 399, true)]
+    [InlineData(346, 346, 317, 400, false)]
+    [InlineData(346, 346, 0, 20, false)]
+    [InlineData(317, 346, 317, 20, false)]
+    [InlineData(310, 346, 317, 20, false)]
+    [InlineData(0, 346, 317, 20, false)]
+    [InlineData(346, 400, 317, 20, false)]
+    public void HitPreviewEndsOnHostChangeOrTimeout(int life, int max, int to, int now, bool visible)
+    {
+        var preview = new MobBarPreview(346, to, 346, 400);
+        Assert.Equal(visible, preview.Applies(new ClientMobHealth(life, max, 7), now));
+    }
+
+    [Theory]
+    [InlineData(1, 0, -1, true)]
+    [InlineData(1, 0, -0.42, true)]
+    [InlineData(1, 0, 0, false)]
+    [InlineData(0, 1.25, -0.37, true)]
+    [InlineData(2, 2.6, -0.444, true, 99.5)]
+    [InlineData(2, -1.25, -0.37, false, 89)]
+    [InlineData(3, -1, 0, false, 200)]
+    public void WeaponPushStaysWithOneGuestStrike(int kind, double x, double y, bool rolled, double power = 0)
+    {
+        using var host = Peer(1);
+        using var peer = Peer(3);
+        var source = rolled ? new NetNode.HitSource(3, true, .25, 1.2, 0) : default;
+        var push = new NetNode.WeaponPush(x, y, (NetNode.PushKind)kind, power);
+        var hit = new ClientHitIntent(34, 17, 30, 62, "Zombie", 917,
+            Perks: NetNode.ExecutionPerks.NoMercy, Source: source with { Push = push });
+        var pending = new UnboundMobHits<object>();
+        var target = new object();
+        pending.Add(target, 8, 0, hit);
+        pending.Add(target, 8, 1, hit with { Source = source });
+        pending.Drain(8, 220, _ => 14, (id, strike) =>
+        {
+            var line = MobWireCodec.BuildMobEventsLine([strike.ToEvent(id, 8)]);
+            Receive(host, line, 2);
+            Receive(peer, line);
+        });
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        Assert.Equal(2, hits.Count);
+        Assert.Equal((14, 2, 917, hit.Perks, hit.Source),
+            (hits[0].MobIndex, hits[0].UserId, hits[0].Room, hits[0].Perks, hits[0].Source));
+        Assert.Equal(source, hits[1].Source);
+        NetNode.ReleaseConsumedList(hits);
+        Assert.False(peer.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
     [InlineData(0, 1, true, 0, 1.021, 0, false)]
     [InlineData(1, 9, true, 0.25, 1.42, 10.5, false)]
     [InlineData(3, 0, false, -0.4, 2, 0, false)]
@@ -106,6 +155,19 @@ public partial class NetworkReplayTests
     [InlineData("1|0|strike|1|1|NaN|1|0")]
     [InlineData("1|0|p1|1|1|0|Infinity|0")]
     [InlineData("1|0|strike|1|1|0|1|-1")]
+    [InlineData("1|0|strike|b0|NaN|0|0")]
+    [InlineData("1|0|strike|b0|0|Infinity|0")]
+    [InlineData("1|0|strike|b0|0|0|0")]
+    [InlineData("1|0|strike|b1|0|1|0")]
+    [InlineData("1|0|strike|b1|0|-1|5")]
+    [InlineData("1|0|strike|b2|1|0|NaN")]
+    [InlineData("1|0|strike|b3|1|0|-1")]
+    [InlineData("1|0|strike|b4|1|0|0")]
+    [InlineData("1|0|guard|b0|1|0|0")]
+    [InlineData("1|0|strike|1|1|0|1|0|b0|-40|0|0")]
+    [InlineData("1|0|strike|1|x|0|1|0|b0|0|-1|0")]
+    [InlineData("1|0|strike|1|1s25|0|1|0|b1|0|-1|0")]
+    [InlineData("1|0|strike|1|1|0|1|0|b0|1|-1")]
     public void MalformedShieldHitsNeverBecomeBodyHits(string suffix)
     {
         using var host = Peer(1);

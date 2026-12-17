@@ -57,6 +57,7 @@ public partial class MobsSynchronization
     {
         if (mob is TimeKeeper && id == "levelUpRadius") return false;
         if (mob is Pitcher && id == "throwHardy") return true;
+        if (IsJavelinSkill(mob, id)) return true;
         // A local charge completion followed by the host release would
         // restart the rotation, its hit timer and the movement lock.
         if (mob is Spinner && id == "spin") return true;
@@ -67,10 +68,22 @@ public partial class MobsSynchronization
                BossSyncHelpers.IsBossMob(mob);
     }
 
+    private static bool WaitForHostRelease(Mob mob, string id, OldMobSkill skill)
+    {
+        if (UsesHostRelease(mob, id)) return true;
+        // Ordinary wind-ups also send @oldcc. Their local timer can finish
+        // just before that packet, or after the host interrupted the charge.
+        // Preserve vanilla queueing and wind-up. Only gate the damaging release.
+        // Personal encounters and movement skills have no matching host cue.
+        return skill.chargeMaxF > 0 && mob is not Imp && !BossSyncHelpers.IsBossMob(mob) &&
+               !(mob is Pitcher && id == "grabHardy") &&
+               !id.Contains("teleport", System.StringComparison.OrdinalIgnoreCase) && IsSyncMob(mob);
+    }
+
     private static Hand? GiantChargeHand(HandBase hand) =>
         hand.giant is { destroyed: false } giant ? (hand.right ? giant.rightHand : giant.leftHand) : null;
 
-    private static void ReplayBossRelease(Mob mob, string id, OldMobSkill skill, int? data, int direction)
+    private static void ReplayHostRelease(Mob mob, string id, OldMobSkill skill, int? data, int direction)
     {
         if (mob.destroyed || mob.life <= 0 || skill.destroyed || !WorldSync.SameRuntimeObject(skill.owner, mob))
             return;
@@ -92,8 +105,8 @@ public partial class MobsSynchronization
 
         // OldSkill.update invokes this callback BEFORE execute. Do not run it
         // again if the local charge completed first or this is an instant skill.
-        bool throwing = mob is Pitcher && id == "throwHardy";
-        if (!throwing && skill.chargeF > 0)
+        bool deferred = mob is Pitcher && id == "throwHardy" || IsJavelinSkill(mob, id);
+        if (!deferred && skill.chargeF > 0)
         {
             skill.chargeF = 0;
             TryInvokeOldSkillChargeComplete(skill);
@@ -103,12 +116,16 @@ public partial class MobsSynchronization
         _bossRelease = skill;
         try
         {
-            if (throwing)
+            if (deferred)
             {
-                // Pitcher defers its entire charge callback until confirmation,
-                // including when the replica's wind-up has already elapsed.
+                // These skills create or consume an entity in the charge
+                // callback. Run it once even if the local timer elapsed first.
                 skill.chargeF = 0;
+                if (mob is JavelinSnake thrower && id == "javelinThrow")
+                    AlignJavelinRelease(thrower, direction);
                 TryInvokeOldSkillChargeComplete(skill);
+                if (mob is JavelinSnake arrival && id == "teleport")
+                    AlignJavelinRelease(arrival, direction, skill);
             }
             skill.execute(null);
         }
@@ -361,7 +378,8 @@ public partial class MobsSynchronization
             if (!net.IsHost && owner is Pitcher && action == "grabHardy") return false;
             if (!net.IsHost && UsesHostRelease(owner, action) && !IsClientNetworkAttackReplayAllowed(owner))
                 return false;
-            if (UsesDirectPrepare(owner, action) || owner is Pitcher && action == "throwHardy")
+            if (UsesDirectPrepare(owner, action) || owner is Pitcher && action == "throwHardy" ||
+                IsJavelinSkill(owner, action))
             {
                 if (owner is DookuBeast beast && beast.targetStpPf is not { destroyed: false, enabled: true })
                     return false;

@@ -578,10 +578,8 @@ public sealed partial class NetNode
         if (!HasAnyConnection())
             return true;
 
-        // Order matches the host's own first-time send order (GEN announces the launch mode, then
-        // CGDATA delivers the rules that mode needs), so replaying it can only move the client
-        // forward. Sending CGDATA first would let the GEN handler clear the custom-mode readiness
-        // flag that the CGDATA handler had just satisfied, and the client would never arm.
+        // Replay both the launch intent and its world rules. Clients can also
+        // receive these in the opposite order during a join or a retry.
         if (bossRune.HasValue)
             SendRaw($"BOSSRUNE|{bossRune.Value.ToString(CultureInfo.InvariantCulture)}");
         if (!string.IsNullOrWhiteSpace(generatePayload))

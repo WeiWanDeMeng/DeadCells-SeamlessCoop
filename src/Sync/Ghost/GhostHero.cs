@@ -17,6 +17,20 @@ namespace SeamlessCoop
 {
     public class GhostHero
     {
+        internal static void PlaceRemoteFeet(Entity actor, double x, double y, bool riding)
+        {
+            // Preserve the lift's existing sub-pixel offset. On a floor use
+            // the open tile with yr=1, including for an off-layer combat
+            // proxy. A 0.2px gap fails vanilla AI's exact ground check.
+            if (riding || y <= 0)
+            {
+                actor.setPosPixel(x, riding ? y - 0.2d : y);
+                return;
+            }
+            var feet = Mobs.MobsSynchronization.MobFoot.FromPixels(x, y);
+            actor.setPosCase(feet.Cx, feet.Cy, feet.Xr, feet.Yr);
+        }
+
         /// <summary>
         /// Shared label renderer for all ghost entities. Labels are keyed by entity,
         /// so one instance serves every GhostHero.
@@ -83,11 +97,6 @@ namespace SeamlessCoop
             bool sics = false;
             king.enableAllPhysics(Ref<bool>.From(ref sics));
             king.visible = true;
-            var miniMap = WorldSync.miniMap;
-            if (miniMap != null && _me._level == king._level)
-            {
-                miniMap.track(king, 14888237, "minimapHero".AsHaxeString(), null, true, null, null, null);
-            }
             if (!string.IsNullOrWhiteSpace(label))
                 SetLabel(king, label);
             king.spr._animManager.play("idle".AsHaxeString(), null, null).loop(null);

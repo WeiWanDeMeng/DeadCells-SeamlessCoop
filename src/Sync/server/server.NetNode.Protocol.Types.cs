@@ -217,10 +217,25 @@ public sealed partial class NetNode
     // The sender already rolled its weapon. These are just the attacker's
     // contributions to the native damage formula, before target mitigation.
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
-        bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0)
+        bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
         internal bool Valid => Tier is >= 0 and <= 255 &&
             Bonus is >= -1 and <= 1000 && Extra is > 0 and <= 1000 && Add is >= 0 and <= 100000000;
+    }
+
+    // Raw Entity.bump arguments, before the target's resistance. Never send
+    // a destination, an absolute velocity or permission to bypass resistance.
+    internal enum PushKind : byte { Normal, Comb, Kick, MultiKick }
+    internal readonly record struct WeaponPush(double X, double Y, PushKind Kind = PushKind.Normal, double WallPower = 0)
+    {
+        // The strongest standard kick is 2.0, or 2.6 with SuperBump.
+        internal bool Valid => X is >= -3 and <= 3 && Y is >= -3 and <= 3 && Kind switch
+        {
+            PushKind.Normal => WallPower == 0 && (X != 0 || Y != 0),
+            PushKind.Comb => WallPower == 0 && X is >= -1 and <= 1 && Y is >= -1 and <= 0,
+            PushKind.Kick or PushKind.MultiKick => WallPower is > 0 and <= 100000000 && (X != 0 || Y != 0),
+            _ => false
+        };
     }
 
     public readonly struct MobHit

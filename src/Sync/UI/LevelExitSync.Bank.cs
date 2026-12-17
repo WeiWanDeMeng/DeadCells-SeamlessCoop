@@ -3,6 +3,7 @@ using dc;
 using MobSync = SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization;
 using dc.en;
 using dc.en.inter;
+using dc.en.inter.exit;
 using HaxeProxy.Runtime;
 using ModCore.Utilities;
 using LevelRow = Hashlink.Virtuals.virtual_baseLootLevel_biome_bonusTripleScrollAfterBC_cellBonus_dlc_doubleUps_eliteRoomChance_eliteWanderChance_flagsProps_group_icon_id_index_loreDescriptions_mapDepth_minGold_mobDensity_mobs_name_nextLevels_parallax_props_quarterUpsBC3_quarterUpsBC4_specificLoots_specificSubBiome_transitionTo_tripleUps_worldDepth_;
@@ -18,6 +19,10 @@ public partial class LevelExitSync
 
     private static (int X, int Y) ExitCell(Entity entity)
     {
+        // The boat bobs across a tile boundary independently on each peer.
+        // Keep its vote, lookup and commit at the mooring, even before boarding.
+        if (entity is FisherBarqueExit boat)
+            return (boat.cx, (int)System.Math.Floor(boat.baseY / 24.0));
         if (entity is not BankEntrance bank) return (entity.cx, entity.cy);
         var site = BankSites.GetValue(bank, static e => new(e.cx, e.cy));
         return (site.X, site.Y);

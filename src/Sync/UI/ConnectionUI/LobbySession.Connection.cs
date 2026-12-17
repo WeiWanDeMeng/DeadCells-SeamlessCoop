@@ -109,7 +109,7 @@ namespace SeamlessCoop
 
         internal static void ShowHostStatusMenu(TitleScreen screen)
         {
-            if (_menuRebuildDepth > 0)
+            if (_menuRebuildDepth > 0 || _editor != null)
                 return;
             _menuRebuildDepth++;
             var prevSuppress = _suppressAutoButton;
@@ -125,6 +125,7 @@ namespace SeamlessCoop
                 var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
                 var canLaunch = NetRef?.HasRemote == true && AllPlayersReady();
                 UiButton("开始合作", () => StartHostRunNormalMode(screen), "全员准备后，从第一关开始新一局", canLaunch, 0x59D5FF);
+                UiButton("自定合作", () => OpenCoopCustomMenu(screen), "设置世界规则和自己的装备池。全员准备后可在自定界面开始游戏");
                 UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
                 UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
                 if (_menuTransport == ConnectionTransport.Steam && _steamLobbyId != 0UL)
@@ -181,7 +182,7 @@ namespace SeamlessCoop
 
         internal static void ShowClientWaitingMenu(TitleScreen screen)
         {
-            if (_menuRebuildDepth > 0)
+            if (_menuRebuildDepth > 0 || _editor != null)
                 return;
             _menuRebuildDepth++;
             var prevSuppress = _suppressAutoButton;
@@ -195,6 +196,7 @@ namespace SeamlessCoop
                 UiBegin();
                 RoomHeading(false);
                 UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
+                UiButton("自定装备池", () => OpenCoopCustomMenu(screen), "仅自定合作生效。返回后自动保存，请重新准备");
                 var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
                 UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
                 UiButton(

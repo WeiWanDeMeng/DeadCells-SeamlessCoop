@@ -95,6 +95,18 @@ internal static class SharedProgress
 
     private static string Journal(int slot) =>
         IOPath.ChangeExtension(LobbySession.GetMultiplayerSaveLivePath(slot), ".progress");
+
+    // A former guest may have completed purchases without ever saving a world.
+    // Read only personal unlocks onto the editor's disposable copy of the slot.
+    internal static void LoadEditorUnlocks(User preview, int slot)
+    {
+        var profile = new GameProfile(preview);
+        using var personal = RuneCheck.Personal();
+        foreach (var (key, stage) in SlotJournal.Load(Journal(slot)))
+            if (key[0] == 'p' || (key[0] == 'i' && stage == 2))
+                profile.Apply(key, stage);
+    }
+
     internal static void ClearSlot(int slot)
     {
         try { SlotJournal.Clear(Journal(slot)); }

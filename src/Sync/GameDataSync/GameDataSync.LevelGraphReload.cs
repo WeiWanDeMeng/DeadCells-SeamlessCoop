@@ -185,9 +185,11 @@ namespace SeamlessCoop
                 return;
             }
 
-            var hero = WorldSync.me;
+            // A graph can arrive on the title screen when rejoining a lobby.
+            // Normal generation consumes it. Never reload the previous run in place.
+            var hero = WorldSync.GetLiveLocalHero();
             var level = hero?._level;
-            if (hero == null || level == null || level.map == null)
+            if (hero == null || level?.map == null || !WorldSync.SameRuntimeObject(Game.Class.ME?.curLevel, level))
                 return;
 
             var currentLevelId = level.map.id?.ToString();

@@ -172,9 +172,9 @@ namespace SeamlessCoop
             return candidate >= previous ? candidate + 1 : candidate;
         }
 
-        public static int ForceGenerateServerSeed(string reason)
+        public static int ForceGenerateServerSeed(string reason, int? fixedSeed = null)
         {
-            var seed = NextWorldSeed(GameDataSync.Seed);
+            var seed = fixedSeed ?? NextWorldSeed(GameDataSync.Seed);
             lock (Sync)
             {
                 _serverSeed = seed;
@@ -500,7 +500,7 @@ namespace SeamlessCoop
             TryProcessPendingClientRestart();
             // The queued restart owns the launch through MarkInRun. Its seed
             // has left the queue, but the menu must not also start NewGame.
-            if (IsClientRestartPending() || DateTime.UtcNow < _autoStartRetryAt)
+            if (_editor != null || IsClientRestartPending() || DateTime.UtcNow < _autoStartRetryAt)
                 return;
 
             bool shouldStart = false;

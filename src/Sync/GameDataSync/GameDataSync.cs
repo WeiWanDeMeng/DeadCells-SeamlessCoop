@@ -318,14 +318,17 @@ namespace SeamlessCoop
                 }
                 else if (shouldSynchronizeSeed && ShouldGenerateFreshHostSeed(gdata))
                 {
-                    Seed = LobbySession.ForceGenerateServerSeed("NewGame_hook");
+                    Seed = LobbySession.ForceGenerateServerSeed("NewGame_hook", mode ? LobbySession.CustomSeed : null);
                 }
                 else
                 {
                     Seed = lvl;
                 }
 
-                SendBossRune(self, net);
+                // Before GameData exists br_numActivated() still reads the
+                // profile's previous difficulty. Publish the host's selection
+                // before any client generates its first level.
+                SendBossRune(self, net, mode && gdata is LaunchMode.NewGame ? LobbySession.CustomDifficulty : null);
                 SendSerializerSync(net);
                 if (shouldSynchronizeSeed)
                 {
@@ -465,10 +468,13 @@ namespace SeamlessCoop
 
             try
             {
+                if (mode && gdata is LaunchMode.NewGame)
+                    LobbySession.BeginCustomLaunch(sameRunRestart);
                 orig(self, lvl, isTwitch, isCustom, mode, gdata);
             }
             finally
             {
+                LobbySession.EndCustomLaunch();
                 LobbySession.ClearAuthoritativePendingNewGameLaunch();
                 if (sameRunRestart)
                     ClearSameRunRestart();
@@ -590,7 +596,7 @@ namespace SeamlessCoop
             {
             }
 
-            return _isCustom;
+            return _mode;
         }
 
         internal static bool ResolveCurrentRunStreamEnabled()
@@ -1161,12 +1167,12 @@ namespace SeamlessCoop
             return user == null ? 0 : GetEffectiveBossRune(user);
         }
 
-        public static void SendBossRune(User self, NetNode? net)
+        public static void SendBossRune(User self, NetNode? net, int? launchDifficulty = null)
         {
             if (self == null)
                 return;
 
-            var bossRune = GetEffectiveBossRune(self);
+            var bossRune = launchDifficulty ?? GetEffectiveBossRune(self);
             lock (_bossRuneLock)
             {
                 _hostBossRune = bossRune;

@@ -813,7 +813,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private static void ApplySyncedAffectPresence(Mob mob, int affectId)
         {
-            if (mob == null || mob.destroyed || affectId < 0)
+            // Even a zero-power wall marker cancels velocity and bounces
+            // the mob on contact. Replicate the host's resulting motion only.
+            if (mob == null || mob.destroyed || affectId < 0 || affectId == WallImpact)
                 return;
 
             var hadAffect = false;
@@ -1133,6 +1135,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 OwnsOutro(mob) || clientCompletedAuthoritativeBossDeaths.Contains(mob) || string.IsNullOrWhiteSpace(skillId))
                 return;
 
+            if (skillId == GolemPull)
+            {
+                if (mob is dc.en.mob.Golem golem) ReceiveGolemPull(golem, targetUserId, data);
+                return;
+            }
             if (skillId == MushroomDropEvent)
             {
                 if (mob is dc.en.mob.Pitcher pitcher) CancelMushroomThrow(pitcher, data);
@@ -1172,6 +1179,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (!SelectGiantVolley(hand, data)) return;
                 data = null;
             }
+            if (mob is dc.en.mob.JavelinSnake snake && !AcceptJavelinCue(snake, attack)) return;
             var intent = new ClientMobAttackIntent(skillId, attack.RequiresTargetInArea, data, targetUserId, attack.Dir);
             if (BossSyncHelpers.IsBossMob(mob))
             {
@@ -1207,14 +1215,23 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
-            // Never replay teleport-class skills (e.g. Mage360 aggrTeleport). Their vanilla
+            // JavelinSnake teleports to its own spear. Only this exact pair of
+            // cues can restore and validate the anchor before running vanilla.
+            if (mob is dc.en.mob.JavelinSnake snake &&
+                skillId is JavelinStart or JavelinRelease or JavelinLand or JavelinWarpStart or JavelinWarp)
+            {
+                if (!BindJavelin(snake, skillId, intent.Data)) return;
+                intent = new ClientMobAttackIntent(skillId, intent.RequiresTargetInArea, null,
+                    intent.TargetUserId, intent.AttackDir);
+            }
+            // Skip other teleport-class skills (e.g. Mage360 aggrTeleport). Their vanilla
             // implementation defers post-arrival logic that reads the target's grid coords
             // (.cx) frames after prepare() returns - outside any try/catch we can place - and
             // on replayed copies the target reference is not guaranteed across the wind-up.
             // Confirmed via trace: route=oldSkillPrepare skillId=@oldprep:aggrTeleport logged
             // immediately before the Null access .cx fatal. The teleport's position change
             // still arrives via move snapshots; only the local wind-up VFX is dropped.
-            if (skillId.IndexOf("teleport", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (skillId.IndexOf("teleport", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 MobSyncTrace.LogClientAttackRoute("skipped_teleport_" + traceRoute, traceSyncId, skillId);
                 return;
@@ -1311,10 +1328,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (string.IsNullOrWhiteSpace(normalizedSkillId))
                 return;
 
-            bool hostRelease = UsesHostRelease(mob, normalizedSkillId);
-            if (!hostRelease && ShouldSkipClientOldSkillExecuteFromMarker(mob, normalizedSkillId))
-                return;
-
             // Skill bodies read level state directly, and executing one against a detached or mid-transition
             // mob hard-throws inside native code. A Hashlink exception unwinding out of a
             // half-executed skill leaves VM state inconsistent - prime suspect for the stackless
@@ -1348,6 +1361,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (oldSkill == null || !CanUseAttack(oldSkill, oldSkill.owner, mob))
                     return;
 
+                bool hostRelease = WaitForHostRelease(mob, normalizedSkillId, oldSkill);
+                if (!hostRelease && ShouldSkipClientOldSkillExecuteFromMarker(mob, normalizedSkillId))
+                    return;
+
                 if (TryGetChargingOldSkillId(mob, out var chargingOldSkillId))
                 {
                     if (!string.Equals(chargingOldSkillId, normalizedSkillId, StringComparison.Ordinal))
@@ -1378,6 +1395,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         if (!TryPrepareMushroomThrow(pitcher, intent.Data)) return;
                     }
                     else if (normalizedSkillId == "rotor") PrepareRotor(oldSkill, intent.Data);
+                    else if (IsJavelinSkill(mob, normalizedSkillId)) PrepareJavelinReplay(oldSkill);
                     else if (UsesDirectPrepare(mob, normalizedSkillId) ||
                              !TryExecuteClientOldSkillNativeLike(oldSkill, nativeData))
                         oldSkill.prepare(nativeData);
@@ -1387,7 +1405,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 // skills. Never forward the old callback to the replacement.
                 if (!CanUseAttack(oldSkill, oldSkill.owner, mob)) return;
                 if (hostRelease)
-                    ReplayBossRelease(mob, normalizedSkillId, oldSkill, intent.Data, intent.AttackDir);
+                    ReplayHostRelease(mob, normalizedSkillId, oldSkill, intent.Data, intent.AttackDir);
                 else
                 {
                     TryInvokeOldSkillChargeComplete(oldSkill);
@@ -1477,12 +1495,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (!TryResolveClientExecuteTargetEntity(mob, intent.TargetUserId, out _))
                     return;
 
-                if (oldSkill is OldMobSkill && UsesHostRelease(mob, normalizedSkillId))
+                if (oldSkill is OldMobSkill charged && WaitForHostRelease(mob, normalizedSkillId, charged))
                 {
                     // prepareOnOwnerTarget executes instant attacks synchronously.
                     // Its trailing prepare packet is not another strike.
                     if (oldSkill.chargeMaxF <= 0 || oldSkill.chargeF > 0) return;
                     lock (Sync) clientQueuedOldSkillMarkers.Remove(mob);
+                    if (IsJavelinSkill(mob, normalizedSkillId))
+                    {
+                        // A few frames of local cooldown can otherwise suppress
+                        // the entire telegraph of a consecutive throw.
+                        PrepareJavelinReplay(charged);
+                        return;
+                    }
                     if (mob is dc.en.mob.Pitcher pitcher && normalizedSkillId == "throwHardy")
                     {
                         TryPrepareMushroomThrow(pitcher, intent.Data);

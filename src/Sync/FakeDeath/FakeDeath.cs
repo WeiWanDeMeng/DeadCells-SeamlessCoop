@@ -871,6 +871,13 @@ namespace SeamlessCoop
 
         private static void RestoreReviveHealth(Hero hero)
         {
+            // Returning from spectating can bring the body back on screen while
+            // the hero is still hidden. Vanilla hides the tip then and won't
+            // revisit it when only the hero's visibility changes. A cursed
+            // hit may leave more than half HP, so restore it before the heal check.
+            if (hero.curseCounter > 0 && hero.curseLabel is { destroyed: false, visible: false } label)
+                label.show();
+
             int target = Math.Max(1, (hero.maxLife + 1) / 2);
             if (hero.life >= target) return;
             try { hero.heal(target - hero.life); } catch { }
@@ -1119,7 +1126,8 @@ namespace SeamlessCoop
             _localDownedAnchorY = 0;
             _lastLocalDamageWasEnvironmental = false;
             _lastLocalDamageContextTicks = 0;
-            RestoreLocalHeroAfterDown(me);
+            var hero = GetLiveLocalHero();
+            RestoreLocalHeroAfterDown(hero);
             _rescueKeyHeld = false;
             ResetSafeReviveAnchorHistory(string.Empty);
             ClearReviveHints();
@@ -1138,16 +1146,16 @@ namespace SeamlessCoop
                 }
             }
 
-            if (unlockLocalHero && me != null)
+            if (unlockLocalHero && hero != null)
             {
-                try { me.cancelSkillControlLock(); } catch { }
-                try { me.unlockControls(); } catch { }
-                try { me._targetable = true; } catch { }
+                try { hero.cancelSkillControlLock(); } catch { }
+                try { hero.unlockControls(); } catch { }
+                try { hero._targetable = true; } catch { }
             }
 
-            if (sendNetworkUpState && wasFakeDead && _net != null && _netRole != NetRole.None)
+            if (sendNetworkUpState && wasFakeDead && hero != null && _net != null && _netRole != NetRole.None)
             {
-                try { _net.SendPlayerDownState(false, me?.spr?.x ?? 0, me?.spr?.y ?? 0, GetCurrentLevelId()); } catch { }
+                try { _net.SendPlayerDownState(false, hero.spr?.x ?? 0, hero.spr?.y ?? 0, GetCurrentLevelId()); } catch { }
             }
 
             if (wasFakeDead || hadRemoteDowned)

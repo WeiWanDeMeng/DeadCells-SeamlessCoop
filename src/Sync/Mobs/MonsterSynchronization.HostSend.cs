@@ -566,6 +566,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private void Hook_OldMobSkill_execute(Hook_OldMobSkill.orig_execute orig, OldMobSkill self, double? a)
         {
+            if (!CanUseAttack(self, self.owner)) return;
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
@@ -610,6 +611,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
+            if (ownerMob != null && !CanUseAttack(self, ownerMob)) return false;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return false;
 
@@ -661,6 +663,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
+            if (ownerMob != null && !CanUseAttack(self, ownerMob)) return;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return;
 
@@ -725,6 +728,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private bool Hook_OldMobSkill_prepareOnOwnerTarget(Hook_OldMobSkill.orig_prepareOnOwnerTarget orig, OldMobSkill self, bool? data, int? e)
         {
+            if (!CanUseAttack(self, self.owner)) return false;
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
@@ -768,6 +772,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private void Hook_Mob_queueAttack(Hook_Mob.orig_queueAttack orig, Mob self, OldMobSkill a, bool requiresTargetInArea, int? data)
         {
+            if (!CanUseAttack(a, a?.owner, self)) return;
             var net = LobbySession.NetRef;
             if (IsClient(net) && IsSyncMob(self) && !IsClientNetworkQueuedAttackAllowed(self))
                 return;
@@ -868,6 +873,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private void Hook_MobSkill_execute(Hook_MobSkill.orig_execute orig, MobSkill self, double? ratio)
         {
+            if (!CanUseAttack(self, self.owner)) return;
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))

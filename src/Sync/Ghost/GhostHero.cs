@@ -149,14 +149,17 @@ namespace SeamlessCoop
                     failures.Add(ex);
                 }
 
-                if (level != null)
+                // Entity.dispose removes itself from entitiesGC and clears cd.
+                // Complete the matching unregister here, even for a paused room.
+                // Draining the whole level's GC would also dispose unrelated
+                // attackers while their skill callbacks may still be running.
+                try
                 {
-                    try { level.runEntitiesGC(); } catch { }
-                    try { RemoveKingFromLevelCollections(level, k); } catch { }
+                    if (k.destroyed && k.cd != null) k.dispose();
                 }
-                else
+                finally
                 {
-                    try { k.dispose(); } catch { }
+                    if (level != null) RemoveKingFromLevelCollections(level, k);
                 }
             }
             catch (Exception ex)

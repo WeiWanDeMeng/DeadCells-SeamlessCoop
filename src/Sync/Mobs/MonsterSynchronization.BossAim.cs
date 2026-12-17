@@ -117,7 +117,7 @@ public partial class MobsSynchronization
         Hook_TimeKeeper.behaviourAi += RunTimeKeeperAi;
         Hook_Mob.hasSkillCharging += CheckTimeKeeperMovement;
         Hook_OldMobSkill.prepare += PrepareScriptedSkill;
-        Hook_OldSkill.interrupt += InterruptArcherShot;
+        Hook_OldSkill.interrupt += InterruptOldSkill;
         Hook_HandBase.updateStomp += AimGiantStomp;
         Hook_Medusa.tryStopFrenzyAttack += CheckMedusaFrenzy;
         Hook_AmazonTactic.getShootingTarget += (orig, archer) =>
@@ -349,6 +349,7 @@ public partial class MobsSynchronization
 
     private static bool PrepareScriptedSkill(Hook_OldMobSkill.orig_prepare orig, OldMobSkill skill, int? data)
     {
+        if (!CanUseAttack(skill, skill.owner)) return false;
         if (LobbySession.NetRef is not { HasRemote: true } net) return orig(skill, data);
         if (skill.owner is Mob owner && skill.id?.ToString() is { Length: > 0 } action)
         {
@@ -391,8 +392,13 @@ public partial class MobsSynchronization
         return orig(skill, data);
     }
 
-    private static void InterruptArcherShot(Hook_OldSkill.orig_interrupt orig, OldSkill skill)
+    private static void InterruptOldSkill(Hook_OldSkill.orig_interrupt orig, OldSkill skill)
     {
+        if (skill.destroyed || (skill.owner is Mob owner && !CanUseAttack(skill, owner)))
+        {
+            skill.resetCharge();
+            return;
+        }
         if (LobbySession.NetRef is not { HasRemote: true } ||
             skill.owner is not AmazonTactic archer || skill.id?.ToString() != "shoot" ||
             (archer.amazonTargetFxBig != null && archer.amazonTargetFxMedium != null &&

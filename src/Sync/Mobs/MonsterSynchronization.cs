@@ -595,6 +595,25 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_Mob.contactAttack += Hook_Mob_contactAttack;
             Hook_Mob.onTouch += Hook_Mob_onTouch;
             Hook_Mob.queueAttack += Hook_Mob_queueAttack;
+            Hook_OldMobSkill.update += (orig, skill) =>
+            {
+                if (CanTickAttack(skill, skill.owner)) orig(skill);
+            };
+            Hook_MobSkill.update += (orig, skill) =>
+            {
+                if (CanTickAttack(skill, skill.owner)) orig(skill);
+            };
+            Hook_MobSkill.prepare += (orig, skill, data) =>
+                CanUseAttack(skill, skill.owner) && orig(skill, data);
+            Hook_Skill.interrupt += (orig, skill) =>
+            {
+                if (skill is MobSkill && !CanUseAttack(skill, skill.owner))
+                {
+                    skill.resetCharge();
+                    return;
+                }
+                orig(skill);
+            };
             Hook_OldSkill.prepare += Hook_OldSkill_prepare;
             Hook_OldSkill.execute += Hook_OldSkill_execute;
             InstallCombatViewHooks();
@@ -611,6 +630,29 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // for one boss cannot prevent the generic hooks above from being active.
             BeholderArenaSync.InstallHooks();
         }
+
+        // Skills are children of Game, so they can still tick while a room is
+        // hidden. Both mob skill implementations read owner.cd.fastCheck BEFORE
+        // the base skill checks owner.destroyed. A despawn can leave life > 0.
+        private static bool CanTickAttack(dc.libs.Process skill, Entity? owner)
+        {
+            if (skill.destroyed || owner == null || owner.destroyed)
+            {
+                // A later cinematic calls interruptSkills even for entries still
+                // in the mob's list after Process.dispose cleared their callbacks.
+                // Reset the wind-up without firing any of those callbacks.
+                if (skill is OldMobSkill old) old.resetCharge();
+                else if (skill is MobSkill current) current.resetCharge();
+                skill.destroyed = true;
+                return false;
+            }
+            // During initialization the cooldown may only become ready later.
+            return owner.cd?.fastCheck != null;
+        }
+
+        private static bool CanUseAttack(dc.libs.Process? skill, Entity? owner, Mob? expected = null) =>
+            skill is { destroyed: false } && owner is { destroyed: false, cd.fastCheck: not null } &&
+            (expected == null || WorldSync.SameRuntimeObject(owner, expected));
 
         void IOnFrameUpdate.OnFrameUpdate(double dt)
         {

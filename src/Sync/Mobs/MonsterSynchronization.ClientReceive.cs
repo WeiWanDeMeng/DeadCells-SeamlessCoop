@@ -1117,7 +1117,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var skillId = attack.SkillId;
             var data = attack.Data;
             int targetUserId = attack.TargetUserId;
-            if (mob == null || mob.destroyed || IsPendingReplicaDeath(mob) || PlayingMushroomIntro(mob) ||
+            if (mob == null || mob.destroyed || mob.cd?.fastCheck == null ||
+                IsPendingReplicaDeath(mob) || PlayingMushroomIntro(mob) ||
                 OwnsOutro(mob) || clientCompletedAuthoritativeBossDeaths.Contains(mob) || string.IsNullOrWhiteSpace(skillId))
                 return;
 
@@ -1332,7 +1333,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     return;
                 }
                 var oldSkill = mob.getOldSkill(skillId) as OldMobSkill;
-                if (oldSkill == null)
+                if (oldSkill == null || !CanUseAttack(oldSkill, oldSkill.owner, mob))
                     return;
 
                 if (TryGetChargingOldSkillId(mob, out var chargingOldSkillId))
@@ -1370,6 +1371,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         oldSkill.prepare(nativeData);
                 }
 
+                // An instant prepare can remove the attacker or replace its
+                // skills. Never forward the old callback to the replacement.
+                if (!CanUseAttack(oldSkill, oldSkill.owner, mob)) return;
                 if (hostRelease)
                     ReplayBossRelease(mob, normalizedSkillId, oldSkill, intent.Data, intent.AttackDir);
                 else
@@ -1514,7 +1518,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         return;
 
                     var chargingSkill = mob.getChargingNewSkill() as MobSkill;
-                    if (chargingSkill == null)
+                    if (chargingSkill == null || !CanUseAttack(chargingSkill, chargingSkill.owner, mob))
                         return;
 
                     RegisterClientNetworkAttackExecuted(mob);
@@ -1535,7 +1539,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 var skillId = normalizedSkillId.AsHaxeString();
                 var skill = mob.getSkill(skillId) as MobSkill;
-                if (skill == null)
+                if (skill == null || !CanUseAttack(skill, skill.owner, mob))
                     return;
 
                 skill.prepare(intent.Data);
@@ -1571,7 +1575,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     return;
 
                 var oldSkill = mob.getOldSkill(haxeSkillId) as OldMobSkill;
-                if (oldSkill == null)
+                if (oldSkill == null || !CanUseAttack(oldSkill, oldSkill.owner, mob))
                     return;
 
                 WithClientNetworkQueuedAttackContext(mob, () =>
@@ -1587,7 +1591,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private static void TryInvokeOldSkillChargeComplete(OldSkill oldSkill)
         {
-            if (oldSkill == null)
+            if (oldSkill == null || !CanUseAttack(oldSkill, oldSkill.owner))
                 return;
 
             try
@@ -1646,7 +1650,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     return false;
 
                 oldSkill = mob.getOldSkill(skillId) as OldSkill;
-                return oldSkill != null;
+                return oldSkill != null && CanUseAttack(oldSkill, oldSkill.owner, mob);
             }
             catch
             {

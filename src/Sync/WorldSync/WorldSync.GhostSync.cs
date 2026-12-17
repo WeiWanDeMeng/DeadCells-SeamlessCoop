@@ -1438,9 +1438,7 @@ namespace SeamlessCoop
             if (client != null)
             {
                 try { client.PrepareForNetworkTransition(); } catch { }
-                client.destroy();
-                client.dispose();
-                client.disposeGfx();
+                GhostHero.DisposeKingRuntime(client);
             }
             clients[slot] = null!;
             clientLastBodyAnims[slot] = null;

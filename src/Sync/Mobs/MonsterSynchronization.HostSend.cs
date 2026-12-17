@@ -607,6 +607,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // target. Replaying execute again would hit the same platform twice.
             if (ownerMob is dc.en.mob.boss.DookuBeast && IsBeastLaser(skillId)) return;
             TrySendHostMobAttack(ownerMob, OldSkillChargeCompletePacketPrefix + skillId, false, null);
+            // A charge that starts against a wall can also finish in this
+            // physics step, before the first postUpdate observation.
+            if (skillId == "shieldCharge") ObserveHostContact(ownerMob);
         }
 
         private bool Hook_OldSkill_prepare(Hook_OldSkill.orig_prepare orig, OldSkill self, int? data)
@@ -617,9 +620,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return false;
 
+            if (self is not OldMobSkill && ownerMob != null && net is { HasRemote: true, IsAlive: true } &&
+                self?.id?.ToString() is { } move && IsHostMovement(ownerMob, move) && IsSyncMob(ownerMob) &&
+                (!net.IsHost || !CanPrepareMovement(ownerMob, move))) return false;
+
             if (ownerMob is dc.en.mob.boss.TimeKeeper keeper && net is { HasRemote: true } &&
                 self?.id?.ToString() == "shuriken" && !HasShurikenTarget(keeper))
                 return false;
+
+            if (WorldSession != null && ownerMob is dc.en.mob.Boss && self is not OldMobSkill &&
+                IsContactSkill(ownerMob, self?.id?.ToString()))
+            {
+                if (IsClient(net) && !IsClientNetworkAttackReplayAllowed(ownerMob)) return false;
+                if (ownerMob is dc.en.mob.boss.Collector collector &&
+                    WorldSync.SameRuntimeObject(collector.throwBombSkill, self) &&
+                    !HasBombTarget(collector)) return false;
+            }
 
             // Avoid starting an independent volley while the replica's
             // behaviour tree wakes up during the arena opening.
@@ -657,7 +673,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             Entity? explicitTarget = null;
             try { explicitTarget = ownerMob.aTarget; } catch { }
-            TrySendHostMobAttack(ownerMob, OldSkillPreparePacketPrefix + skillId, false, data, explicitTarget);
+            TrySendHostMobAttack(ownerMob, OldSkillPreparePacketPrefix + ContactName(ownerMob, self, skillId), false, data, explicitTarget);
             return true;
         }
 
@@ -667,6 +683,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var ownerMob = self?.owner as Mob;
             if (ownerMob != null && !CanUseAttack(self, ownerMob)) return;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
+                return;
+
+            if (WorldSession is { IsHost: false } && ownerMob is dc.en.mob.Boss && self is not OldMobSkill &&
+                IsContactSkill(ownerMob, self?.id?.ToString()) && !WorldSync.SameRuntimeObject(self, _bossRelease))
                 return;
 
             if (net is { IsAlive: true, HasRemote: true } && ownerMob is dc.en.mob.boss.TimeKeeper keeper &&
@@ -725,7 +745,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!IsHost(net))
                 return;
 
-            TrySendHostMobAttack(ownerMob, OldSkillExecutePacketPrefix + skillId, false, null);
+            // The bomb itself sends the frozen landing cell after the throw.
+            if (ownerMob is dc.en.mob.boss.Collector bomber && WorldSync.SameRuntimeObject(bomber.throwBombSkill, self))
+                return;
+            TrySendHostMobAttack(ownerMob, OldSkillExecutePacketPrefix + ContactName(ownerMob, self, skillId), false, null);
         }
 
         private bool Hook_OldMobSkill_prepareOnOwnerTarget(Hook_OldMobSkill.orig_prepareOnOwnerTarget orig, OldMobSkill self, bool? data, int? e)
@@ -768,8 +791,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             Entity? explicitTarget = null;
             try { explicitTarget = ownerMob.aTarget; } catch { }
-            // The snake also calls prepare directly. Its inner hook already sent the cue.
-            if (!IsJavelinSkill(ownerMob, skillId))
+            // Some AI calls prepare directly. Its inner hook already sent the cue.
+            if (!SendsDirectCue(ownerMob, skillId))
                 TrySendHostMobAttack(ownerMob, OldSkillPreparePacketPrefix + skillId, false, e, explicitTarget);
             return true;
         }

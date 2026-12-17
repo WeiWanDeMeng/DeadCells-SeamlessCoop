@@ -18,31 +18,11 @@ public partial class MobsSynchronization
     private static bool IsJavelinSkill(Mob owner, string id) =>
         owner is JavelinSnake && id is "javelinThrow" or "teleport";
 
-    private static void PrepareJavelinReplay(OldMobSkill skill)
-    {
-        // prepare() alone skips the native selection of the hit area. Force
-        // the normal fallback area when the hero has already moved away.
-        skill.resetCoolDown();
-        if (!TryPrepareClientOldSkillOnOwnerTarget(skill, true, null)) skill.prepare(null);
-    }
-
     private static bool HasJavelin(JavelinSnake snake) =>
         !snake.destroyed && snake._level != null &&
         snake.stuckInGroundJavelin is { destroyed: false } ammo &&
         WorldSync.SameRuntimeObject(ammo.fromMob, snake) &&
         WorldSync.SameRuntimeObject(ammo._level, snake._level);
-
-    private static bool RefreshJavelinTarget(JavelinSnake snake)
-    {
-        bool Present(dc.Entity? target) => target is { destroyed: false } &&
-            WorldSync.SameRuntimeObject(snake._level, target._level) &&
-            (!IsKnownPlayerEntity(target) || IsPreservablePlayerCombatTargetForMob(snake, target));
-        if (Present(snake.aTarget)) return true;
-        if (snake.aTarget != null) snake.setAttackTarget(null);
-        if (!Present(snake.nemesisTarget)) snake.nemesisTarget = null;
-        TryAssignHostAttackTarget(snake, nextStrike: true);
-        return Present(snake.aTarget);
-    }
 
     private static void InstallJavelinSkills(Hook_JavelinSnake.orig_initSkills orig, JavelinSnake snake)
     {
@@ -51,37 +31,7 @@ public partial class MobsSynchronization
         var warp = snake.getOldSkill("teleport".AsHaxeString());
         if (shot == null || warp == null) return;
 
-        // Vanilla snapshots aTarget during the wind-up and resets the point
-        // on release. A replica may be seeing a later frame of a falling hero.
-        if (shot.dynOnChargeStart is { } begin)
-            shot.dynOnChargeStart = () =>
-            {
-                // A previous interrupted cast never ran the release reset.
-                if (WorldSession is { IsHost: true }) snake.hasJavelinTarget = false;
-                begin.Invoke();
-            };
-        if (shot.dynOnCharging is { } aim)
-            shot.dynOnCharging = progress =>
-            {
-                if (WorldSession is { } net)
-                {
-                    if (!net.IsHost) return;
-                    if (!snake.hasJavelinTarget && !RefreshJavelinTarget(snake))
-                    {
-                        shot.interrupt();
-                        return;
-                    }
-                }
-                aim.Invoke(progress);
-            };
-        if (shot.dynOnChargeComplete is { } launch)
-            shot.dynOnChargeComplete = () =>
-            {
-                if (WorldSession is { } net &&
-                    ((!net.IsHost && !WorldSync.SameRuntimeObject(shot, _bossRelease)) ||
-                     !snake.hasJavelinTarget || snake.destroyed || snake._level == null)) return;
-                launch.Invoke();
-            };
+        GuardAimedThrow(snake, shot, () => snake.hasJavelinTarget, () => snake.hasJavelinTarget = false);
 
         // All three native callbacks dereference the planted spear. It may
         // disappear during charge, e.g. on a fatal fall or room change.
@@ -107,27 +57,9 @@ public partial class MobsSynchronization
                     ((!net.IsHost && !WorldSync.SameRuntimeObject(warp, _bossRelease)) ||
                      !HasJavelin(snake))) return;
                 // Facing is chosen at arrival, independently of the frozen aim.
-                if (WorldSession is { IsHost: true }) RefreshJavelinTarget(snake);
+                if (WorldSession is { IsHost: true }) RefreshWeaponTarget(snake);
                 arrive.Invoke();
             };
-    }
-
-    private static bool IsActiveJavelin(dc.Entity entity) =>
-        entity is Javelin { destroyed: false, parent: JavelinSnake { destroyed: false, life: > 0 } snake } &&
-        WorldSync.SameRuntimeObject(snake.currentJavelinBullet, entity) &&
-        WorldSync.SameRuntimeObject(snake._level, entity._level);
-
-    // A suspended room normally discards new projectiles to avoid replaying
-    // a volley on return. This projectile is also the snake's destination.
-    // Step its native physics on its original layer, once per remote tick.
-    private static void StepRemoteJavelin(JavelinSnake snake, int steps)
-    {
-        if (snake.currentJavelinBullet is not { } bullet || !IsActiveJavelin(bullet)) return;
-        PromoteMobToSyncVisibleState(bullet);
-        bullet.preUpdate();
-        for (int i = 0; i < steps && !bullet.destroyed; i++)
-            if (bullet.canUpdate()) bullet.fixedUpdate();
-        if (!bullet.destroyed) bullet.postUpdate();
     }
 
     private sealed class JavelinFlight
@@ -149,9 +81,6 @@ public partial class MobsSynchronization
     private static int _nextJavelin;
     private static readonly ConditionalWeakTable<JavelinSnake, JavelinFlight> JavelinFlights = new();
 
-    private static int JavelinCell(int x, int y) =>
-        x is >= 0 and <= 32767 && y is >= 0 and <= 65535 ? (x << 16) | y : 0;
-
     private static bool EncodeJavelin(JavelinSnake snake, string cue, ref int data)
     {
         switch (cue)
@@ -159,7 +88,7 @@ public partial class MobsSynchronization
             case JavelinRelease:
                 // Read the projectile's frozen world point, not the current victim.
                 if (snake.currentJavelinBullet is not { destroyed: false, target: { } point }) return false;
-                data = JavelinCell((int)(point.x / MobFoot.Cell), (int)(point.y / MobFoot.Cell));
+                data = SkillCell((int)(point.x / MobFoot.Cell), (int)(point.y / MobFoot.Cell));
                 if (data <= 0) return false;
                 var flight = JavelinFlights.GetOrCreateValue(snake);
                 flight.Sequence = ++_nextJavelin;
@@ -172,11 +101,11 @@ public partial class MobsSynchronization
                 return true;
             case JavelinWarpStart:
                 if (!HasJavelin(snake)) return false;
-                data = JavelinCell(snake.stuckInGroundJavelin.cx, snake.stuckInGroundJavelin.cy);
+                data = SkillCell(snake.stuckInGroundJavelin.cx, snake.stuckInGroundJavelin.cy);
                 return data > 0;
             case JavelinWarp:
                 if (snake.javelinAndTeleportPhase || snake.stuckInGroundJavelin != null) return false;
-                data = JavelinCell(snake.cx, snake.cy);
+                data = SkillCell(snake.cx, snake.cy);
                 JavelinFlights.GetOrCreateValue(snake).Cell = 0;
                 ForceEnemyState(snake);
                 return data > 0;
@@ -213,7 +142,7 @@ public partial class MobsSynchronization
             return;
         }
         if (flight.Cell == 0 || snake.currentJavelinBullet is { destroyed: false }) return;
-        int cell = HasJavelin(snake) ? JavelinCell(snake.stuckInGroundJavelin.cx, snake.stuckInGroundJavelin.cy) : 0;
+        int cell = HasJavelin(snake) ? SkillCell(snake.stuckInGroundJavelin.cx, snake.stuckInGroundJavelin.cy) : 0;
         if (cell == flight.Cell) return;
         if (cell > 0 && flight.Cell < 0)
         {

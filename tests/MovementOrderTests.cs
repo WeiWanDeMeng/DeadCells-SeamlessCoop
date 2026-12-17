@@ -1,0 +1,41 @@
+using SeamlessCoop.Mobs.MobsSynchronization;
+using Xunit;
+
+namespace SeamlessCoop.ProtocolReplay.Tests;
+
+public class MovementOrderTests
+{
+    private static NetNode.MobAttack Cue(int sequence, string id = "@oldcc:anchorThrow") =>
+        new(12, id, false, (42 << 16) | 21, 803, 504, 2, generation: 7, attackSeq: sequence);
+
+    [Theory]
+    [InlineData(150, 12, 7, true)]
+    [InlineData(220, 12, 7, true)]
+    [InlineData(221, 12, 7, false)]
+    [InlineData(20, 13, 7, false)]
+    [InlineData(20, 12, 8, false)]
+    public void NearbyReleaseRequiresSameLiveActorAndExpires(int delay, int index, int generation, bool expected)
+    {
+        var order = new MovementOrder();
+        Assert.False(order.Accept(Cue(10), 1000, 220));
+        Assert.Equal(expected, order.Take(1000 + delay, index, generation).HasValue);
+        Assert.Null(order.Take(1000 + delay, 12, 7));
+        Assert.False(order.Accept(Cue(10), 1500, 0));
+    }
+
+    [Fact]
+    public void ReleaseSupersedesWindupAndCannotReplayAfterLanding()
+    {
+        var order = new MovementOrder();
+        Assert.False(order.Accept(Cue(10, "@oldprep:anchorThrow"), 0, 450));
+        Assert.False(order.Accept(Cue(11), 110, 220));
+        Assert.False(order.Accept(Cue(10, "@oldprep:anchorThrow"), 180, 450));
+        Assert.Equal(11, order.Take(200, 12, 7)?.AttackSeq);
+        Assert.False(order.Accept(Cue(12), 350, 220));
+        Assert.True(order.Accept(Cue(13, "@anchor:land"), 440, 0));
+        Assert.Null(order.Take(460, 12, 7));
+        Assert.False(order.Accept(Cue(12), 500, 0));
+        Assert.True(order.Accept(Cue(14, "@jump:land"), 730, 0));
+        Assert.False(order.Accept(Cue(14, "@jump:land"), 740, 0));
+    }
+}

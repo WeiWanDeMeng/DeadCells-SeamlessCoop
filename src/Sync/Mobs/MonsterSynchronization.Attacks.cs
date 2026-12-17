@@ -125,7 +125,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!TryGetCurrentLevelIdentityToken(out var identityToken))
                 return;
 
-            var targetEntity = skillId == GolemPull ? explicitTarget : ResolveMobAttackTargetEntity(mob, explicitTarget);
+            var targetEntity = skillId == GolemPull ? explicitTarget :
+                mob is dc.en.mob.Golem && skillId == OldSkillPreparePacketPrefix + "teleport" ? mob.nemesisTarget :
+                ResolveMobAttackTargetEntity(mob, explicitTarget);
 
             var targetUserId = ResolveHostTargetUserId(targetEntity, net!.id);
 
@@ -134,6 +136,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var dir = NormalizeDir(mob.dir);
             var reqTarget = requiresTargetInArea ? 1 : 0;
             var dataVal = data ?? 0;
+            if (mob is dc.en.mob.AnchorGuy sailor && skillId == AnchorRelease && !EncodeAnchor(sailor, ref dataVal)) return;
+            if (!EncodeMovement(mob, skillId, ref dataVal)) return;
             if (mob is dc.en.mob.JavelinSnake snake && !EncodeJavelin(snake, skillId, ref dataVal)) return;
             if (mob is dc.en.mob.Pitcher pitcher &&
                 skillId is OldSkillPreparePacketPrefix + "throwHardy" or MushroomRelease)
@@ -162,7 +166,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // A guest can stop only the specific javelin it collided with.
             var attackSeq = mob is dc.en.mob.JavelinSnake launcher && skillId == JavelinRelease
                 ? JavelinFlights.GetOrCreateValue(launcher).Sequence
-                : skillId == FocusEvent ? 0 : NextHostBossAttackSeq(mob);
+                : skillId == FocusEvent ? 0 : NextCueSequence(mob, skillId);
             var attackEvent = $"attack|{encodedSkill}|0|0|{reqTarget}|{dataVal}|{targetUserId}|{dir}|{attackSeq}";
             var mobType = BuildMobStateTypeSignature(mob);
             var update = new NetNode.MobEventUpdate(mobSyncId, x, y, dir, SingleEvent(attackEvent), mobType, identityToken);

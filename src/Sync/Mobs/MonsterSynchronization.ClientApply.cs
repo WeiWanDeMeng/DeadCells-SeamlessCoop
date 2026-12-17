@@ -216,6 +216,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (boss == null)
                 return;
 
+            // A reliable dash release can overtake the last stationary snapshot.
+            // TimeKeeper.fixedUpdate treats dx == 0 as the end of the attack.
+            // Keep the native motion until the first sample travelling with
+            // this leg, or the matching stop from the host.
+            if (boss is dc.en.mob.boss.TimeKeeper { isDashing: true } &&
+                target.Dx * boss.dir <= 0 && !target.ForceVerticalPositionSnap)
+                return;
+
             var hasGravity = true;
             try { hasGravity = boss.hasGravity; } catch { }
             var networkAttackActive = IsClientNetworkAttackActive(boss);

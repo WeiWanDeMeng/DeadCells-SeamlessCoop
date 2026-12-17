@@ -1125,7 +1125,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
         }
 
-        private static void TryQueueClientMobAttack(Mob mob, NetNode.MobAttack attack)
+        private static void TryQueueClientMobAttack(Mob mob, NetNode.MobAttack attack, bool afterWake = false)
         {
             var skillId = attack.SkillId;
             var data = attack.Data;
@@ -1135,6 +1135,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 OwnsOutro(mob) || clientCompletedAuthoritativeBossDeaths.Contains(mob) || string.IsNullOrWhiteSpace(skillId))
                 return;
 
+            if (skillId == ContactChange)
+            {
+                ReceiveContactChange(mob, attack);
+                return;
+            }
             if (skillId == GolemPull)
             {
                 if (mob is dc.en.mob.Golem golem) ReceiveGolemPull(golem, targetUserId, data);
@@ -1171,6 +1176,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (mob is dc.en.mob.Boss { ready: false } && WorldSync.IsLocalBossIntroCineActive())
                 return;
 
+            if (ReceiveMovementOrAnchor(mob, attack, afterWake)) return;
             if (mob is dc.en.mob.boss.Dooku or dc.en.mob.boss.DookuBeast &&
                 !ApplyDraculaState(mob, skillId, ref data)) return;
             if (mob is dc.en.mob.boss.giant.HandBase hand && IsGiantVolley(skillId))
@@ -1224,19 +1230,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 intent = new ClientMobAttackIntent(skillId, intent.RequiresTargetInArea, null,
                     intent.TargetUserId, intent.AttackDir);
             }
-            // Skip other teleport-class skills (e.g. Mage360 aggrTeleport). Their vanilla
-            // implementation defers post-arrival logic that reads the target's grid coords
-            // (.cx) frames after prepare() returns - outside any try/catch we can place - and
-            // on replayed copies the target reference is not guaranteed across the wind-up.
-            // Confirmed via trace: route=oldSkillPrepare skillId=@oldprep:aggrTeleport logged
-            // immediately before the Null access .cx fatal. The teleport's position change
-            // still arrives via move snapshots; only the local wind-up VFX is dropped.
-            else if (skillId.IndexOf("teleport", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                MobSyncTrace.LogClientAttackRoute("skipped_teleport_" + traceRoute, traceSyncId, skillId);
-                return;
-            }
-
+            if (TryReplayContactSkill(mob, intent)) return;
             var action = OldSkillAction(skillId);
             if (mob is dc.en.mob.Spinner spinner && action == "spin" && !CanStartSpin(spinner)) return;
             if (mob is dc.en.mob.Pitcher && action == "grabHardy") return;
@@ -1395,7 +1389,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         if (!TryPrepareMushroomThrow(pitcher, intent.Data)) return;
                     }
                     else if (normalizedSkillId == "rotor") PrepareRotor(oldSkill, intent.Data);
-                    else if (IsJavelinSkill(mob, normalizedSkillId)) PrepareJavelinReplay(oldSkill);
+                    else if (IsLinkedWeapon(mob, normalizedSkillId)) PrepareWeaponReplay(oldSkill);
                     else if (UsesDirectPrepare(mob, normalizedSkillId) ||
                              !TryExecuteClientOldSkillNativeLike(oldSkill, nativeData))
                         oldSkill.prepare(nativeData);
@@ -1501,11 +1495,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     // Its trailing prepare packet is not another strike.
                     if (oldSkill.chargeMaxF <= 0 || oldSkill.chargeF > 0) return;
                     lock (Sync) clientQueuedOldSkillMarkers.Remove(mob);
-                    if (IsJavelinSkill(mob, normalizedSkillId))
+                    if (IsLinkedWeapon(mob, normalizedSkillId))
                     {
                         // A few frames of local cooldown can otherwise suppress
                         // the entire telegraph of a consecutive throw.
-                        PrepareJavelinReplay(charged);
+                        PrepareWeaponReplay(charged);
                         return;
                     }
                     if (mob is dc.en.mob.Pitcher pitcher && normalizedSkillId == "throwHardy")

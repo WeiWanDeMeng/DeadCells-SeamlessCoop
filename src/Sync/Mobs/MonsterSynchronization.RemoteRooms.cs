@@ -1,5 +1,7 @@
 using dc;
 using dc.en;
+using dc.en.bu;
+using dc.en.mob;
 using dc.pr;
 using SeamlessCoop.Ghost.GhostBase;
 
@@ -85,7 +87,7 @@ public partial class MobsSynchronization
             }
             if (entity is not Entity { destroyed: false, parent: Mob } shot ||
                 shot is not (Bullet or Grenade)) continue;
-            if (IsActiveJavelin(shot)) continue;
+            if (IsOwnedWeapon(shot)) continue;
             if (capture) shots.Existing.Add(shot);
             else if (!shots.Existing.Contains(shot)) shot.destroy();
         }
@@ -157,11 +159,44 @@ public partial class MobsSynchronization
         }
     }
 
+    // The owner needs its projectile back, even when the host is on another
+    // floor. Only the exact live instance can advance with the remote mob.
+    private static bool IsOwnedWeapon(Entity entity)
+    {
+        if (entity.destroyed) return false;
+        Mob? owner = entity switch
+        {
+            Javelin { parent: JavelinSnake snake } when WorldSync.SameRuntimeObject(snake.currentJavelinBullet, entity) => snake,
+            Anchor { owner: AnchorGuy sailor } when WorldSync.SameRuntimeObject(sailor.anchorBullet, entity) => sailor,
+            AnchorAmmo { fromMob: { } sailor } when WorldSync.SameRuntimeObject(sailor.anchorAmmo, entity) => sailor,
+            MobThrowingAxe { parent: AxeThrower thrower } when WorldSync.SameRuntimeObject(thrower.mainAxe, entity) => thrower,
+            _ => null
+        };
+        return owner is { destroyed: false, life: > 0 } && WorldSync.SameRuntimeObject(owner._level, entity._level);
+    }
+
+    private static void StepRemoteWeapon(Mob owner, int steps)
+    {
+        Entity? weapon = owner switch
+        {
+            JavelinSnake snake => snake.currentJavelinBullet,
+            AnchorGuy sailor => (Entity?)sailor.anchorBullet ?? sailor.anchorAmmo,
+            AxeThrower thrower => thrower.mainAxe,
+            _ => null
+        };
+        if (weapon == null || !IsOwnedWeapon(weapon)) return;
+        PromoteMobToSyncVisibleState(weapon);
+        weapon.preUpdate();
+        for (int i = 0; i < steps && !weapon.destroyed; i++)
+            if (weapon.canUpdate()) weapon.fixedUpdate();
+        if (!weapon.destroyed) weapon.postUpdate();
+    }
+
     // Vanilla calls updateCulling part way through preUpdate and would undo
     // the preceding wake, interrupting AI and skills on every off-screen tick.
     private static void UpdateFightingMobCulling(Hook_Entity.orig_updateCulling orig, Entity entity)
     {
-        if (_steppingRemoteRoom && IsActiveJavelin(entity))
+        if (_steppingRemoteRoom && IsOwnedWeapon(entity))
         {
             PromoteMobToSyncVisibleState(entity);
             return;
@@ -219,8 +254,7 @@ public partial class MobsSynchronization
                 for (int i = 0; i < steps && !mob.destroyed && mob.life > 0; i++)
                     if (mob.canUpdate()) mob.fixedUpdate();
                 if (!mob.destroyed && mob.life > 0) mob.postUpdate();
-                if (mob is dc.en.mob.JavelinSnake { destroyed: false, life: > 0 } snake)
-                    StepRemoteJavelin(snake, steps);
+                if (!mob.destroyed && mob.life > 0) StepRemoteWeapon(mob, steps);
             }
         }
         finally

@@ -569,6 +569,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_Level.onDispose += Hook_Level_onDispose;
 
             InstallBossAimHooks();
+            InstallBossContact();
             InstallBossLevels();
             InstallTickEntrances();
             dc.en.deco.Hook_CollectorAddDoor.open += OpenCollectorAddDoor;
@@ -623,6 +624,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             dc.en.mob.Hook_Golem.initSkills += InstallGolemPull;
             dc.en.mob.Hook_JavelinSnake.initSkills += InstallJavelinSkills;
             dc.en.mob.Hook_JavelinSnake.postUpdate += TrackJavelinFlight;
+            dc.en.mob.Hook_AnchorGuy.initSkills += InstallAnchorSkills;
+            dc.en.mob.Hook_AnchorGuy.postUpdate += TrackAnchor;
+            dc.en.mob.Hook_OrbLauncher.initSkills += InstallOrbLaunch;
+            dc.en.mob.Hook_Blobby.initSkills += InstallBurrow;
+            dc.tool.skill.mobSkill.Hook_TeleJump.updateJump += TrackJumpLanding;
             Hook_OldMobSkill.prepareOnOwnerTarget += Hook_OldMobSkill_prepareOnOwnerTarget;
             Hook_OldMobSkill.execute += Hook_OldMobSkill_execute;
             Hook_MobSkill.execute += Hook_MobSkill_execute;
@@ -1366,6 +1372,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (IsPendingReplicaDeath(self))
                         return;
 
+                    if (self is dc.en.mob.AnchorGuy or dc.en.mob.OrbLauncher or dc.en.mob.AxeThrower)
+                        ReplayWeaponOnWake(self);
                     DrawPendingHit(self);
                     ObserveClientMobForDirtyQueue(self);
                     ApplyClientAnimationStateBeforeUpdate(self);
@@ -1379,6 +1387,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             orig(self);
             if (IsSyncMob(self))
             {
+                ObserveHostContact(self);
                 if (self.elite) KeepEliteGuardInside(self);
                 if (self is dc.en.mob.boss.Beholder eye && BeholderArenaSync.ObserveVulnerability(eye))
                     ForceEnemyState(eye);

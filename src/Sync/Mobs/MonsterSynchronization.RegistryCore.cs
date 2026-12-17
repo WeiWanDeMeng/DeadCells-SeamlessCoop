@@ -577,6 +577,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             s_clientMobTombstonesBySyncId.Clear();
             s_clientMobLifecycle.Clear();
             s_hostRemovals.Clear();
+            ClearHunts();
+            HostScissors.Clear();
+            ClientCuts.Clear();
+            PendingPromotionLoot.Clear();
             s_hostSummons.Clear();
             s_earlyMobDeaths.Clear();
             s_unboundSpawnPositions.Clear();

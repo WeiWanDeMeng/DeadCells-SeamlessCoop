@@ -206,7 +206,7 @@ internal static class MobWireCodec
                 AppendInvariant(sb, e.X);
                 sb.Append(',');
                 AppendInvariant(sb, e.Y);
-                var flags = (e.Elite ? 1 : 0) | (e.HostSpawn ? 2 : 0);
+                var flags = (e.Elite ? 1 : 0) | (e.HostSpawn ? 2 : 0) | (e.CampCells << 2);
                 if (e.SummonerId > 0 || flags != 0 || e.Room > 0)
                 {
                     sb.Append(',');
@@ -233,9 +233,10 @@ internal static class MobWireCodec
         var encodedType = string.IsNullOrWhiteSpace(die.Type)
             ? string.Empty
             : Convert.ToBase64String(Encoding.UTF8.GetBytes(die.Type));
+        var promotion = die.PromotedTo > 0 ? "|" + die.PromotedTo.ToString(CultureInfo.InvariantCulture) : "";
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"MOBDIE|{die.UserId}|{die.MobIndex}|{die.X}|{die.Y}|{die.Generation}|{encodedType}{(die.Despawn ? "|remove" : "")}\n");
+            $"MOBDIE|{die.UserId}|{die.MobIndex}|{die.X}|{die.Y}|{die.Generation}|{encodedType}{(die.Despawn ? "|remove" : "")}{promotion}\n");
     }
 
     private static void AppendJoinedStates(StringBuilder sb, IReadOnlyList<NetNode.MobStateSnapshot>? states)

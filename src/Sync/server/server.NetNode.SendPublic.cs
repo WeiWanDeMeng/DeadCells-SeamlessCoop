@@ -908,7 +908,8 @@ public sealed partial class NetNode
         SendRaw(payload);
     }
 
-    public void SendMobDie(int mobIndex, double x, double y, int generation = 0, string type = "", bool despawn = false)
+    public void SendMobDie(int mobIndex, double x, double y, int generation = 0, string type = "",
+        bool despawn = false, int promotedTo = 0)
     {
         if (_role != NetRole.Client && _role != NetRole.Host)
             return;
@@ -917,7 +918,7 @@ public sealed partial class NetNode
         if (ID <= 0)
             return;
 
-        var line = MobWireCodec.BuildMobDieLine(new MobDie(ID, mobIndex, x, y, generation, type, despawn));
+        var line = MobWireCodec.BuildMobDieLine(new MobDie(ID, mobIndex, x, y, generation, type, despawn, promotedTo));
         _ = SendLineSafe(line);
     }
 
@@ -1020,7 +1021,8 @@ public sealed partial class NetNode
     }
 
     /// <summary>Host only: publish the authoritative decision to run one level transition.</summary>
-    public void SendExitTransitionCommit(long sequence, int doorCx, int doorCy, string? fromLevelId, string? destinationLevelId, int room = 0)
+    public void SendExitTransitionCommit(long sequence, int doorCx, int doorCy, string? fromLevelId, string? destinationLevelId,
+        int room = 0, string? bankReplacedLevel = null)
     {
         if (_role != NetRole.Host)
             return;
@@ -1029,7 +1031,7 @@ public sealed partial class NetNode
         if (sequence <= 0)
             return;
 
-        var commit = new ExitTransitionCommit(sequence, doorCx, doorCy, fromLevelId, destinationLevelId, room);
+        var commit = new ExitTransitionCommit(sequence, doorCx, doorCy, fromLevelId, destinationLevelId, room, bankReplacedLevel);
         _ = SendLineSafe(BuildExitCommitLine(commit));
         _log.Information(
             "[NetNode][ExitSync] Sent transition commit seq={Sequence} door={DoorCx}:{DoorCy} from={From} to={To}",

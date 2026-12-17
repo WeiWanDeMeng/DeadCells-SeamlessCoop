@@ -97,6 +97,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (attack.isBlocked() && HasDirectionalReaction(self)) return;
                 var damage = EstimateClientAttackDamageHint(intent, before, life, suppressed);
                 if (damage <= 0 || !double.IsFinite(damage)) return;
+                if (local && !extra) source = TrackScissorHit(self, attack, suppressed, source);
                 var hit = new ClientHitIntent(life, damage, x, y, type, room, Perks: perks, Source: source);
                 SendClientHit(net, self, id, generation, hit);
             }
@@ -107,6 +108,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     TryRecoverClientSyncMobLifeAfterLocalDamage(self, before);
                     TryRecoverSuppressedClientMobDie(self, before);
                     TryRecoverSuppressedClientBossDie(self, before);
+                    if (s_currentCut != null) PreviewScissorKill(self);
                 }
             }
         }

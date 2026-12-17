@@ -23,6 +23,7 @@ public sealed partial class NetNode
             _pylonHits.Clear();
             _goldPickups.Clear();
             _pendingWorldSpawns.Clear();
+            _pendingHunts.Clear();
             _pendingExitReadyStates.Clear();
             _pendingExitTransitionCommits.Clear();
             _latestHostSpawnAnchor = null;

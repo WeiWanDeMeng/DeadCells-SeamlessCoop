@@ -148,11 +148,27 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                                 if (room >= 0)
                                     deathRegistration = new NetNode.MobRegistryEntry(dieSyncId, s_levelIdentityToken,
                                         TagWorldSpawn(owner, EarlyMobDeaths<Mob>.Marker + dieType), spawn.X, spawn.Y,
-                                        GetSummonerIdLocked(owner), owner.elite, s_hostSummons.TryGetValue(owner, out _), room);
+                                        GetSummonerIdLocked(owner), owner.elite, s_hostSummons.TryGetValue(owner, out var summon),
+                                        room, campCells: summon?.CampCells ?? 0);
                             }
                         }
                     }
                 }
+            }
+
+            // An unvisited side room hasn't run its one-time enemy lookup yet.
+            // Hold the native reference before onDie unregisters it. Only the
+            // room's own update may play the story and drop the key on entry.
+            if (self is dc.en.mob.BoilerRoom { _level.entities: { } entities } guard &&
+                (authoritativeClientDeath || shouldSendDie))
+            {
+                for (int i = 0; i < entities.length; ++i)
+                    if (entities.getDyn(i) is StaphyRoomManager { destroyed: false, hasStaphy: false } room)
+                    {
+                        room.staphy = guard;
+                        room.hasStaphy = true;
+                        break;
+                    }
             }
 
             var previous = _deathCredit;

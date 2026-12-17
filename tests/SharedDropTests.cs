@@ -5,7 +5,7 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public class SharedDropTests
 {
     private static DropEvent Offer() => new(Guid.NewGuid(), 4, 7123, Guid.NewGuid(), DropOp.Offer, 2,
-        X: 42.5, Y: 79.95, Gear: new("Bow", 7, 3, null, ["Damage", "Poison"], ["Ammo"], true));
+        X: 42.5, Y: 79.95, Gear: new(new("Bow", 7, 3, null, ["Damage", "Poison"], ["Ammo"]), true));
 
     private static DropEvent Ask(DropEvent offer, int player) =>
         offer with { Op = DropOp.Request, Ticket = Guid.NewGuid(), Seat = player, Gear = null };
@@ -26,8 +26,71 @@ public class SharedDropTests
         Assert.Equal(DropOp.Gone, receipt?.Op);
         // A lost receipt must be repeatable without granting ownership again.
         Assert.Equal(receipt, host.Handle(6, take));
-        Assert.Null(host.Handle(2, offer));
+        Assert.Equal(DropOp.Gone, host.Handle(2, offer)?.Op);
         Assert.Equal(DropOp.Gone, host.Handle(4, Ask(offer, 4))?.Op);
+    }
+
+    [Fact]
+    public void BusyRetryCannotLockAnItemAfterTheHolderCancels()
+    {
+        var host = new DropAuthority();
+        var offer = Offer();
+        host.Handle(2, offer);
+        var held = Ask(offer, 3);
+        var waiting = Ask(offer, 4);
+        Assert.Equal(DropOp.Grant, host.Handle(3, held)?.Op);
+        Assert.Equal(DropOp.Busy, host.Handle(4, waiting)?.Op);
+        host.Handle(3, held with { Op = DropOp.Release });
+        Assert.Equal(DropOp.Busy, host.Handle(4, waiting)?.Op);
+        Assert.Equal(DropOp.Grant, host.Handle(4, Ask(offer, 4))?.Op);
+    }
+
+    [Fact]
+    public void LostOfferEchoAndThirdPartyReceiptAreRetriedWithTheSameId()
+    {
+        var host = new DropAuthority();
+        var offer = Offer() with { Room = 13 };
+        var owner = new DropDelivery(offer, 0, [1]);
+        Assert.False(owner.Retry(1499, null));
+        Assert.True(owner.Retry(1500, null)); // First write failed.
+        var echo = DropEvent.Parse(host.Handle(2, offer)!.Pack())!;
+        var relay = new DropDelivery(echo, 1500, [2, 3]);
+        Assert.True(relay.Retry(3000, _ => true)); // First broadcast failed.
+        Assert.True(owner.Retry(4500, null));
+        Assert.Null(host.Handle(2, offer)); // No second reservation or actor.
+        owner.Confirm(1, echo with { Room = 0 });
+        Assert.True(owner.Pending);
+        owner.Confirm(1, echo);
+        Assert.False(owner.Pending);
+
+        var seen = DropEvent.Parse((echo with { Op = DropOp.Seen, Gear = null }).Pack())!;
+        relay.Confirm(2, seen);
+        relay.Confirm(3, seen); // Wrong seat.
+        relay.Confirm(3, seen with { Seat = 3, Attempt = 1 });
+        Assert.True(relay.Retry(6000, _ => true));
+        relay.Confirm(3, seen with { Seat = 3 });
+        Assert.False(relay.Retry(12000, _ => true));
+        Assert.False(relay.Pending);
+    }
+
+    [Fact]
+    public void OfflineRecipientsAndRetiredItemsStopOfferDelivery()
+    {
+        var host = new DropAuthority();
+        var offer = Offer();
+        host.Handle(2, offer);
+        var relay = new DropDelivery(offer, 0, [2]);
+        Assert.True(relay.Retry(1500, _ => true));
+        Assert.False(relay.Retry(3000, _ => true));
+        Assert.True(relay.Retry(4500, _ => true));
+        Assert.True(relay.Retry(10500, _ => true));
+        Assert.True(relay.Retry(22500, _ => true));
+        Assert.False(relay.Retry(34500, _ => false));
+        Assert.False(relay.Pending);
+        host.Retire(offer.Id);
+        var stale = DropEvent.Parse(host.Handle(2, offer)!.Pack())!;
+        Assert.Equal(DropOp.Gone, stale.Op);
+        Assert.Equal(DropOp.Gone, host.Handle(3, Ask(offer, 3))?.Op);
     }
 
     [Fact]
@@ -152,12 +215,33 @@ public class SharedDropTests
     }
 
     [Fact]
+    public void BothWeaponRollsTravelUnderOneReservation()
+    {
+        var host = new DropAuthority();
+        var item = Offer() with
+        {
+            Gear = new(new("CrossBow", 6, 2, null, ["Damage"], []), false,
+                new("CrossBowOffHand", 7, 1, 42, ["Poison", "Ammo"], ["Fire"]))
+        };
+        var relayed = DropEvent.Parse(host.Handle(2, item)!.Pack())!;
+        Assert.Equal(item.Pack(), relayed.Pack());
+        var request = Ask(relayed, 3);
+        Assert.Equal(DropOp.Grant, host.Handle(3, request)?.Op);
+        Assert.Equal(DropOp.Busy, host.Handle(4, Ask(relayed, 4))?.Op);
+        Assert.Equal(DropOp.Gone, host.Handle(3, request with { Op = DropOp.Take })?.Op);
+        Assert.Equal(DropOp.Gone, host.Handle(4, Ask(relayed, 4))?.Op);
+    }
+
+    [Fact]
     public void WireRoundTripRetainsRollAndRejectsMalformedItems()
     {
         var offer = Offer();
+        var gear = offer.Gear!;
         Assert.Equal(offer.Pack(), DropEvent.Parse(offer.Pack())?.Pack());
-        Assert.Null(DropEvent.Parse((offer with { Gear = offer.Gear! with { Kind = "../bad" } }).Pack()));
-        Assert.Null(DropEvent.Parse((offer with { Gear = offer.Gear! with { Affixes = new string[100] } }).Pack()));
+        Assert.Null(DropEvent.Parse((offer with { Gear = gear with { Main = gear.Main with { Kind = "../bad" } } }).Pack()));
+        Assert.Null(DropEvent.Parse((offer with { Gear = gear with { Main = gear.Main with { Affixes = new string[100] } } }).Pack()));
+        Assert.Null(DropEvent.Parse((offer with { Gear = gear with { Offhand = gear.Main } }).Pack()));
+        Assert.Null(DropEvent.Parse((offer with { Gear = gear with { Offhand = gear.Main with { Kind = "CrossBowOffHand", Level = -1 } } }).Pack()));
         Assert.Null(DropEvent.Parse((offer with { Gear = null }).Pack()));
         Assert.Null(DropEvent.Parse("garbage"));
         Assert.Null(DropEvent.Parse(new string('x', DropEvent.MaxWire + 1)));

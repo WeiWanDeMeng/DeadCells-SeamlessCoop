@@ -31,12 +31,27 @@ public partial class InteractionSync
     private static bool IsLocalArenaDoor(Door door) =>
         door is dc.en.inter.door.BossDoor && door._level?.map?.id?.ToString() is "Swamp" or "DookuCastleHard";
 
+    private const string BankCardOpen = KeyOpenPrefix + "BankFloor1Keycard";
     private static string? UnlockedKeyAction(Door door) =>
+        door is dc.en.inter.door.BankNpcDoor { locked: false, broken: false } &&
+        door._level.map.id?.ToString() == "Bank" ? BankCardOpen :
         door is dc.en.inter.door.LockedDoor { locked: false, _closed: false, broken: false } keyed &&
         keyed.keyKind?.ToString() is { Length: > 0 } kind ? KeyOpenPrefix + kind : null;
 
     private void ApplyKeyUnlock(Level level, InterDoorEvent ev)
     {
+        // BankNpcDoor isn't a LockedDoor. Open just the matching gate without
+        // replaying the banker's dialogue or giving a second card to anyone.
+        if (ev.Action == BankCardOpen && level.map.id?.ToString() == "Bank" && ValidCell(level, ev.X, ev.Y) &&
+            FixtureAt<Door>(level, (int)ev.X, (int)ev.Y) is dc.en.inter.door.BankNpcDoor { broken: false } bank)
+        {
+            if (bank.locked || bank._closed)
+            {
+                int duration = 1;
+                bank.openAndUnlock(ref duration);
+            }
+            return;
+        }
         if (!ValidCell(level, ev.X, ev.Y) ||
             FixtureAt<Door>(level, (int)ev.X, (int)ev.Y) is not dc.en.inter.door.LockedDoor { broken: false } door ||
             door.keyKind?.ToString() is not { Length: > 0 } kind ||
@@ -430,7 +445,7 @@ public partial class InteractionSync
                 try
                 {
                     // A pre-unlock close snapshot can arrive after the key was spent.
-                    if (door is dc.en.inter.door.LockedDoor { locked: false } &&
+                    if (door is (dc.en.inter.door.LockedDoor { locked: false } or dc.en.inter.door.BankNpcDoor { locked: false }) &&
                         ev.Action is "close" or "state_closed") continue;
                     if (ev.Action is EntryOpen or EntryClosed)
                     {

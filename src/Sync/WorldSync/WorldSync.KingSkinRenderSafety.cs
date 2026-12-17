@@ -334,7 +334,7 @@ namespace SeamlessCoop
                 if (s_nativeMainLevelDepth != 0)
                     return;
 
-                if (s_pendingMainLevelReady)
+                if (s_pendingMainLevelReady || s_richterDestination != null)
                 {
                     // This runs after Boot.update, never from a native load callback.
                     var active = Game.Class.ME;
@@ -345,8 +345,20 @@ namespace SeamlessCoop
                         active.curCine is dc.cine.LevelTransition or dc.cine.ExitLevelStairs)
                         return;
 
+                    if (s_richterDestination != null &&
+                        active.curLevel?.map?.id?.ToString() != s_richterDestination) return;
+                    // Bind the new hero before rebuilding. Otherwise the count
+                    // check uses Richter's old floor as the live baseline.
                     game = active;
                     me = heroNow;
+                    // LoadSave restores a serialized floor and never runs the
+                    // usual loadMainLevel / entitiesPostCreate pair.
+                    if (s_richterDestination != null)
+                    {
+                        if (MultiplayerSettingsStorage.EnableMobsSync)
+                            Mobs.MobsSynchronization.MobsSynchronization.RestoreCastleRegistry(heroNow._level);
+                        ClearRichterReturn();
+                    }
                     s_pendingMainLevelReady = false;
                     Logger.Information("[LevelSync] world active level={Level}, restoring party", active.curLevel?.map?.id?.ToString());
                     CompleteHeroLevelChange();

@@ -836,7 +836,8 @@ namespace SeamlessCoop
             // normal local saving resumes after disconnect/role reset.
             SharedProgress.Checkpoint(u);
             var menuRole = LobbySession.CurrentRole;
-            if (_netRole == NetRole.Client || menuRole == NetRole.Client || SharedProgress.IsRemoteWorld(u))
+            var checkpoint = EnteringRichter && !onlyGameData && LobbySession.NetRef is { IsAlive: true, IsHost: false };
+            if (!checkpoint && (_netRole == NetRole.Client || menuRole == NetRole.Client || SharedProgress.IsRemoteWorld(u)))
             {
                 Logger.Debug(
                     "[NetMod][SaveGuard] blocked non-authoritative client save onlyGameData={OnlyGameData} entryRole={EntryRole} menuRole={MenuRole}",
@@ -883,7 +884,8 @@ namespace SeamlessCoop
             // state cannot bypass it, and it is inert whenever the local identity is already active.
             using (GameDataSync.BeginLocalSerializerSaveScope("Save.save"))
             {
-                orig(u, onlyGameData);
+                if (checkpoint) CaptureRichterReturn(u, LobbySession.NetRef!);
+                else orig(u, onlyGameData);
             }
         }
 

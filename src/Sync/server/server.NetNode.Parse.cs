@@ -224,14 +224,15 @@ public sealed partial class NetNode
                 summonerId = 0;
             int flags = 0;
             if (parts.Length > 5 && (!int.TryParse(parts[5], NumberStyles.None,
-                CultureInfo.InvariantCulture, out flags) || flags > 3)) continue;
+                CultureInfo.InvariantCulture, out flags) || flags >> 2 > MobRegistryEntry.MaxCampCells ||
+                (flags > 3 && (flags & 2) == 0))) continue;
             int room = 0;
             if (parts.Length > 6 && !int.TryParse(parts[6], NumberStyles.None,
                 CultureInfo.InvariantCulture, out room)) continue;
             if (ids != null && (netId <= 0 || !ids.Add(netId) || string.IsNullOrWhiteSpace(type) ||
                 !double.IsFinite(x) || !double.IsFinite(y) || parts.Length > 7)) return false;
             entries.Add(new MobRegistryEntry(netId, generation, type, x, y, summonerId,
-                (flags & 1) != 0, (flags & 2) != 0, room, i == 0 ? expected : 0));
+                (flags & 1) != 0, (flags & 2) != 0, room, i == 0 ? expected : 0, flags >> 2));
         }
 
         return expected == 0 || entries.Count == expected;
@@ -390,8 +391,11 @@ public sealed partial class NetNode
             }
         }
 
-        if (parts.Length > 6 && (parts.Length != 7 || parts[6] != "remove")) return false;
-        die = new MobDie(parsedUserId, mobIndex, x, y, generation, type, parts.Length == 7);
+        if (parts.Length > 6 && (parts.Length > 8 || parts[6] != "remove")) return false;
+        int promotedTo = 0;
+        if (parts.Length == 8 && (!int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out promotedTo)
+            || promotedTo <= 0 || promotedTo == mobIndex || generation <= 0)) return false;
+        die = new MobDie(parsedUserId, mobIndex, x, y, generation, type, parts.Length >= 7, promotedTo);
         return true;
     }
 
@@ -545,13 +549,14 @@ public sealed partial class NetNode
         if (parts.Length == 10)
         {
             var culture = CultureInfo.InvariantCulture;
+            if (!TryReadScissorOrigin(ref parts[6], out int scissorSwing)) return false;
             if (!int.TryParse(parts[5], NumberStyles.None, culture, out var tier) ||
                 parts[6] is not ("0" or "1" or "x" or "d0" or "d1") ||
                 !double.TryParse(parts[7], NumberStyles.Float, culture, out var bonus) ||
                 !double.TryParse(parts[8], NumberStyles.Float, culture, out var extra) ||
                 !double.TryParse(parts[9], NumberStyles.Float, culture, out var add)) return false;
             source = new(tier, parts[6] is "1" or "d1" or "x", bonus, extra, add,
-                ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1");
+                ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1", ScissorSwing: scissorSwing);
             if (!source.Valid) return false;
         }
         hit = new MobHit(userId, index, life, x, y, mobType ?? string.Empty, generation, damageHint, room)
@@ -679,7 +684,7 @@ public sealed partial class NetNode
             return false;
 
         var parts = payload.Split('|');
-        if (parts.Length != 6 || !int.TryParse(parts[5], NumberStyles.None, CultureInfo.InvariantCulture, out var room))
+        if (parts.Length is not (6 or 7) || !int.TryParse(parts[5], NumberStyles.None, CultureInfo.InvariantCulture, out var room))
             return false;
 
         if (!long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sequence) || sequence <= 0)
@@ -689,11 +694,14 @@ public sealed partial class NetNode
         if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var doorCy))
             return false;
 
-        // payload = sequence | doorCx | doorCy | fromLevelId | destinationLevelId | room
+        // payload = sequence | doorCx | doorCy | fromLevelId | destinationLevelId | room [| bankReplacedLevel]
         var fromLevelId = ClampProtocolText(parts[3], MaxIdentityFieldChars);
         var destLevelId = ClampProtocolText(parts[4], MaxIdentityFieldChars);
 
-        commit = new ExitTransitionCommit(sequence, doorCx, doorCy, fromLevelId, destLevelId, room);
+        var bank = parts.Length == 7 ? parts[6] : "";
+        if (parts.Length == 7 && (destLevelId != "Bank" || bank.Length is 0 or > MaxIdentityFieldChars ||
+            bank.Any(c => c != '_' && !char.IsAsciiLetterOrDigit(c)))) return false;
+        commit = new ExitTransitionCommit(sequence, doorCx, doorCy, fromLevelId, destLevelId, room, bank);
         return true;
     }
 

@@ -771,7 +771,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 for (int i = 0; i < affects.length; i++)
                 {
-                    if (desired.Contains(i))
+                    if (i == HuntMark || desired.Contains(i))
                         continue;
                     if (TryGetDynLength(affects.getDyn(i)) <= 0)
                         continue;
@@ -860,7 +860,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (separator > 0)
                         idPart = token[..separator];
 
-                    if (int.TryParse(idPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id >= 0)
+                    if (int.TryParse(idPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id >= 0 && id != HuntMark)
                         affects.Add(id);
                 }
             }

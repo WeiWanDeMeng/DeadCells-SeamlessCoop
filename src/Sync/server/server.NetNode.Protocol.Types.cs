@@ -217,7 +217,7 @@ public sealed partial class NetNode
     // The sender already rolled its weapon. These are just the attacker's
     // contributions to the native damage formula, before target mitigation.
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
-        bool ExtraDamage = false, bool Direct = false)
+        bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0)
     {
         internal bool Valid => Tier is >= 0 and <= 255 &&
             Bonus is >= -1 and <= 1000 && Extra is > 0 and <= 1000 && Add is >= 0 and <= 100000000;
@@ -263,8 +263,10 @@ public sealed partial class NetNode
         public readonly string Type;
 
         public readonly bool Despawn;
+        public readonly int PromotedTo;
 
-        public MobDie(int userId, int mobIndex, double x, double y, int generation = 0, string type = "", bool despawn = false)
+        public MobDie(int userId, int mobIndex, double x, double y, int generation = 0, string type = "",
+            bool despawn = false, int promotedTo = 0)
         {
             UserId = userId;
             MobIndex = mobIndex;
@@ -273,6 +275,7 @@ public sealed partial class NetNode
             Generation = generation;
             Type = type ?? string.Empty;
             Despawn = despawn;
+            PromotedTo = despawn && promotedTo > 0 && promotedTo != mobIndex ? promotedTo : 0;
         }
     }
 
@@ -287,6 +290,8 @@ public sealed partial class NetNode
         public readonly int SummonerId;
         public readonly bool Elite;
         public readonly bool HostSpawn;
+        public readonly int CampCells;
+        internal const int MaxCampCells = 75;
         public readonly int Room;
         // Only the first entry of a validated, full packet carries its size.
         // Dropping the head of a bounded queue also drops the completeness claim.
@@ -294,7 +299,7 @@ public sealed partial class NetNode
         public bool RequiresReplica => HostSpawn || SummonerId > 0;
 
         public MobRegistryEntry(int netId, int generation, string type, double x, double y, int summonerId = 0,
-            bool elite = false, bool hostSpawn = false, int room = 0, int fullCount = 0)
+            bool elite = false, bool hostSpawn = false, int room = 0, int fullCount = 0, int campCells = 0)
         {
             FullCount = fullCount;
             NetId = netId;
@@ -305,6 +310,7 @@ public sealed partial class NetNode
             SummonerId = summonerId > 0 && summonerId != netId ? summonerId : 0;
             Elite = elite;
             HostSpawn = hostSpawn;
+            CampCells = hostSpawn && campCells is > 0 and <= MaxCampCells ? campCells : 0;
             Room = room;
         }
     }
@@ -466,10 +472,12 @@ public sealed partial class NetNode
         public readonly int DoorCy;
         public readonly string FromLevelId;
         public readonly string DestinationLevelId;
+        public readonly string BankReplacedLevel;
 
         public readonly int Room;
 
-        public ExitTransitionCommit(long sequence, int doorCx, int doorCy, string? fromLevelId, string? destinationLevelId, int room = 0)
+        public ExitTransitionCommit(long sequence, int doorCx, int doorCy, string? fromLevelId, string? destinationLevelId,
+            int room = 0, string? bankReplacedLevel = null)
         {
             Room = room;
             Sequence = sequence;
@@ -477,6 +485,7 @@ public sealed partial class NetNode
             DoorCy = doorCy;
             FromLevelId = fromLevelId ?? string.Empty;
             DestinationLevelId = destinationLevelId ?? string.Empty;
+            BankReplacedLevel = bankReplacedLevel ?? string.Empty;
         }
     }
 

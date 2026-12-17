@@ -128,6 +128,10 @@ internal sealed class GameProfile(User user)
                     User.story.setNpcProgress(actor, stage);
                 return true;
             case 's':
+                // Vanilla grants the pet before marking the fisherman scene as seen.
+                // A teammate outside the room can receive the flag and never visit
+                // the room again. This is a scripted reward, with no cell purchase.
+                if (id == "seenStaphyCine" && !ApplyItem("SpawnLilStaphy", 'i', 2)) return false;
                 var name = id.AsHaxeString();
                 if (!User.story.counters.exists(name) || User.story.counters.get(name)?.ToString() == "0")
                     User.story.counters.set(name, 1);

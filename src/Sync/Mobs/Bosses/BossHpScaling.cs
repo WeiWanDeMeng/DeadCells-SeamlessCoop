@@ -59,20 +59,19 @@ public static class BossHpScaling
     {
         if (before <= 0 || !ScaleStates.TryGetValue(owner, out var source) ||
             source.AppliedMaxLife != before || source.AppliedMultiplier <= 0) return;
-        double multiplier = source.AppliedMultiplier;
-        Remember(owner);
-        Remember(clone);
+        RememberPool(owner, source.AppliedMultiplier);
+        RememberPool(clone, source.AppliedMultiplier);
+    }
 
-        void Remember(Mob actor)
-        {
-            if (actor.destroyed || actor.maxLife <= 0) return;
-            int maximum = actor.maxLife;
-            var state = ScaleStates.GetValue(actor, static _ => new ScaleState());
-            state.BaseMaxLife = System.Math.Max(1, (int)System.Math.Round(maximum / multiplier));
-            state.AppliedMaxLife = maximum;
-            state.AppliedMultiplier = multiplier;
-            SetMaximum(actor, maximum);
-        }
+    internal static void RememberPool(Mob actor, double multiplier)
+    {
+        if (actor.destroyed || actor.maxLife <= 0 || !double.IsFinite(multiplier) || multiplier <= 0) return;
+        int maximum = actor.maxLife;
+        var state = ScaleStates.GetValue(actor, static _ => new ScaleState());
+        state.BaseMaxLife = System.Math.Max(1, (int)System.Math.Round(maximum / multiplier));
+        state.AppliedMaxLife = maximum;
+        state.AppliedMultiplier = multiplier;
+        SetMaximum(actor, maximum);
     }
 
     public static void ScaleForMultiplayer(Mob mob)

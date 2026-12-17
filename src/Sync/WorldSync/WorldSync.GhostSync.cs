@@ -2150,6 +2150,7 @@ namespace SeamlessCoop
 
         private void ResetNetworkState()
         {
+            ClearRichterReturn();
             FinishRemoteKingLevelTransition();
             GameDataSync.RestoreOrigHpMultipliers();
             MainThreadPump.ClearPendingNetworkMainThreadActions();

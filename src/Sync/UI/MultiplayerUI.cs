@@ -106,6 +106,13 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
 
             entry.Logger.Information("\x1b[32m[[WorldSync.MultiplayerUI] Initializing MultiplayerUI...]\x1b[0m ");
             Hook_HUD.initHero += Hook_HUD_initking;
+            // A mimic consumes its booth's item. When the map is disposed,
+            // ShopBooth.removeLargeTip can still request a highlight for it.
+            Hook_HUD.showCanBeEquippedHighlightFor += (orig, hud, item) =>
+            {
+                if (item != null) orig(hud, item);
+                else if (hud.skills != null && hud.skillBackpack != null) hud.hideCanBeEquippedHighlight();
+            };
             Hook_Hero.updateLifeBar += Hook_Hero_kinglifupdate;
         }
 

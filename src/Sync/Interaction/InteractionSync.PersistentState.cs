@@ -161,8 +161,20 @@ public partial class InteractionSync
                 case VineLadder { used: false } vine: vine.activate(); break;
                 case Teleport { opened: false } teleport: teleport.open(); break;
                 case BreakableGround { life: > 0 } block: block.kill(); break;
-                case Portal portal when kind == FixtureKind.ClosePortal: portal.close(); break;
-                case Portal { lightVisible: false } portal: portal.show(); break;
+                case Portal portal:
+                    // SecretExitOpening normally consumes the linked lever before
+                    // revealing this portal. Remote peers do not run that cinematic.
+                    if (portal.destMap?.id?.ToString() == "Challenge" && level.entities is { } actors)
+                        for (int i = 0; i < actors.length; ++i)
+                            if (actors.getDyn(i) is SecretLever { destroyed: false } lever &&
+                                WorldSync.SameRuntimeObject(lever.portal, portal))
+                            {
+                                lever.isUsed = true;
+                                lever.runeShake = 0;
+                            }
+                    if (kind == FixtureKind.ClosePortal) portal.close();
+                    else if (!portal.lightVisible) portal.show();
+                    break;
             }
         }
         catch (Exception ex)

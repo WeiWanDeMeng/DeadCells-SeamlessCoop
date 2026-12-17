@@ -65,7 +65,7 @@ public partial class MobsSynchronization
     {
         var net = LobbySession.NetRef;
         if (net is not { IsHost: true, HasRemote: true } || !IsMobHostileToPlayers(mob) ||
-            WorldSync.IsMainLevelTransitionActive || mob.destroyed || mob.life <= 0) return;
+            WorldSync.IsMainLevelTransitionActive || mob.destroyed || mob.life <= 0 || IsLocalEncounter(mob)) return;
         try
         {
             if (mob is Eye || mob is Boss { ready: false }) return;

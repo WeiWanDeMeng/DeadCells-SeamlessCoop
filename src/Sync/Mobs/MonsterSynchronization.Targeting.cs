@@ -547,6 +547,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     {
                         if (mob.destroyed || mob.life <= 0)
                             continue;
+                        // Medusa is registered when the castle loads, even if nobody
+                        // has approached her optional arena. The intro (or its remote
+                        // counterpart) calls setReady when combat actually starts.
+                        if (mob is dc.en.mob.Medusa medusa && !medusa.isReady())
+                            continue;
                         if (Bosses.BossSyncHelpers.IsBossMob(mob))
                         {
                             alive = true;

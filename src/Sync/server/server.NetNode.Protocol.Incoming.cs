@@ -727,6 +727,7 @@ public sealed partial class NetNode
         }
 
         if (TryQueueWorldSpawn(line, senderId)) return true;
+        if (TryQueueHunt(line, senderId)) return true;
 
         if (line.StartsWith("SCGOLD|", StringComparison.Ordinal))
         {

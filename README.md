@@ -4,7 +4,7 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[下载 1.8.0 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.8.0/SeamlessCoop-1.8.0-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.8.0/SeamlessCoop-1.8.0-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[下载 1.8.2 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.8.2/SeamlessCoop-1.8.2-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.8.2/SeamlessCoop-1.8.2-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 多人玩法
 

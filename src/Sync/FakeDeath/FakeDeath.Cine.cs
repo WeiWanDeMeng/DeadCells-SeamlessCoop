@@ -54,7 +54,7 @@ namespace SeamlessCoop
                    _net.IsAlive &&
                    me != null &&
                    lostBody != null &&
-                   ReferenceEquals(lostBody, me);
+                   SameRuntimeObject(lostBody, me);
         }
 
         private bool SuppressVanillaHeroDeathCinematic(Hero? lostBody, dc.GameCinematic? cine)
@@ -68,7 +68,7 @@ namespace SeamlessCoop
             try
             {
                 var game = dc.pr.Game.Class.ME;
-                if (game != null && cine != null && ReferenceEquals(game.curCine, cine))
+                if (game != null && cine != null && SameRuntimeObject(game.curCine, cine))
                     game.curCine = null;
             }
             catch

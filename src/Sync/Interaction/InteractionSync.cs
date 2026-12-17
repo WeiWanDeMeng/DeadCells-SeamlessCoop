@@ -102,6 +102,12 @@ public partial class InteractionSync :
         entry.Logger.Information("\x1b[32m[[InteractionSync] Initializing InteractionSync...]\x1b[0m ");
 
         Hook_Door.init += Hook_Door_init;
+        dc.en.inter.door.Hook_BankNpcDoor.openAndUnlock += (orig, door, duration) =>
+        {
+            var wasLocked = door.locked;
+            orig(door, duration);
+            if (wasLocked && UnlockedKeyAction(door) is { } action) TrySendDoorEvent(door, action);
+        };
         dc.en.inter.door.Hook_LockedDoorButton.onActivate += (orig, button, hero, fromAuto) =>
         {
             var door = button.door;

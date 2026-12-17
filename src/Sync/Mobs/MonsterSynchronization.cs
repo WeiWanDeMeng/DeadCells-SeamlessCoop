@@ -561,6 +561,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             InstallShrineHooks();
             InstallPylonHooks();
             InstallWorldSummons();
+            InstallHunterHooks();
             InstallEvolutionHooks();
             Hook_Level.registerEntity += Hook_Level_registerEntity;
             Hook_Level.unregisterEntity += Hook_Level_unregisterEntity;

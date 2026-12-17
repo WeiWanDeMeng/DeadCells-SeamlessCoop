@@ -13,6 +13,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             ConsumeIncomingShrines(net);
             ConsumeWorldSpawns(net);
+            ConsumeHunts(net);
             ConsumeGoldPickups(net);
             ConsumeIncomingClientMobStates(net);
             ConsumeIncomingMobDraws(net);
@@ -29,6 +30,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             ConsumeIncomingShrines(net);
             ConsumeWorldSpawns(net);
             ConsumeIncomingMobRegistry(net);
+            ConsumeHunts(net);
             ConsumeIncomingHostMobStates(net);
             ConsumeIncomingHostMobMoves(net);
             // The same read batch may finish a short-lived summon that also

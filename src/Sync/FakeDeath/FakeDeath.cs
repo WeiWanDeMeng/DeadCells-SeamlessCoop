@@ -29,7 +29,7 @@ namespace SeamlessCoop
             var suppressBroadcast = GameDataSync.ConsumeSuppressDeathBroadcast();
 
             if (me != null &&
-                ReferenceEquals(self, me) &&
+                SameRuntimeObject(self, me) &&
                 (_localFakeDead || _localDeathConversionInProgress))
             {
                 // Prevent second onHeroDie pass from falling into vanilla death while local player is already downed.
@@ -41,7 +41,7 @@ namespace SeamlessCoop
                 if (_netRole != NetRole.None &&
                     net != null &&
                     me != null &&
-                    ReferenceEquals(self, me) &&
+                    SameRuntimeObject(self, me) &&
                     !_localFakeDead)
                 {
                     EnterLocalFakeDeath(self, net);
@@ -52,7 +52,7 @@ namespace SeamlessCoop
             if (_netRole != NetRole.None &&
                 net != null &&
                 me != null &&
-                ReferenceEquals(self, me) &&
+                SameRuntimeObject(self, me) &&
                 !_localFakeDead)
             {
                 EnterLocalFakeDeath(self, net);
@@ -98,7 +98,7 @@ namespace SeamlessCoop
 
         private void Hook_Hero_onDamage(Hook_Hero.orig_onDamage orig, Hero self, AttackData disengageRatio)
         {
-            if (_netRole != NetRole.None && me != null && ReferenceEquals(self, me))
+            if (_netRole != NetRole.None && SameRuntimeObject(self, me))
                 RecordLocalDamageContext(disengageRatio);
 
             orig(self, disengageRatio);
@@ -110,7 +110,7 @@ namespace SeamlessCoop
             if (_netRole != NetRole.None &&
                 net != null &&
                 me != null &&
-                ReferenceEquals(self, me))
+                SameRuntimeObject(self, me))
             {
                 RecordLocalDamageContext(a);
                 if (_localFakeDead)
@@ -170,15 +170,25 @@ namespace SeamlessCoop
         {
             if (_netRole == NetRole.None || net == null || !net.IsAlive)
                 return false;
-            if (self == null || me == null || !ReferenceEquals(self, me))
+            if (self == null)
                 return false;
 
             try
             {
-                if (self.destroyed || self._level == null || self.spr == null)
+                if (self.destroyed || self._level == null)
                     return false;
                 if (self.maxLife <= 0)
                     return false;
+                // Native reloads can replace the wrapper or the whole hero
+                // between hero ticks. Only accept the live game's own body.
+                if (!SameRuntimeObject(self, me) || self.spr == null)
+                {
+                    var active = dc.pr.Game.Class.ME;
+                    if (IsMainLevelTransitionActive || active == null ||
+                        !SameRuntimeObject(active.hero, self) || !SameRuntimeObject(active.curLevel, self._level))
+                        return false;
+                    me = self;
+                }
             }
             catch
             {
@@ -194,7 +204,7 @@ namespace SeamlessCoop
                 return false;
             if (_localFakeDead)
                 return false;
-            if (me == null || !ReferenceEquals(self, me))
+            if (!SameRuntimeObject(self, me))
                 return false;
 
             // Guard against spawn/initialization lifecycle where kill/onDie may fire transiently.
@@ -233,7 +243,7 @@ namespace SeamlessCoop
                 return;
             }
 
-            if (me != null && ReferenceEquals(self, me) && _localFakeDead)
+            if (SameRuntimeObject(self, me) && _localFakeDead)
                 return;
 
             orig(self);

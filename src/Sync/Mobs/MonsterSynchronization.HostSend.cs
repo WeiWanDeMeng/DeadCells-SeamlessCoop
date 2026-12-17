@@ -475,7 +475,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 StringBuilder? builder = null;
                 for (int i = 0; i < affects.length; i++)
                 {
-                    if (TryGetDynLength(affects.getDyn(i)) <= 0)
+                    if (i == HuntMark || TryGetDynLength(affects.getDyn(i)) <= 0)
                         continue;
 
                     builder ??= new StringBuilder(affects.length * 3);

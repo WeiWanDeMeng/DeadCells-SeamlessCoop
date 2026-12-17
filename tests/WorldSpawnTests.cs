@@ -55,7 +55,7 @@ public partial class NetworkReplayTests
     [Theory]
     [InlineData("0|1|2|3|0")]
     [InlineData("1|0|2|3|0")]
-    [InlineData("1|8|2|3|0")]
+    [InlineData("1|9|2|3|0")]
     [InlineData("1|7.1|2|3|0")]
     [InlineData("1|6.1|2|3|0")]
     [InlineData("1|1.65536|2|3|0")]

@@ -173,6 +173,7 @@ public sealed partial class NetNode
             _pylonHits.Clear();
             _goldPickups.Clear();
             _pendingWorldSpawns.Clear();
+            _pendingHunts.Clear();
         }
     }
 

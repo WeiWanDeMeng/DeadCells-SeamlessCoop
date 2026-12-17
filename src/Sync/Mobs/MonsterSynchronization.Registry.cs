@@ -194,7 +194,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     type = shrine.Tag(type);
                 else type = TagWorldSpawn(mob, type);
                 dst.Add(new NetNode.MobRegistryEntry(netId, generation, type, x, y,
-                    GetSummonerIdLocked(mob), mob.elite, s_hostSummons.TryGetValue(mob, out _), room));
+                    GetSummonerIdLocked(mob), mob.elite, s_hostSummons.TryGetValue(mob, out var summon), room,
+                    campCells: summon?.CampCells ?? 0));
                 if (s_unannouncedHostMobIds.Remove(netId))
                     s_unboundSpawnPositions.Remove(mob);
             }

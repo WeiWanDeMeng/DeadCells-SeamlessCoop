@@ -38,6 +38,45 @@ public partial class NetworkReplayTests
     }
 
     [Fact]
+    public void CampCellsStayBoundToOneHostSpawnEvenAtTheSameCell()
+    {
+        using var guest = Peer(2);
+        var batch = MobWireCodec.BuildMobRegistryLine(81, [
+            new(5, 81, "Archer", 84, 200, campCells: 2),
+            new(6, 81, "Archer", 84, 200, hostSpawn: true, room: 14, campCells: 3),
+            new(7, 81, "Archer", 84, 200, hostSpawn: true, campCells: 75)
+        ], true);
+        Receive(guest, "MOBREG|81|9,Archer,84,200,0,306");
+        Receive(guest, "MOBREG|81|9,Archer,84,200,0,4");
+        Receive(guest, batch);
+        Assert.True(guest.TryConsumeMobRegistry(out var mobs));
+        Assert.Equal(new[] { 0, 3, 75 }, mobs.Select(m => m.CampCells));
+        Assert.Equal(14, mobs[1].Room);
+        Assert.Equal(3, mobs[0].FullCount);
+        NetNode.ReleaseConsumedList(mobs);
+    }
+
+    [Fact]
+    public void OnlyAHostRemovalMayTransferLocalLootToADistinctElite()
+    {
+        using var guest = Peer(2);
+        using var host = Peer(1);
+        var line = MobWireCodec.BuildMobDieLine(new(1, 18, 0, 0, 64, despawn: true, promotedTo: 23));
+        Receive(host, line, 2);
+        Assert.False(host.TryConsumeMobDies(out _));
+        Receive(guest, line.Replace("|23", "|18"));
+        Receive(guest, line.Replace("|23", "|-1"));
+        Receive(guest, line.Replace("|remove", "|die"));
+        Receive(guest, line);
+        Assert.True(guest.TryConsumeMobDies(out var events));
+        var promotion = Assert.Single(events);
+        Assert.True(promotion.Despawn);
+        Assert.Equal(23, promotion.PromotedTo);
+        Assert.Equal(0, new NetNode.MobDie(1, 18, 0, 0, 64, promotedTo: 23).PromotedTo);
+        NetNode.ReleaseConsumedList(events);
+    }
+
+    [Fact]
     public void SummonCleanupIsHostOnlyAndDoesNotTurnIntoANormalDeath()
     {
         using var guest = Peer(2);

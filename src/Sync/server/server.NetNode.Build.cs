@@ -89,9 +89,10 @@ public sealed partial class NetNode
             .Replace("\r", string.Empty, StringComparison.Ordinal)
             .Replace("\n", string.Empty, StringComparison.Ordinal);
 
+        var bank = string.IsNullOrEmpty(commit.BankReplacedLevel) ? "" : "|" + Safe(commit.BankReplacedLevel);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"EXITCOMMIT|{Attempt}|{commit.Sequence}|{commit.DoorCx}|{commit.DoorCy}|{Safe(commit.FromLevelId)}|{Safe(commit.DestinationLevelId)}|{commit.Room}\n");
+            $"EXITCOMMIT|{Attempt}|{commit.Sequence}|{commit.DoorCx}|{commit.DoorCy}|{Safe(commit.FromLevelId)}|{Safe(commit.DestinationLevelId)}|{commit.Room}{bank}\n");
     }
 
     private long _nextExitVoteSequence;

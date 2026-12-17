@@ -37,6 +37,25 @@ public partial class NetworkReplayTests
     }
 
     [Fact]
+    public void OnlyBankCommitsCarryTheHostsReplacementBiome()
+    {
+        using var host = Peer(1);
+        using var guest = Peer(2);
+        var line = host.BuildExitCommitLine(new(2, 40, 24, "T_Castle", "Bank", 0, "Shipwreck"));
+        Receive(host, line, 2);
+        Assert.False(host.TryConsumeExitTransitionCommits(out _));
+        Receive(guest, line.Replace("|Bank|", "|Castle|"));
+        Receive(guest, line.Replace("Shipwreck", "Wrong/Id"));
+        Receive(guest, line.Replace("Shipwreck", ""));
+        Receive(guest, line);
+        Assert.True(guest.TryConsumeExitTransitionCommits(out var batch));
+        var bank = Assert.Single(batch);
+        Assert.Equal("Bank", bank.DestinationLevelId);
+        Assert.Equal("Shipwreck", bank.BankReplacedLevel);
+        NetNode.ReleaseConsumedList(batch);
+    }
+
+    [Fact]
     public void InvalidRoomCannotBecomeAMainFloorVoteOrCommit()
     {
         using var host = Peer(1);

@@ -32,6 +32,9 @@ internal static class LocalSlots
         SaveIO.getBytes += (orig, name) =>
         {
             if (!Resolve(name, out string file, out var source)) return orig(name);
+            if (TrySlot(source, out int slot) && slot == LobbySession.ResolveSaveSlotNumber(null) &&
+                WorldSync.TakeRichterReturn() is { } castle)
+                return Bytes.Create(castle);
             if (IO.Exists(file)) return Bytes.Create(IO.ReadAllBytes(file));
             if (!CanImport(file, source)) return null!;
             var original = source.AsHaxeString();

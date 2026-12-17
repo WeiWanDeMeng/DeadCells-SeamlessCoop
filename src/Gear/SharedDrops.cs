@@ -32,6 +32,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
     {
         public DropEvent Offer = offer;
         public ItemDrop? Actor = actor;
+        public DropDelivery? Delivery;
         public bool Failed;
         public bool Landed;
         public bool MoveWhenActive;
@@ -161,7 +162,10 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
                 var offer = new DropEvent(_session, _run, _map, Guid.NewGuid(), DropOp.Offer, _net.id,
                     X: d.cx + d.xr, Y: d.cy + d.yr, Gear: GearItems.Capture(d), Attempt: _attempt, Room: room);
                 if (!offer.Valid()) continue;
-                _items[offer.Id] = new(offer, d);
+                _items[offer.Id] = new(offer, d)
+                {
+                    Delivery = _net.IsHost ? null : new(offer, Environment.TickCount64, [1])
+                };
                 Submit(offer);
             }
             catch (Exception ex) { Log.Warning(ex, "[Drops] inventory drop skipped"); }
@@ -181,6 +185,11 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         foreach (var ground in _items.Values)
         {
             var e = ground.Offer;
+            // Relay even if the host has not entered the side room or cannot use
+            // the owner's DLC. Retiring or collecting the drop removes this timer.
+            if (ground.Delivery is { Pending: true } delivery && ground.Actor is not { destroyed: true } &&
+                delivery.Retry(now, _net.IsHost ? _net.IsHostClientHandshakeComplete : null))
+                _net.SendDrop(e);
             if (!e.InRoom(_map, _room) || ground.Failed) continue;
             if (ground.Actor == null) Spawn(ground, level);
             if (ground.Actor is not { destroyed: false } actor || !Same(actor._level, level)) continue;
@@ -190,10 +199,12 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
                 ground.MoveWhenActive = false;
             }
             if (ground.Landed || now < ground.CheckAt || e.Seat != _net.id) continue;
+            if (!_net.IsHost && ground.Delivery?.Pending == true) continue;
             ground.CheckAt = now + 200;
             if (!actor.landed && Math.Abs(actor.dy) > 0.001) continue;
             ground.Landed = true;
-            Submit(e with { Op = DropOp.Land, X = actor.cx + actor.xr, Y = actor.cy + actor.yr, Gear = null });
+            ground.Offer = e with { X = actor.cx + actor.xr, Y = actor.cy + actor.yr };
+            Submit(ground.Offer with { Op = DropOp.Land, Gear = null });
         }
     }
 
@@ -212,7 +223,12 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
 
     private void Decide(int sender, DropEvent e)
     {
-        if (e.Op == DropOp.Request)
+        if (e.Op == DropOp.Seen)
+        {
+            if (_items.TryGetValue(e.Id, out var item)) item.Delivery?.Confirm(sender, e);
+            return;
+        }
+        if (e.Op is DropOp.Request or DropOp.Offer)
         {
             // Check at the decision, even on the first frame after a disconnect.
             // Periodic polling can incorrectly refuse the next player's pickup.
@@ -224,6 +240,8 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         if (_authority.Handle(sender, e) is not { } decision) return;
         _net.SendDrop(decision);
         Apply(decision);
+        if (decision.Op == DropOp.Offer && _items.TryGetValue(decision.Id, out var offered))
+            offered.Delivery = new(decision, Environment.TickCount64, _connected);
     }
 
     private void Apply(DropEvent e)
@@ -238,6 +256,12 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             if (_items.Remove(e.Id, out var gone) && gone.Actor is { destroyed: false } actor)
                 actor.destroy();
             return;
+        }
+        if (e.Op == DropOp.Offer && !_net.IsHost)
+        {
+            // Acknowledge duplicates as well, including ones retired locally.
+            if (_items.TryGetValue(e.Id, out var own)) own.Delivery?.Confirm(1, e);
+            Submit(e with { Op = DropOp.Seen, Seat = _net.id, Gear = null });
         }
         if (_gone.Contains(e.Id)) return;
         if (e.Op == DropOp.Offer)
@@ -284,7 +308,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         {
             if (GearItems.Restore(e.Gear!) is not { } item)
             {
-                Log.Warning("[Drops] unknown or unavailable equipment {Kind}", e.Gear!.Kind);
+                Log.Warning("[Drops] unknown or unavailable equipment {Kind}", e.Gear!.Main.Kind);
                 return;
             }
             bool armory = false;
@@ -299,7 +323,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "[Drops] could not materialize {Kind}", e.Gear!.Kind);
+            Log.Warning(ex, "[Drops] could not materialize {Kind}", e.Gear!.Main.Kind);
             if (d is { destroyed: false }) d.destroy();
         }
         finally { _creating = false; }

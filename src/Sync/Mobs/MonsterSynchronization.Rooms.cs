@@ -30,6 +30,29 @@ public partial class MobsSynchronization
     // those deferred registrations will run again when a ZDoor is used.
     private static readonly HashSet<Level> IndexedLayers = new(ReferenceEqualityComparer.Instance);
 
+    internal static void RestoreCastleRegistry(Level active)
+    {
+        var root = active;
+        if (active.isSubLevel && active.game?.subLevels is { } layers)
+            for (int i = 0; i < layers.length; i++)
+                if (layers.getDyn(i) is Level { isSubLevel: false } main)
+                {
+                    root = main;
+                    break;
+                }
+        if (!RebuildMobArray(root)) return;
+        lock (Sync)
+        {
+            IndexFloorLayers(root);
+            if (!IsHostAuthorityForNetIds()) return;
+            // The native checkpoint already contains multiplayer health.
+            // Register those values before processing the queued spawns.
+            int players = 1 + NetNode.ConnectedClientCount;
+            foreach (var mob in trackedMobs)
+                Bosses.BossHpScaling.RememberPool(mob, Bosses.BossSyncHelpers.GetHpMultiplierForMob(mob, players));
+        }
+    }
+
     private static void IndexFloorLayers(Level active)
     {
         var layers = active.game?.subLevels;

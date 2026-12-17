@@ -364,7 +364,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (!isHost)
                         TryWakeMobForForcedSimulation(mob);
                     if (KeeperChangingPhase(mob)) continue;
-                    TryReplayIncomingSpecialHitReaction(mob, update.DamageHint, update.SourceUserId, update.Perks, update.Source);
+                    if (isHost && update.Source.ScissorSwing != 0)
+                        ReplayScissorHit(update, mob, lifeBeforeApply);
+                    else
+                        TryReplayIncomingSpecialHitReaction(mob, update.DamageHint, update.SourceUserId, update.Perks, update.Source);
                     appliedLife = GetMobLifeOrFallback(mob, lifeBeforeApply);
                 }
                 else if (update.ForceDie)

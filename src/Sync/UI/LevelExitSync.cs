@@ -19,7 +19,7 @@ using Serilog;
 
 namespace SeamlessCoop.MultiplayerModUI.LevelExit;
 
-public class LevelExitSync :
+public partial class LevelExitSync :
     IEventReceiver,
     IOnAdvancedModuleInitializing,
     IOnHeroUpdate
@@ -154,7 +154,12 @@ public class LevelExitSync :
         entry.Logger.Information("\x1b[32m[[WorldSync.LevelExitSync] Initializing LevelExitSync...]\x1b[0m ");
         Hook_Exit.postUpdate += Hook_Exit_postUpdate;
         Hook_Exit.onActivate += Hook_Exit_onActivate;
-        Hook_FallToLevelTrigger.trigger += Hook_FallToLevelTrigger_trigger;
+        Hook_BankEntrance.onActivate += ActivateBank;
+        Hook_FallToLevelTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
+        Hook_ExitToDeathTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
+        Hook_ExitToDookuTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
+        Hook_ExitToQueenTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
+        Hook_ExitToRichterCastle.onActivate += ActivateRichterPassage;
         Hook_Portal.onActivate += Hook_Portal_onActivate;
         Hook_BossRushDoor.onActivate += Hook_BossRushDoor_onActivate;
         Hook_Level.registerEntity += Hook_Level_registerEntity;
@@ -180,40 +185,66 @@ public class LevelExitSync :
         HandleExitTargetActivate(self, by, () => orig(self, by, inf), static door => !door.locked);
     }
 
-    private FallToLevelTrigger? _waitingFall;
-
-    private void Hook_FallToLevelTrigger_trigger(Hook_FallToLevelTrigger.orig_trigger orig, FallToLevelTrigger shaft, Entity by)
+    private void ActivateRichterPassage(Hook_ExitToRichterCastle.orig_onActivate orig, ExitToRichterCastle gate, Hero by, bool auto)
     {
-        var net = LobbySession.NetRef;
-        if (_suppressDoorActivateHook || net == null || !net.IsAlive || net.id <= 0)
+        if (_suppressDoorActivateHook || LobbySession.NetRef is not { IsAlive: true, HasRemote: true })
         {
-            orig(shaft, by);
+            orig(gate, by, auto);
             return;
         }
 
-        // A falling hero crosses the trigger in a handful of frames. Latch one vote
-        // before vanilla marks it used and disposes the current map. A remote proxy
-        // crossing this rectangle must never move the local hero.
-        if (WorldSync.IsMainLevelTransitionActive || _transitionDoorKey.Length != 0 ||
+        // Vanilla writes the save and starts a transition directly on activation.
+        // Keep the native captive, death and completion checks on each live vote.
+        if (!WorldSync.SameRuntimeObject(by, WorldSync.me) || !gate.get_active() ||
+            _transitionDoorKey.Length != 0 || !IsEntityInsideExitCircle(by, gate)) return;
+        InvalidateNearestExitCache();
+        HandleExitTargetActivate(gate, by, () => orig(gate, by, auto), null);
+    }
+
+    private Entity? _waitingPassage;
+
+    private static bool IsPassage(Entity? gate) =>
+        gate is FallToLevelTrigger or ExitToDeathTrigger or ExitToDookuTrigger or ExitToQueenTrigger;
+
+    private void HandlePassage(Entity gate, Entity by, Action activate)
+    {
+        var net = LobbySession.NetRef;
+        if (_suppressDoorActivateHook || net is not { IsAlive: true, HasRemote: true } || net.id <= 0)
+        {
+            activate();
+            return;
+        }
+
+        // Each trigger scans the whole hero team every frame. Only the local
+        // hero can enter the passage. Defer the native one-shot 'used' flag
+        // and cinematic until the same commit that carries downed teammates.
+        if (_waitingPassage != null || WorldSync.IsMainLevelTransitionActive || _transitionDoorKey.Length != 0 ||
             WorldSync.me is not { } hero || !WorldSync.SameRuntimeObject(by, hero) ||
-            WorldSync.IsLocalPlayerDowned() || _waitingFall != null)
+            WorldSync.IsLocalPlayerDowned() || !WorldSync.SameRuntimeObject(gate._level, hero._level) ||
+            gate is ExitToDeathTrigger { used: true } or ExitToDookuTrigger { used: true } or ExitToQueenTrigger { used: true } ||
+            gate is not FallToLevelTrigger && gate._level.game.hasCinematic() ||
+            !net.IsHost && IsInBossFight())
             return;
 
         if (!WorldSync.SameRuntimeObject(_lastLevel, hero._level))
             ResetLevelState(hero._level);
-        _waitingFall = shaft;
-        HoldAtFallExit(hero, shaft);
-        HandleExitTargetActivate(shaft, hero, () => orig(shaft, by), null);
+        _waitingPassage = gate;
+        HoldAtPassage(hero, gate);
+        HandleExitTargetActivate(gate, hero, activate, null);
     }
 
-    private static void HoldAtFallExit(Hero hero, FallToLevelTrigger shaft)
+    private static void HoldAtPassage(Hero hero, Entity gate)
     {
         hero.dx = hero.dy = 0;
-        hero.setPosCase(shaft.cx, shaft.cy, null, null);
+        hero.setPosCase(gate.cx, gate.cy, null, null);
     }
 
     private void Hook_Portal_onActivate(Hook_Portal.orig_onActivate orig, Portal self, Hero by, bool lp)
     {
+        // The lever can reveal a portal, or a fight can end, without moving the
+        // player. Do not discard this vote next frame using a stale empty result.
+        if (!_suppressDoorActivateHook && self.visible)
+            InvalidateNearestExitCache();
         HandleExitTargetActivate(
             self,
             by,
@@ -322,7 +353,7 @@ public class LevelExitSync :
         if (WorldSync.IsLocalPlayerDowned())
             return;
 
-        if (target is not FallToLevelTrigger && !IsEntityInsideExitCircle(localHero, target))
+        if (!IsPassage(target) && !IsEntityInsideExitCircle(localHero, target))
         {
             origActivate();
             return;
@@ -340,12 +371,13 @@ public class LevelExitSync :
             return;
         }
 
-        var targetDoorKey = BuildDoorKey(target.cx, target.cy, MobSync.MobRoom(target._level));
+        var cell = ExitCell(target);
+        var targetDoorKey = BuildDoorKey(cell.X, cell.Y, MobSync.MobRoom(target._level));
         var wasReadyHere = _localPressed && _localInsideCircle &&
                            string.Equals(_localDoorKey, targetDoorKey, StringComparison.Ordinal);
         _localDoorKey = targetDoorKey;
-        _localDoorCx = target.cx;
-        _localDoorCy = target.cy;
+        _localDoorCx = cell.X;
+        _localDoorCy = cell.Y;
         _localDoorOutOfGame = SafeRead(() => target.isOutOfGame, false);
         _localDoorOnScreen = SafeRead(() => target.isOnScreen, false);
         _localInsideCircle = true;
@@ -403,16 +435,16 @@ public class LevelExitSync :
         if (RefreshDownedSignature(net.id))
             MarkExitUiStateDirty();
 
-        if (_waitingFall != null && (_waitingFall.destroyed || WorldSync.IsLocalPlayerDowned() ||
-            !WorldSync.SameRuntimeObject(currentLevel, _waitingFall._level)))
-            _waitingFall = null;
+        if (_waitingPassage != null && (_waitingPassage.destroyed || WorldSync.IsLocalPlayerDowned() ||
+            !WorldSync.SameRuntimeObject(currentLevel, _waitingPassage._level)))
+            _waitingPassage = null;
 
         Entity? nearestTarget;
         bool insideCircle;
-        if (_waitingFall != null)
+        if (_waitingPassage != null)
         {
-            HoldAtFallExit(hero, _waitingFall);
-            nearestTarget = _waitingFall;
+            HoldAtPassage(hero, _waitingPassage);
+            nearestTarget = _waitingPassage;
             insideCircle = true;
         }
         else
@@ -425,7 +457,7 @@ public class LevelExitSync :
 
         // A vote belongs only to the open door the local player actually pressed.
         if (_localPressed && (WorldSync.IsLocalPlayerDowned() || !_localInsideCircle || string.IsNullOrEmpty(_localDoorKey) ||
-                              previousDoorKey != _localDoorKey || nearestTarget is Exit { locked: true }))
+                              previousDoorKey != _localDoorKey || nearestTarget is Exit { locked: true } or BankEntrance { isLock: true }))
         {
             _localPressed = false;
             _transitionDoorKey = string.Empty;
@@ -461,8 +493,10 @@ public class LevelExitSync :
         UpdateExitPointer(net);
     }
 
-    private static bool PrepareAgreedExit(Entity target)
+    private static bool PrepareAgreedExit(Entity target, string? replacement = null)
     {
+        if (target is BankEntrance chest)
+            return PrepareBank(chest, replacement);
         if (target is RockDoorWithCultistStatues door && WorldSync.IsLocalPlayerDowned())
             return CliffPassage.Follow(door);
         return target is not Exit { locked: true };
@@ -501,17 +535,19 @@ public class LevelExitSync :
                 ClearBossRushGate();
             }
 
+            var cell = ExitCell(target);
             var sequence = ++net.LastExitSequence;
             _clientAwaitingCommitSinceTicks = 0;
             try
             {
                 net.SendExitTransitionCommit(
                     sequence,
-                    target.cx,
-                    target.cy,
+                    cell.X,
+                    cell.Y,
                     levelId,
                     ResolveExitDestinationLevelId(target),
-                    MobSync.MobRoom(target._level));
+                    MobSync.MobRoom(target._level),
+                    target is BankEntrance ? target._level.game.data.bankReplacedLevel?.ToString() : null);
             }
             catch (Exception ex)
             {
@@ -619,7 +655,7 @@ public class LevelExitSync :
 
                 net.LastExitSequence = commit.Sequence;
                 _clientAwaitingCommitSinceTicks = 0;
-                if (!PrepareAgreedExit(target))
+                if (!PrepareAgreedExit(target, commit.BankReplacedLevel))
                 {
                     _log.Warning("[ExitSync] Rejected transition seq={Sequence} to a locked exit", commit.Sequence);
                     return;
@@ -653,6 +689,13 @@ public class LevelExitSync :
     /// <summary>Destination level id of an exit, for cross-peer validation. Empty when unknown.</summary>
     private static string ResolveExitDestinationLevelId(Entity? target)
     {
+        if (target is BankEntrance) return "Bank";
+        if (target is ExitToRichterCastle) return "RichterCastle";
+        // The Death route's room metadata says DookuArena. The native trigger
+        // explicitly passes DeathArena to ExitToAdele instead.
+        if (target is ExitToDeathTrigger) return "DeathArena";
+        if (target is ExitToDookuTrigger) return "DookuArena";
+        if (target is ExitToQueenTrigger queen) return queen.levelId?.ToString() ?? string.Empty;
         if (target is FallToLevelTrigger shaft)
             return SafeRead(() => shaft.levelId?.ToString() ?? string.Empty, string.Empty);
         if (target is not Exit exit)
@@ -722,7 +765,7 @@ public class LevelExitSync :
             builder.ToString());
 
         MultiplayerUI.PushSystemMessage(
-            _waitingFall == null ? Localize("Still waiting for your friend at this exit.") : FallExitStatus(net),
+            _waitingPassage == null ? Localize("Still waiting for your friend at this exit.") : PassageStatus(net),
             5.0,
             1.0);
     }
@@ -825,12 +868,14 @@ public class LevelExitSync :
         if (LobbySession.NetRef is { IsAlive: true } session)
         {
             WorldSync.PreparePartyForExit(target, session);
+            if (target is dc.en.inter.exit.RichterCastleExit castle)
+                WorldSync.BeginRichterReturn(session, castle.destLevel?.ToString());
             // activateSubLevel replaces the native hero.
             hero = WorldSync.me;
         }
 
-        _waitingFall = null;
-        _transitionDoorKey = BuildDoorKey(target.cx, target.cy, MobSync.MobRoom(target._level));
+        _waitingPassage = null;
+        _transitionDoorKey = ExitKey(target);
         ApplyLocalTimerPause(false);
 
         // Hold mob packets until the destination registry is ready and the hero
@@ -842,20 +887,27 @@ public class LevelExitSync :
                 CultureInfo.InvariantCulture,
                 $"exit-activate:{target.GetType().Name}:{_transitionDoorKey}"));
         _suppressDoorActivateHook = true;
+        var wasEnteringRichter = WorldSync.EnteringRichter;
+        WorldSync.EnteringRichter = target is ExitToRichterCastle;
         try
         {
-            if (origActivate != null)
+            if (target is BankEntrance chest)
+                EnterBank(chest, hero);
+            else if (origActivate != null)
                 origActivate();
             else
                 InvokeExitTargetActivate(target, hero);
         }
         catch (Exception ex)
         {
+            if (target is ExitToRichterCastle or dc.en.inter.exit.RichterCastleExit)
+                WorldSync.ClearRichterReturn();
             _log.Warning("[ExitSync] Failed to trigger level exit transition: {Message}", ex.Message);
             _transitionDoorKey = string.Empty;
         }
         finally
         {
+            WorldSync.EnteringRichter = wasEnteringRichter;
             _suppressDoorActivateHook = false;
         }
     }
@@ -864,6 +916,12 @@ public class LevelExitSync :
     {
         if (target is FallToLevelTrigger shaft)
             shaft.trigger(hero);
+        else if (target is ExitToDeathTrigger death)
+            death.trigger(hero);
+        else if (target is ExitToDookuTrigger dooku)
+            dooku.trigger(hero);
+        else if (target is ExitToQueenTrigger queen)
+            queen.trigger(hero);
         else if (target is dc.en.Interactive interactive)
             interactive.onActivate(hero, false);
     }
@@ -1202,20 +1260,22 @@ public class LevelExitSync :
         return WorldSync.IsRemotePlayerDowned(userId);
     }
 
-    private string FallExitStatus(NetNode net)
+    private string PassageStatus(NetNode net)
     {
         EnsureReadyStateCache(net);
         _readyPlayerCounts.TryGetValue(_localDoorKey, out var ready);
         var count = BuildCounterLabel(ready, _cachedExpectedPlayerCount);
-        return Lang.Class.LANG?.ToString()?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true
-            ? $"等待队友跳下  {count}" : $"Waiting for the party to jump  {count}";
+        var chinese = Lang.Class.LANG?.ToString()?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+        if (_waitingPassage is FallToLevelTrigger)
+            return chinese ? $"等待队友跳下  {count}" : $"Waiting for the party to jump  {count}";
+        return chinese ? $"等待队友进入  {count}" : $"Waiting for the party to enter  {count}";
     }
 
     private void PushReachedExitMessage(int userId, Entity? target, NetNode net)
     {
-        if (target is FallToLevelTrigger && userId == net.id)
+        if (IsPassage(target) && userId == net.id)
         {
-            MultiplayerUI.PushSystemMessage(FallExitStatus(net), 5.0, 1.0);
+            MultiplayerUI.PushSystemMessage(PassageStatus(net), 5.0, 1.0);
             return;
         }
         var playerName = ResolveUserDisplayName(userId, net);
@@ -1225,6 +1285,11 @@ public class LevelExitSync :
 
     private static string ResolveExitDestinationName(Entity? target)
     {
+        if (target is BankEntrance) return "银行";
+        if (target is ExitToRichterCastle) return "里希特模式";
+        if (target is ExitToDeathTrigger) return "死神";
+        if (target is ExitToDookuTrigger) return "德古拉";
+        if (target is ExitToQueenTrigger) return "王后";
         if (target == null)
             return Localize("next area");
 
@@ -1376,9 +1441,9 @@ public class LevelExitSync :
                 continue;
             }
 
-            if (entity!.cx == cx && entity.cy == cy)
+            if (ExitCell(entity!) == (cx, cy))
             {
-                _exitTargetsByDoorKey[key] = entity;
+                _exitTargetsByDoorKey[key] = entity!;
                 if (removedCandidates > 0)
                     HandleRemovedExitTargetCandidates();
                 return entity;
@@ -1393,7 +1458,7 @@ public class LevelExitSync :
 
     private static bool IsSupportedExitTarget(Entity? entity)
     {
-        return entity is Exit or Portal or BossRushDoor or FallToLevelTrigger;
+        return entity is Exit or Portal or BossRushDoor or BankEntrance or ExitToRichterCastle || IsPassage(entity);
     }
 
     private static bool IsAvailableExitTarget(Entity? entity)
@@ -1401,6 +1466,10 @@ public class LevelExitSync :
         if (!IsSupportedExitTarget(entity))
             return false;
         if (!SafeRead(() => entity!.visible, true))
+            return false;
+        if (entity is BankEntrance bank && (!bank.isOpen || bank.isLock))
+            return false;
+        if (entity is ExitToRichterCastle richter && !richter.get_active())
             return false;
         if (entity is BossRushDoor bossDoor && SafeRead(() => bossDoor.locked, false))
             return false;
@@ -1423,7 +1492,8 @@ public class LevelExitSync :
             
             var level = hero._level;
             var boss = level.boss;
-            if (boss != null && !boss.destroyed && boss.life > 0)
+            if (boss != null && !boss.destroyed && boss.life > 0 &&
+                (boss is not dc.en.mob.Medusa medusa || medusa.isReady()))
                 return true;
             
             // The old level-id fallback kept this true for the whole boss level — including
@@ -1441,7 +1511,7 @@ public class LevelExitSync :
 
     private DoorVisual EnsureDoorVisual(Entity target)
     {
-        var key = BuildDoorKey(target.cx, target.cy, MobSync.MobRoom(target._level));
+        var key = ExitKey(target);
         if (_doorVisuals.TryGetValue(key, out var existing))
         {
             existing.Door = target;
@@ -1908,7 +1978,7 @@ public class LevelExitSync :
 
     private void ResetLevelState(Level? newLevel)
     {
-        _waitingFall = null;
+        _waitingPassage = null;
         _lastLevel = newLevel;
         _exitCandidatesLevel = null;
         _exitTargetCandidates.Clear();
@@ -2122,9 +2192,8 @@ public class LevelExitSync :
 
     private bool ApplyNearestExitSelection(Entity? nearestTarget, bool insideCircle)
     {
-        var newDoorKey = nearestTarget != null ? BuildDoorKey(nearestTarget.cx, nearestTarget.cy, MobSync.MobRoom(nearestTarget._level)) : string.Empty;
-        var newDoorCx = nearestTarget?.cx ?? 0;
-        var newDoorCy = nearestTarget?.cy ?? 0;
+        var newDoorKey = nearestTarget != null ? ExitKey(nearestTarget) : string.Empty;
+        var (newDoorCx, newDoorCy) = nearestTarget != null ? ExitCell(nearestTarget) : (0, 0);
         var newDoorOutOfGame = nearestTarget == null || SafeRead(() => nearestTarget.isOutOfGame, false);
         var newDoorOnScreen = nearestTarget != null && SafeRead(() => nearestTarget.isOnScreen, false);
         var newInsideCircle = nearestTarget != null && insideCircle;
@@ -2213,8 +2282,8 @@ public class LevelExitSync :
         if (!IsSupportedExitTarget(entity))
             return;
 
-        var key = BuildDoorKey(entity!.cx, entity.cy, MobSync.MobRoom(entity._level));
-        _exitTargetsByDoorKey[key] = entity;
+        var key = ExitKey(entity!);
+        _exitTargetsByDoorKey[key] = entity!;
     }
 
     private void UnindexExitTargetCandidate(Entity? entity)
@@ -2222,7 +2291,7 @@ public class LevelExitSync :
         if (!IsSupportedExitTarget(entity))
             return;
 
-        var key = BuildDoorKey(entity!.cx, entity.cy, MobSync.MobRoom(entity._level));
+        var key = ExitKey(entity!);
         if (_exitTargetsByDoorKey.TryGetValue(key, out var indexed) && ReferenceEquals(indexed, entity))
             _exitTargetsByDoorKey.Remove(key);
     }

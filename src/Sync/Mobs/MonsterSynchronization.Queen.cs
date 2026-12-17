@@ -19,11 +19,26 @@ public partial class MobsSynchronization
 
     private static void InstallQueenLevels()
     {
+        dc.cine.Hook_FakeHeroDeath.hitQueenFor += (orig, scene, amount) =>
+        {
+            // This script writes life directly. The ordinary player damage
+            // path is deliberately disabled while another seat watches it.
+            orig(scene, amount);
+            if (WorldSession is { IsHost: false } net && amount > 0 &&
+                WorldSync.SameRuntimeObject(scene, dc.pr.Game.Class.ME?.curCine) &&
+                TryGetCurrentLevelIdentityToken(out int generation))
+                net.ReportQueenStrike(generation);
+        };
         Hook_Queen.fixedUpdate += (orig, queen) =>
         {
             orig(queen);
-            if (WorldSession is not { IsHost: true } || queen.destroyed || queen.life <= 0 ||
+            if (WorldSession is not { IsHost: true } net || queen.destroyed || queen.life <= 0 ||
                 !queen.ready || OwnsOutro(queen)) return;
+            if (TryGetCurrentLevelIdentityToken(out int generation) && net.TakeQueenStrikes(generation) is > 0 and var strikes)
+            {
+                queen.life = (int)Math.Max(1L, queen.life - strikes * (long)(queen.maxLife * 0.02));
+                ForceEnemyState(queen);
+            }
             var pose = QueenPoses.GetOrCreateValue(queen);
             if (pose.Level == queen.bossLevel && pose.InPlace == queen.isInPlaceForCutScreen &&
                 pose.Gravity == queen.hasGravity) return;

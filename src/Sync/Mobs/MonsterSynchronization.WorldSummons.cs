@@ -38,22 +38,31 @@ public partial class MobsSynchronization
     private static bool IsPersonalWorldSpawn(Mob mob) =>
         mob is Zombie or Mage360 && s_personalWorldSpawns.TryGetValue(mob, out _);
 
-    private static void RunWorldWave(Action native)
+    private static void RunWorldWave(Action native, bool camp = false, int promotedFrom = 0)
     {
         var net = WorldSession;
         if (net == null) { native(); return; }
         if (!net.IsHost) return;
         s_worldWave.Begin();
         try { native(); }
-        finally { FinishWorldWave(); }
+        finally { FinishWorldWave(camp, promotedFrom); }
     }
 
-    private static void FinishWorldWave()
+    private static void FinishWorldWave(bool camp = false, int promotedFrom = 0)
     {
         if (s_worldWave.End() is not { } children) return;
         foreach (var child in children)
-            if (child is { destroyed: false, initDone: true, _level: not null })
-                MarkHostSummon(child);
+        {
+            if (child is not { destroyed: false, initDone: true, _level: not null }) continue;
+            MarkHostSummon(child, campCells: camp ? CountCells(child) : 0);
+            if (promotedFrom > 0 && child.elite && TryGetMobSyncId(child, out int replacement) && replacement > 0)
+            {
+                lock (Sync)
+                    if (s_hostRemovals.TryGetValue(promotedFrom, out var old))
+                        s_hostRemovals[promotedFrom] = (old.Generation, replacement);
+                promotedFrom = 0;
+            }
+        }
     }
 
     private static void InstallWorldSummons()
@@ -73,7 +82,12 @@ public partial class MobsSynchronization
         {
             if (WorldSession is not { IsHost: false }) orig(rule);
         };
-        Hook_MobBecomesElite.onCompleteSpawnElite += (orig, rule) => RunWorldWave(() => orig(rule));
+        Hook_MobBecomesElite.onCompleteSpawnElite += (orig, rule) =>
+        {
+            var old = WorldSession is { IsHost: true } && rule.currentMobTransformed is { } source &&
+                TryGetMobSyncId(source, out var id) ? id : 0;
+            RunWorldWave(() => orig(rule), promotedFrom: old);
+        };
         Hook_DookuInteractionSpawnGhostEnemies.dynOnExecute += (orig, action) => RunWorldWave(() => orig(action));
         Hook_DookuInteractionSpawnBats.dynOnExecute += (orig, action) =>
         {
@@ -127,7 +141,7 @@ public partial class MobsSynchronization
             var visit = WorldVisitAt(camp.level, cell);
             if (visit.Started) return;
             visit.Started = true;
-            if (net.IsHost) RunWorldWave(() => orig(camp, key, source));
+            if (net.IsHost) RunWorldWave(() => orig(camp, key, source), camp: true);
             else net.SendWorldSpawn(new(ComputeLevelIdentityToken(camp.level), cell, MobRoom(camp.level)));
         };
         Hook_ImpAltar.onActivate += (orig, altar, hero, alt) =>
@@ -241,7 +255,7 @@ public partial class MobsSynchronization
 
     private static void ConsumeWorldSpawns(NetNode net)
     {
-        if (net.IsHost && currentLevel is { } levelRoot)
+        if (currentLevel is { } levelRoot)
             PublishImpAltar(net, levelRoot);
         if (!net.IsHost && WorldSync.me?._level is { } active)
         {
@@ -297,9 +311,28 @@ public partial class MobsSynchronization
     {
         if (level.entities is not { } entities || level.game?.hero is not { } hero) return;
         var cell = pulse.Cell;
+        if (cell.Kind == WorldSpawnKind.ImpAltarAbsent)
+        {
+            // The guest alone rolled an altar. Only retire that exact, unused
+            // local roll after a host reply. An older reply cannot undo placement.
+            if (net.IsHost || !s_altarAnnouncements.TryGetValue(level, out var state) ||
+                state.NextSend == long.MaxValue || FindImpAltar(level, cell, out _) is not { isActivated: false } local ||
+                local.cx != cell.X || local.cy != cell.Y) return;
+            state.NextSend = long.MaxValue;
+            dc.ui.HUD.Class.ME?.minimap?.stopTracking(local);
+            local.destroy();
+            return;
+        }
         if (cell.Kind is WorldSpawnKind.ImpAltar or WorldSpawnKind.ImpAltarPlacement)
         {
-            if (net.IsHost && cell.Kind == WorldSpawnKind.ImpAltarPlacement) return;
+            if (net.IsHost && cell.Kind == WorldSpawnKind.ImpAltarPlacement)
+            {
+                // A placement inquiry is never an activation or permission to
+                // spawn at a location selected by a client.
+                if (FindImpAltar(level, null, out var matches) == null && matches == 0)
+                    net.SendWorldSpawn(new(pulse.Generation, cell with { Kind = WorldSpawnKind.ImpAltarAbsent }, pulse.Room));
+                return;
+            }
             var altar = FindImpAltar(level, cell, out int count);
             if (altar == null || altar.cx != cell.X || altar.cy != cell.Y)
             {
@@ -318,6 +351,7 @@ public partial class MobsSynchronization
                     altar.minimapTracking();
                 }
             }
+            if (!net.IsHost) s_altarAnnouncements.GetOrCreateValue(level).NextSend = long.MaxValue;
             if (cell.Kind == WorldSpawnKind.ImpAltarPlacement) return;
             if (!altar.isActivated) ActivateImpAltar(altar, net.IsHost);
             if (net.IsHost) net.SendWorldSpawn(pulse);
@@ -429,7 +463,7 @@ public partial class MobsSynchronization
         state.NextSend = long.MaxValue;
         if (FindImpAltar(level, null, out _) is not { } altar) return;
         state.NextSend = now + 3000;
-        var kind = altar.isActivated ? WorldSpawnKind.ImpAltar : WorldSpawnKind.ImpAltarPlacement;
+        var kind = net.IsHost && altar.isActivated ? WorldSpawnKind.ImpAltar : WorldSpawnKind.ImpAltarPlacement;
         net.SendWorldSpawn(new(generation, new(kind, altar.cx, altar.cy), room));
     }
 

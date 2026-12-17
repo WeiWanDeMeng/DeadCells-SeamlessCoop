@@ -149,6 +149,7 @@ namespace SeamlessCoop
                 orig(self, lvl, isTwitch, isCustom, mode, gdata);
                 return;
             }
+            if (gdata is LaunchMode.NewGame) WorldSync.ClearRichterReturn();
             var sameRunRestart = TryPeekSameRunRestartSeed(out var restartSeed);
 
             // User.newGame is also used by a few vanilla in-run paths.  Two cases must never be

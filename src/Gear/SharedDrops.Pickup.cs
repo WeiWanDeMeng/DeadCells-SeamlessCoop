@@ -31,8 +31,8 @@ internal sealed partial class SharedDrops
                 !longPress && drop.longPressPickup) return;
             s._longPress = longPress;
             s._pending = shared.Offer with { Op = DropOp.Request, Seat = s._net.id, Ticket = Guid.NewGuid(), Gear = null };
-            s._retryAt = Environment.TickCount64 + 1500;
-            s.Submit(s._pending);
+            s._retryAt = 0;
+            s.RetryPendingRequest(Environment.TickCount64);
         };
         Hook_Hero.pickItem += (orig, hero, from, item, onComplete) =>
         {
@@ -62,13 +62,15 @@ internal sealed partial class SharedDrops
         // A full send queue can reject even a reliable Steam write. Retry the
         // same reservation only while awaiting a decision, never a live dialog.
         if (_pending == null || _executing != null || _callback != null || now < _retryAt) return;
-        _retryAt = now + 1500;
         if (WorldSync.IsLocalPlayerDowned() || !_items.TryGetValue(_pending.Id, out var ground) ||
             ground.Actor is not { destroyed: false })
         {
             Finish(false);
             return;
         }
+        // A quick pickup of our own drop may precede its registration on the host.
+        if (!_net.IsHost && ground.Delivery?.Pending == true) return;
+        _retryAt = now + 1500;
         Submit(_pending);
     }
 

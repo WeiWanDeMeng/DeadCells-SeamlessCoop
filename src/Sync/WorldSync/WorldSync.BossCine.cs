@@ -758,7 +758,7 @@ namespace SeamlessCoop
 
         /// <summary>Intro OR mid-fight transformation: cines during which the local cine script owns the boss.</summary>
         private static bool IsBossOwnedCinematic(dc.GameCinematic? cine)
-            => cine is EnterRoomMedusa || IsBossIntroCinematic(cine) || IsBossPhaseTransitionCinematic(cine) ||
+            => cine is EnterRoomMedusa or FakeHeroDeath || IsBossIntroCinematic(cine) || IsBossPhaseTransitionCinematic(cine) ||
                cine != null && Mobs.MobsSynchronization.MobsSynchronization.IsServantTransition(cine);
 
         private bool TryCreateBossCinematicDirectly(

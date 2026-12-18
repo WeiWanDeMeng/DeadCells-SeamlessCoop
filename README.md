@@ -4,7 +4,7 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[下载 1.8.9 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.8.9/SeamlessCoop-1.8.9-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.8.9/SeamlessCoop-1.8.9-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[下载 1.9.0 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.0/SeamlessCoop-1.9.0-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.0/SeamlessCoop-1.9.0-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 安装与开局
 
@@ -120,6 +120,10 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。完�
 - **带队过关**　如果出口就在眼前，所有存活队员可以在同一出口确认过关，倒地队友会在下一关以一半生命复活。
 
 等待救援时可以观战。击败最终 BOSS 后，倒地队友也会起身参与结局。跳过结局和手动重开都需要全员同意，倒地的玩家也有一票。
+
+国王之手的入场和收藏家的特殊对话会认出每位玩家当时的身份。穿国王、白王装束或本局已附身国王的玩家，可以和穿普通装束的队友看到不同的演出。先看完入场的人可以走动，等队友看完或跳过再一起开战。
+
+击败收藏家后，每个人按自己当时的身份观看结局，服装奖励按各自的原版条件解锁。先完成结算的人会等队友看完各自的结局，全队再使用同一枚新种子开始下一局。
 
 ### 人数如何影响战斗
 

@@ -10,10 +10,10 @@ internal sealed class RunBallot
     internal int Members { get; private set; }
     internal bool Passed => Members != 0 && Votes == Members;
 
-    internal bool Apply(int id, int seats)
+    internal bool Apply(int id, int seats, int finished = 0)
     {
         if (Passed || !RunVotes.ValidState(0, seats)) return false;
-        int next = (Votes | (CoopParty.IsPlayer(id) ? 1 << (id - 1) : 0)) & seats;
+        int next = (Votes | finished | (CoopParty.IsPlayer(id) ? 1 << (id - 1) : 0)) & seats;
         if (next == Votes && seats == Members) return false;
         Votes = next;
         Members = seats;
@@ -25,10 +25,13 @@ internal static class RunVotes
 {
     internal const int Restart = 1, Finished = 2, Movie = 3, Credits = 4, Epilogue = 5,
         Collector = 6, CollectorAfter = 7, Queen = 8, Exit = 9, Last = Exit;
+    // Only movies (3..9) have natural completion messages (12..18).
+    // Keep the two exit interactions separate from the films they start.
+    internal const int Sewer = 10, Pipe = 11, LastBallot = Pipe;
     // Separate from skip confirmations and their natural completion IDs.
     internal const int DefeatStart = 2 * Last + 1, DefeatDone = DefeatStart + 1;
-    private static readonly RunBallot?[] Ballots = new RunBallot?[Last + 1];
-    private static readonly string?[] Counts = new string?[Last + 1];
+    private static readonly RunBallot?[] Ballots = new RunBallot?[LastBallot + 1];
+    private static readonly string?[] Counts = new string?[LastBallot + 1];
     internal static string? Progress(int kind) => Counts[kind];
     private static NetNode? _session;
     private static int _attempt, _passed;
@@ -36,7 +39,7 @@ internal static class RunVotes
     private static bool _launching;
     private static long _poll;
 
-    internal static bool Valid(int kind) => kind is >= Restart and <= Last || kind > Last + Finished && kind <= 2 * Last ||
+    internal static bool Valid(int kind) => kind is >= Restart and <= LastBallot || kind >= Last + Movie && kind <= 2 * Last ||
         kind is DefeatStart or DefeatDone;
     internal static bool ValidState(int votes, int party) =>
         party > 0 && party < (1 << CoopParty.Capacity) && (party & 1) != 0 && (votes & ~party) == 0;
@@ -54,10 +57,16 @@ internal static class RunVotes
     }
 
     internal static bool Passed(int kind) => (_passed & (1 << kind)) != 0;
+
+    // A player who has already reached the next-run barrier has no remaining
+    // scenes to skip, including epilogues missing from their own ending.
+    internal static int CompletedViewers(int kind, int finished) =>
+        kind is >= Movie and <= Last ? finished : 0;
+
     internal static void Vote(NetNode net, int kind)
     {
         Bind(net);
-        if (_launching || WorldSync.PartyDefeatActive || (kind <= Last && Passed(kind))) return;
+        if (_launching || WorldSync.PartyDefeatActive || (kind <= LastBallot && Passed(kind))) return;
         if (net.IsHost) Receive(net, kind, 1, 0, 0);
         else net.SendBallot(kind);
     }
@@ -72,7 +81,7 @@ internal static class RunVotes
             return;
         }
         if (WorldSync.PartyDefeatActive) return;
-        bool natural = kind > Last;
+        bool natural = kind > LastBallot;
         if (natural) kind -= Last;
         if (_launching || Passed(kind) || !LobbySession.IsInActualRun()) return;
         if (net.IsHost)
@@ -81,7 +90,7 @@ internal static class RunVotes
             if (id > 0 && (seats & (1 << (id - 1))) == 0) return;
             if (kind == Restart && EndingSync.Started) return;
             var b = Ballots[kind] ??= new();
-            if (!b.Apply(id, seats)) return;
+            if (!b.Apply(id, seats, CompletedViewers(kind, Ballots[Finished]?.Votes ?? 0))) return;
             party = b.Members;
             votes = b.Votes;
             if (kind == Restart && _expires == 0) _expires = Environment.TickCount64 + 60000;
@@ -91,12 +100,17 @@ internal static class RunVotes
         bool pass = votes == party;
         if (pass) _passed |= 1 << kind;
         string count = $"{BitOperations.PopCount((uint)votes)}/{BitOperations.PopCount((uint)party)}";
-        if (kind > Finished && !natural) Counts[kind] = count;
+        if (kind > Finished && (!natural || Counts[kind] != null)) Counts[kind] = count;
         if (kind == Restart)
             MultiplayerUI.PushSystemMessage(votes == 0 ? "重新开始投票已结束。" : pass ?
                 "全员已确认，即将重新开始。" : $"重新开始  {count}　按 ESC 选择「重新开始」确认", 8, 1);
         else if (kind == Finished)
             MultiplayerUI.PushSystemMessage(pass ? "全队已通关，即将开始下一局。" : $"已完成结算  {count}　等待队友看完结局", 6, 1);
+        else if (kind is Sewer or Pipe)
+        {
+            bool voted = CoopParty.IsPlayer(net.id) && (votes & (1 << (net.id - 1))) != 0;
+            ShowExitProgress(kind, count, voted, pass);
+        }
         else if (!natural && !pass)
             MultiplayerUI.PushSystemMessage($"跳过本段结局  {count}　长按跳过键确认", 5, 1);
         if (net.IsHost && pass && kind is Restart or Finished)
@@ -104,6 +118,13 @@ internal static class RunVotes
             _launching = true;
             LobbySession.QueueHostRestart(kind == Restart ? "unanimous_restart" : "ending_complete");
         }
+    }
+
+    internal static void ShowExitProgress(int kind, string? count, bool voted, bool pass)
+    {
+        string action = kind == Sewer ? "进入下水道" : "进入灯塔管道";
+        MultiplayerUI.PushSystemMessage(pass ? $"全员已确认，一起{action}。" :
+            $"{action}  {count}　{(voted ? "等待队友" : "在出口互动确认")}", 6, 1);
     }
 
     internal static void Tick()
@@ -123,7 +144,7 @@ internal static class RunVotes
             _session.SendBallot(Restart, 0, _session.RunSeats());
             MultiplayerUI.PushSystemMessage("重新开始投票已结束。", 4, 1);
         }
-        for (int i = Restart; i <= Last; i++)
+        for (int i = Restart; i <= LastBallot; i++)
             if (Ballots[i] is { Passed: false })
                 Receive(_session, i, 0, 0, 0);
     }

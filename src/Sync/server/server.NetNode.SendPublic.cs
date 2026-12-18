@@ -7,14 +7,15 @@ public sealed partial class NetNode
 {
     private PositionCadence _positionCadence;
 
-    public void TickSend(double cx, double cy, int dir, string levelId, int room, int ridingShaft)
+    internal void TickSend(double cx, double cy, int dir, string levelId, int room, int ridingShaft,
+        Func<HomunculusPose>? captureHead = null)
     {
         if (!HasAnyConnection()) return;
         if (ID <= 0) return;
         if (!_positionCadence.ShouldSend(System.Diagnostics.Stopwatch.GetTimestamp(),
-            cx, cy, dir, levelId, room, ridingShaft, Attempt)) return;
+            cx, cy, dir, levelId, room, ridingShaft, Attempt, captureHead != null)) return;
         var positionSequence = Interlocked.Increment(ref _nextPositionSequence);
-        var line = BuildPosLine(ID, cx, cy, dir, levelId, positionSequence, room, ridingShaft, Attempt);
+        var line = BuildPosLine(ID, cx, cy, dir, levelId, positionSequence, room, ridingShaft, Attempt, captureHead?.Invoke());
         _ = SendLineSafe(line);
     }
 

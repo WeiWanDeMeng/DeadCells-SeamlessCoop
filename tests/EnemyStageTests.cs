@@ -6,6 +6,20 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData("atkLoad", "atkLoad", "fly", true)]
+    [InlineData("loadAtkShoot", "loadAtkShoot", "walk", true)]
+    [InlineData("atkLoadA", "atkLoadA", "run", true)]
+    [InlineData("SpitLoad", "SpitLoad", "idle", true)]
+    [InlineData("atkLoad", "atk", "fly", false)]
+    [InlineData("atkLoad", "atkLoad", "atk", false)]
+    [InlineData("atkLoad", "atkLoad", "rise", false)]
+    [InlineData("atkLoad", "atkLoadB", "idle", false)]
+    [InlineData("atk", "atk", "walk", false)]
+    [InlineData("rise", "rise", "idle", false)]
+    public void OnlyDisplayedWindupsCanYieldToHostLocomotion(string previous, string current, string next, bool expected) =>
+        Assert.Equal(expected, EnemyWindup.CanResume(previous, current, next));
+
+    [Theory]
     [InlineData(1, 0)]
     [InlineData(2, 115)]
     [InlineData(3, 1)]

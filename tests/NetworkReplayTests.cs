@@ -1,5 +1,6 @@
 using System.Text;
 using System.Diagnostics;
+using SeamlessCoop.Ghost.GhostBase;
 using SeamlessCoop.Network;
 using SeamlessCoop.PortableCore;
 using Serilog;
@@ -22,6 +23,44 @@ public partial class NetworkReplayTests
     {
         Assert.True(peer.HandleLine(line.TrimEnd('\n'), sender, out var forward));
         return forward;
+    }
+
+    [Fact]
+    public void PlayableHeadStaysWithItsPositionAcrossRelayLossAndRecall()
+    {
+        using var host = Peer(1);
+        using var guest = Peer(3);
+        var rune = new HomunculusPose(true, -55.5, 12.75);
+        rune.SetPart(HomunculusPose.Eye, -4, -10.5, 1, 1);
+        string Packet(long seq, HomunculusPose? pose) =>
+            NetNode.BuildPosLine(2, 120, 144, -1, "Throne", seq, 0, 0, 0, pose);
+        NetNode.RemoteSnapshot Snapshot()
+        {
+            Assert.True(guest.TryConsumeRemoteSnapshot(out var views));
+            return Assert.Single(views);
+        }
+
+        var first = Receive(host, Packet(1, rune), 2)!;
+        Receive(guest, first);
+        var pose = Snapshot().Homunculus!;
+        Assert.True(pose.Attached);
+        Assert.Equal((-55.5, 12.75), (pose.OffsetX, pose.OffsetY));
+        Assert.Equal((-4d, -10.5, 1d, 1d), pose.Part(HomunculusPose.Eye));
+        var blob = Receive(host, Packet(3, new HomunculusPose(false, 0, 0)), 2)!;
+        Receive(guest, blob);
+        Receive(guest, first);
+        Assert.False(Snapshot().Homunculus!.Attached);
+        Receive(guest, Packet(7, null).TrimEnd() + "|corrupt");
+        Assert.Equal(3, Snapshot().PositionSequence);
+        Receive(guest, Receive(host, Packet(5, null), 2)!);
+        Receive(guest, blob);
+        Assert.Null(Snapshot().Homunculus);
+
+        var cadence = new PositionCadence();
+        Assert.True(cadence.ShouldSend(0, 1, 1, 1, "A", 0, 0, 0));
+        Assert.True(cadence.ShouldSend(1, 1, 1, 1, "A", 0, 0, 0, true));
+        Assert.True(cadence.ShouldSend(Stopwatch.Frequency / 20, 1, 1, 1, "A", 0, 0, 0, true));
+        Assert.True(cadence.ShouldSend(Stopwatch.Frequency / 20 + 1, 1, 1, 1, "A", 0, 0, 0));
     }
 
     [Theory]
@@ -104,6 +143,149 @@ public partial class NetworkReplayTests
         Assert.Equal("idle", pose.Anim);
         Assert.Equal("flame", pose.HeadAnim);
         NetNode.ReleaseConsumedList(visible);
+    }
+
+    [Fact]
+    public void GuestInteractionPosesSurviveRelayAndOnlyAWeaponSwingReplacesTheBodyPose()
+    {
+        using var host = Peer(1);
+        using var observer = Peer(3);
+        void Relay(string line)
+        {
+            Assert.Equal(EP2PSend.k_EP2PSendReliable, NetNode.ResolveSteamSendType(line));
+            var forwarded = Receive(host, line, 2);
+            Assert.NotNull(forwarded);
+            Receive(observer, forwarded);
+        }
+        void CheckPose(string? name, int? value = null, bool? reverse = null)
+        {
+            foreach (var peer in new[] { host, observer })
+            {
+                Assert.True(peer.TryConsumeRemoteSnapshot(out var snapshot));
+                var pose = Assert.Single(snapshot);
+                Assert.Equal(2, pose.Id);
+                Assert.Equal(name != null, pose.HasAnim);
+                Assert.Equal(name, pose.Anim);
+                Assert.Equal(value, pose.AnimQueue);
+                Assert.Equal(reverse, pose.AnimG);
+                NetNode.ReleaseConsumedList(snapshot);
+            }
+        }
+
+        var pos = Receive(host, NetNode.BuildPosLine(2, 15, 10, 1, "A", 1, 0, 0, 0), 2);
+        Assert.NotNull(pos);
+        Receive(observer, pos);
+        Relay("ANIM|2|@item:carry|2|0");
+        CheckPose("@item:carry", 2, false);
+        Relay("ANIM|2|@item:carry|1|1");
+        CheckPose("@item:carry", 1, true);
+        Relay("ANIM|2|@pad:transit||");
+        CheckPose("@pad:transit");
+        Relay("ANIM|2|@pad:arrival|33|");
+        CheckPose("@pad:arrival", 33);
+        Relay("ANIM|2|idle||");
+        Relay("ATK|2|__effect|-1|0|ATK");
+        CheckPose("idle");
+        Relay("ATK|2|StartSword|0|54|ATK");
+        CheckPose(null);
+        Relay("ANIM|2|idle||");
+        CheckPose("idle");
+    }
+
+    [Fact]
+    public void RepeatedParryIsNewEvenWhenTheIntermediateIdleWasNotRendered()
+    {
+        using var guest = Peer(3);
+        Receive(guest, NetNode.BuildPosLine(2, 15, 10, 1, "A", 1, 0, 0, 0));
+        long Revision()
+        {
+            Assert.True(guest.TryConsumeRemoteSnapshot(out var frames));
+            var pose = Assert.Single(frames);
+            NetNode.ReleaseConsumedList(frames);
+            Assert.Equal("blockEndWoodenShield", pose.Anim);
+            return pose.AnimRevision;
+        }
+        const string parry = "ANIM|2|blockEndWoodenShield||";
+        Receive(guest, parry);
+        var first = Revision();
+        Receive(guest, NetNode.BuildPosLine(2, 16, 10, 1, "A", 2, 0, 0, 0));
+        Assert.Equal(first, Revision());
+        Receive(guest, "ANIM|2|idle||");
+        Receive(guest, parry);
+        Assert.True(Revision() > first);
+    }
+
+    [Fact]
+    public void RetriedParriesAreSpacedOutAndNeverOverrideANewerMove()
+    {
+        using var guest = Peer(3);
+        Receive(guest, NetNode.BuildPosLine(2, 15, 10, 1, "A", 1, 0, 0, 0));
+        NetNode.RemoteSnapshot Pose()
+        {
+            Assert.True(guest.TryConsumeRemoteSnapshot(out var frames));
+            var pose = Assert.Single(frames);
+            NetNode.ReleaseConsumedList(frames);
+            return pose;
+        }
+        var playback = new BodyPosePlayback();
+        long Tick(int ms) => Stopwatch.Frequency + Stopwatch.Frequency * ms / 1000;
+        const string parry = "ANIM|2|blockEndWoodenShield||";
+        Receive(guest, "ANIM|2|idle||");
+        Assert.True(playback.TryBegin(Pose(), Tick(0)));
+        for (int i = 0; i < 3; i++) Receive(guest, parry);
+        Assert.True(playback.TryBegin(Pose(), Tick(10)));
+        Assert.False(playback.TryBegin(Pose(), Tick(20)));
+        Assert.True(playback.TryBegin(Pose(), Tick(90)));
+        Assert.True(playback.TryBegin(Pose(), Tick(170)));
+        Assert.False(playback.TryBegin(Pose(), Tick(255)));
+        Receive(guest, parry);
+        Receive(guest, parry);
+        Assert.True(playback.TryBegin(Pose(), Tick(300)));
+        Receive(guest, "ANIM|2|jumpUp||");
+        Assert.True(playback.TryBegin(Pose(), Tick(301)));
+        Assert.False(playback.TryBegin(Pose(), Tick(500)));
+    }
+
+    [Fact]
+    public void SwitchingHandsDoesNotReplayThePreviousSwingWithTheNewWeapon()
+    {
+        using var guest = Peer(3);
+        Receive(guest, "ATK|2|StartSword|0|-1|ATK");
+        Receive(guest, "ATK|1|StartBow|0|5|ATK");
+        Receive(guest, "ATK|2|__effect|-1|25|ATK");
+        Receive(guest, "ATK|2|DualDaggers|1|7|ATK");
+        Receive(guest, "ATK|2|StartSword|0|-1|INT");
+        Assert.True(guest.TryConsumeRemoteAttacks(out var attacks));
+        Assert.Equal(new[] { "StartBow", "__effect", "DualDaggers" },
+            attacks.Where(a => a.Action == RemoteAttackAction.Attack).Select(a => a.Kind));
+        NetNode.ReleaseConsumedList(attacks);
+    }
+
+    [Theory]
+    [InlineData("ATK|2|StartBow|1|90|INT", 0)]
+    [InlineData("ANIM|2|idle||", 0)]
+    [InlineData("ANIM|2|blockEndWoodenShield||", 0)]
+    [InlineData("INV|2|StartBow|1|91|6", 0)]
+    [InlineData("ATK|2|StartBow|1|91|INT", 1)]
+    [InlineData("INV|2|StartBow|1|90|5", 1)]
+    [InlineData("INV|2|StartSword|0|80", 1)]
+    [InlineData("ATK|2|StartBow|1|90|ATK", 2)]
+    public void OnlyMatchingCancellationOrReplacementEndsQueuedWeaponStarts(string next, int expected)
+    {
+        using var host = Peer(1);
+        using var guest = Peer(3);
+        foreach (var message in new[] { "ATK|2|StartBow|1|90|ATK", next })
+        {
+            var relayed = Receive(host, message, 2);
+            Assert.NotNull(relayed);
+            Receive(guest, relayed);
+        }
+        foreach (var peer in new[] { host, guest })
+        {
+            peer.TryConsumeRemoteAttacks(out var actions);
+            Assert.Equal(expected, actions.Count(a => a.Action == RemoteAttackAction.Attack));
+            NetNode.ReleaseConsumedList(actions);
+        }
     }
 
     [Fact]

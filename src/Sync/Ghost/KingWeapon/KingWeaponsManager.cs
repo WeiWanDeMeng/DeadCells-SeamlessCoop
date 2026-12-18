@@ -17,9 +17,10 @@ namespace SeamlessCoop.Ghost
         private InventItem weaponItem = null!;
         private int pendingAttacks;
         private int pendingInterrupts;
-        private int pendingSlot = -1;
+        private NetNode.RemoteAttack? _strike;
         private string _activeKindId = string.Empty;
         private bool _meleeSwingActive;
+        private bool _lowerBowOnRelease;
         private readonly HashSet<string> _quarantinedKinds = new(StringComparer.OrdinalIgnoreCase);
 
         // Per-frame verdict memoization. GetWeaponKindId allocates (Param0.ToString()) and
@@ -82,15 +83,26 @@ namespace SeamlessCoop.Ghost
         {
             var hitchStart = RuntimeHitchWatch.Start();
             var perfEnabled = RuntimeHitchWatch.Enabled;
-            if(hero == null) return;
+            if(hero == null || _strike is not { } strike) return;
             var inv = king.inventory;
             if(inventory == null && inv != null)
                 inventory = inv;
 
-            var item = GetWeaponItem(pendingSlot);
-            if(item == null || item.kind?.Index == InventItemKind.Indexes.Meta) return;
+            var item = inventory?.getEquippedWeaponOn(strike.Slot);
+            if(item == null || item.kind?.Index == InventItemKind.Indexes.Meta)
+            {
+                StopReplayingWeapon();
+                return;
+            }
 
             TryGetCachedWeaponVerdict(item, out var kindId, out var visualOnly);
+            if(!string.Equals(kindId, strike.Kind, StringComparison.Ordinal) ||
+               (strike.PermanentId > 0 && item.permanentId != strike.PermanentId))
+            {
+                // An equipment update may precede the next ready frame of a combo.
+                StopReplayingWeapon();
+                return;
+            }
             if(visualOnly)
             {
                 EnterVisualOnlyMode(item, kindId, "known-unsafe");
@@ -145,7 +157,7 @@ namespace SeamlessCoop.Ghost
                         rebuildStart,
                         string.Create(
                             System.Globalization.CultureInfo.InvariantCulture,
-                            $"pendingSlot={pendingSlot} permanentId={item.permanentId} kind={kindId} weapon={weapon?.GetType().Name ?? "null"}"));
+                            $"pendingSlot={strike.Slot} permanentId={item.permanentId} kind={kindId} weapon={weapon?.GetType().Name ?? "null"}"));
             }
 
             if(weapon != null)
@@ -205,18 +217,14 @@ namespace SeamlessCoop.Ghost
                     try { activeWeapon.postUpdate(); } catch { }
                 }
 
-                _meleeSwingActive = false;
-                RestoreRemoteIdlePose();
+                FinishRemoteSwing(interrupted: true);
             }
             else if(_meleeSwingActive &&
                      !activeWeapon.destroyed &&
                      !activeWeapon.isCharging() &&
-                     activeWeapon.isReady())
+                     (_lowerBowOnRelease || activeWeapon.isReady()))
             {
-                // Melee/ranged ATK uses stopOnLastFrame; without a locomotion ANIM change the
-                // ghost stays frozen on the last attack frame while the player stands still.
-                _meleeSwingActive = false;
-                RestoreRemoteIdlePose();
+                FinishRemoteSwing(interrupted: false);
             }
 
             var hitchMs = RuntimeHitchWatch.GetElapsedMilliseconds(hitchStart);
@@ -232,18 +240,36 @@ namespace SeamlessCoop.Ghost
             }
         }
 
-        public void queueAttack(int slot = -1)
+        internal void QueueWeaponAction(NetNode.RemoteAttack action)
         {
-            if(slot >= 0) pendingSlot = slot;
+            bool same = _strike is { } current && current.MatchesItem(action.Slot, action.Kind, action.PermanentId);
+            if(action.Action == RemoteAttackAction.Interrupt)
+            {
+                if(!same) return;
+                pendingAttacks = 0;
+                pendingInterrupts = 1;
+                return;
+            }
+
+            // Only the same equipped item can continue a pending combo.
+            if(!same || pendingInterrupts > 0)
+                StopReplayingWeapon();
+            _lowerBowOnRelease = false;
+            _strike = action;
             if(pendingAttacks < 3)
                 pendingAttacks++;
         }
 
-        public void queueInterrupt(int slot = -1)
+        // Bow.postUpdate replays the draw if idle replaces it before the
+        // local charge timer expires. Keep the pending return to idle until
+        // release, without interrupting the native shoot overlay.
+        internal bool DeferBowIdle()
         {
-            if(slot >= 0) pendingSlot = slot;
-            if(pendingInterrupts < 3)
-                pendingInterrupts++;
+            if(!_meleeSwingActive || pendingInterrupts > 0 || pendingAttacks > 0 ||
+               weapon is not BaseBow { destroyed: false } bow || !bow.isCharging())
+                return false;
+            _lowerBowOnRelease = true;
+            return true;
         }
 
         // Retire the previous controller before a synchronized shield pose.
@@ -255,8 +281,9 @@ namespace SeamlessCoop.Ghost
             _activeKindId = string.Empty;
             pendingAttacks = 0;
             pendingInterrupts = 0;
-            pendingSlot = -1;
+            _strike = null;
             _meleeSwingActive = false;
+            _lowerBowOnRelease = false;
         }
 
         internal void DisposeManagedWeapon()
@@ -288,6 +315,7 @@ namespace SeamlessCoop.Ghost
 
             weaponItem = item;
             _activeKindId = kindId;
+            _strike = null;
             pendingAttacks = 0;
             pendingInterrupts = 0;
             _meleeSwingActive = false;
@@ -314,7 +342,7 @@ namespace SeamlessCoop.Ghost
             DisposeCurrentWeaponSafely();
             pendingAttacks = 0;
             pendingInterrupts = 0;
-            pendingSlot = -1;
+            _strike = null;
             _meleeSwingActive = false;
 
             var logger = WorldSync.Instance?.Logger;
@@ -370,9 +398,22 @@ namespace SeamlessCoop.Ghost
             return null;
         }
 
-        private void RestoreRemoteIdlePose()
+        private void FinishRemoteSwing(bool interrupted)
         {
-            try { king.spr?._animManager?.play("idle".AsHaxeString(), null, null)?.loop(null); } catch { }
+            // The weapon can be ready for a combo before the swing finishes.
+            // Never replace a newer movement or interaction with a delayed idle.
+            _meleeSwingActive = false;
+            bool lowerBow = _lowerBowOnRelease;
+            _lowerBowOnRelease = false;
+            var manager = king.spr?._animManager;
+            if (InteractionReplay.Current(manager) is not { } pose ||
+                pose.group?.ToString() is not { } group || !WorldSync.IsAttackAnim(group)) return;
+            if (!interrupted && !lowerBow && pose.frames is { length: > 0 } frames && pose.animCursor < frames.length - 1)
+            {
+                _meleeSwingActive = true;
+                return;
+            }
+            manager?.play("idle".AsHaxeString(), null, null)?.loop(null);
         }
 
         private static void LogKingWeaponsStepIfSlow(string key, long stepStart, string? details)
@@ -384,23 +425,5 @@ namespace SeamlessCoop.Ghost
             RuntimeHitchWatch.LogSlow(WorldSync.Instance?.Logger, key, stepMs, details);
         }
 
-        private InventItem? GetWeaponItem(int slot)
-        {
-            var inv = inventory;
-            if(inv != null)
-            {
-                // Never replay a pending strike with the other slot's weapon.
-                if(slot >= 0)
-                    return inv.getEquippedWeaponOn(slot);
-                var w0 = inv.getEquippedWeaponOn(0);
-                if(w0 != null) return w0;
-                var w1 = inv.getEquippedWeaponOn(1);
-                if(w1 != null) return w1;
-            }
-
-            if(WorldSync._net == null)
-                return WorldSync.Instance?.inventItem;
-            return null;
-        }
     }
 }

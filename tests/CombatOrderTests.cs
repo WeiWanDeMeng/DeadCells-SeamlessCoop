@@ -8,6 +8,51 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData(-1, -1, true)]
+    [InlineData(1, 1, false)]
+    [InlineData(-1, 1, true)]
+    [InlineData(1, -1, false)]
+    [InlineData(-1, 0, true)]
+    [InlineData(1, 0, false)]
+    [InlineData(0, 0, true)]
+    public void SatyrFrontIsBoundToOneStrike(int side, int front, bool rolled)
+    {
+        using var host = Peer(1);
+        var source = rolled ? new NetNode.HitSource(3, true, .25, 1.2, 0) : default;
+        var reaction = front switch
+        {
+            -1 => NetNode.HitReaction.SatyrFacingLeft,
+            1 => NetNode.HitReaction.SatyrFacingRight,
+            _ => NetNode.HitReaction.None
+        };
+        var strike = new ClientHitIntent(42, 8, 54, 20, "SpikedSatyr", 7,
+            Source: source with { Contact = new(side, reaction) });
+        var next = strike with { Source = source, Life = 34 };
+        Receive(host, MobWireCodec.BuildMobEventsLine([strike.ToEvent(9, 3), next.ToEvent(9, 3)]), 2);
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        Assert.Equal(2, hits.Count);
+        Assert.Equal(strike.Source, hits[0].Source);
+        Assert.Equal(front != 0, hits[0].Source.Contact.AllowsTurn(front));
+        Assert.False(hits[0].Source.Contact.AllowsTurn(-front));
+        Assert.Equal(source, hits[1].Source);
+        Assert.False(hits[1].Source.Contact.AllowsTurn(front));
+        NetNode.ReleaseConsumedList(hits);
+    }
+
+    [Fact]
+    public void OnlyFrontalSatyrContactsCanStartTurns()
+    {
+        foreach (int side in new[] { -1, 1 })
+        {
+            var crawl = new NetNode.HitContact(side, NetNode.HitReaction.NinjaCrawl);
+            Assert.Equal(crawl, NetNode.HitContact.Read(crawl.Wire));
+            Assert.False(crawl.AllowsTurn(side));
+            Assert.Equal(default, NetNode.HitContact.Read(side * 5));
+        }
+        Assert.Equal(default, NetNode.HitContact.Read(int.MinValue));
+    }
+
+    [Theory]
     [InlineData(346, 346, 317, 399, true)]
     [InlineData(346, 346, 317, 400, false)]
     [InlineData(346, 346, 0, 20, false)]
@@ -112,6 +157,43 @@ public partial class NetworkReplayTests
         NetNode.ReleaseConsumedList(events);
         Receive(guest, MobWireCodec.BuildMobEventsLine([hit.ToEvent(22, 18)]));
         Assert.False(guest.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
+    [InlineData(2, 0, false)]
+    [InlineData(3, 1, true)]
+    [InlineData(6, 3, true)]
+    public void VampireKillerCreditStaysOnTheOriginalBeastHit(int seat, int execution, bool rolled)
+    {
+        using var host = Peer(1);
+        using var other = Peer(2);
+        var perks = (NetNode.ExecutionPerks)execution;
+        var hit = new ClientHitIntent(5, 41, 50, 178, "DookuBeast|DookuBeast", Perks: perks,
+            Source: rolled ? new NetNode.HitSource(3, true, .25, 1.2, 0) : default);
+        var whip = hit with { Perks = perks | NetNode.ExecutionPerks.VampireKiller };
+        var line = MobWireCodec.BuildMobEventsLine([whip.ToEvent(93, 18), hit.ToEvent(93, 18)]);
+        Receive(host, line, seat);
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        Assert.Equal(2, hits.Count);
+        Assert.Equal((seat, whip.Perks, hit.Damage, hit.Source), (hits[0].UserId, hits[0].Perks,
+            hits[0].DamageHint, hits[0].Source));
+        Assert.Equal(perks, hits[1].Perks);
+        NetNode.ReleaseConsumedList(hits);
+        Receive(other, MobWireCodec.BuildMobEventsLine([whip.ToEvent(93, 18)]));
+        Assert.False(other.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
+    [InlineData("Dooku", 16)]
+    [InlineData("Collector", 17)]
+    [InlineData("DookuBeast|DookuBeast", 20)]
+    [InlineData("DookuBeast", 28)]
+    public void VampireKillerCannotBeCombinedWithOtherBossEvents(string target, int flags)
+    {
+        using var host = Peer(1);
+        var hit = new ClientHitIntent(0, 20, 50, 178, target, Perks: (NetNode.ExecutionPerks)flags);
+        Receive(host, MobWireCodec.BuildMobEventsLine([hit.ToEvent(93, 18)]), 3);
+        Assert.False(host.TryConsumeMobHits(out _));
     }
 
     [Theory]

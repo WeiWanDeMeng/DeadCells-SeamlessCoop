@@ -112,9 +112,6 @@ namespace SeamlessCoop
         public static string?[] clientSkins = new string?[NetNode.MaxClientSlots];
         public static string?[] clientHeadSkins = new string?[NetNode.MaxClientSlots];
         private static bool[] pendingClientHeadRecreate = new bool[NetNode.MaxClientSlots];
-        private static string?[] clientLastBodyAnims = new string?[NetNode.MaxClientSlots];
-        private static int?[] clientLastBodyAnimQueues = new int?[NetNode.MaxClientSlots];
-        private static bool?[] clientLastBodyAnimGs = new bool?[NetNode.MaxClientSlots];
         private static string?[] clientLastHeadAnims = new string?[NetNode.MaxClientSlots];
         private static int[] clientLastDirs = new int[NetNode.MaxClientSlots];
         private static bool[] clientLastDownedOffsets = new bool[NetNode.MaxClientSlots];
@@ -157,7 +154,6 @@ namespace SeamlessCoop
 
         public static ArrayDyn customHeads = null!;
 
-        public InventItem inventItem = null!;
         private bool _inventorySyncGuard;
         private bool _localFakeDead;
         private bool _localDeathConversionInProgress;
@@ -254,7 +250,7 @@ namespace SeamlessCoop
                     }
                 }
 
-                var triggers = level.entitiesByClass?.get(HiddenTrigger.Class.__clid) as ArrayObj;
+                var triggers = EntityBucket(level, HiddenTrigger.Class.__eclids);
                 if (triggers != null)
                 {
                     for (var i = 0; i < triggers.length; i++)
@@ -273,6 +269,11 @@ namespace SeamlessCoop
 
             return false;
         }
+
+        // entitiesByClass uses the concrete entity id (first in the list of
+        // entity type ids). The serialization id __clid belongs to another table.
+        internal static ArrayObj? EntityBucket(Level level, ArrayBytes_Int? ids) =>
+            ids is { length: > 0 } ? level.entitiesByClass?.get(ids.getDyn(0)) as ArrayObj : null;
 
         /// <summary>Known boss-room genericEventIds from game's HiddenTrigger (set via marker.customId in level data).</summary>
         private static readonly HashSet<string> BossRoomGenericEventIds = new(StringComparer.Ordinal)
@@ -390,9 +391,6 @@ namespace SeamlessCoop
                 clientSkins[i] = null;
                 clientHeadSkins[i] = null;
                 pendingClientHeadRecreate[i] = false;
-                clientLastBodyAnims[i] = null;
-                clientLastBodyAnimQueues[i] = null;
-                clientLastBodyAnimGs[i] = null;
                 clientLastHeadAnims[i] = null;
                 clientLastDirs[i] = 0;
                 clientLastDownedOffsets[i] = false;
@@ -739,13 +737,22 @@ namespace SeamlessCoop
                 try { senderWasUsed = self.used; } catch { }
                 if (senderGenericEventId == "roomMedusa" && dh is Hero hero &&
                     JoinActiveMedusa(self, hero)) return;
+                if (dh is Hero player && EndingSync.HandleClockTrigger(senderGenericEventId, self, player, orig))
+                    return;
             }
 
             if (dh != null && me != null && ReferenceEquals(dh, me))
                 TryCaptureBossCineHeroPosition(me, out senderPreX, out senderPreY, out senderPreDir);
 
-            if (IsBossLevel(senderLevelId) && dh is Hero && LobbySession.NetRef is { IsHost: false })
-                StoryView.ForScene(() => orig(self, dh));
+            bool personalIntro = IsPersonalIntro(senderLevelId, senderGenericEventId) &&
+                LobbySession.NetRef is { IsAlive: true, HasRemote: true } && dh is Hero &&
+                !EndingSync.Started;
+            if (personalIntro && senderLevelId == "Throne" && dh is Hero actor)
+            {
+                if (self == null || self.used || !StartThroneIntro(actor, orig)) return;
+            }
+            else if (IsBossLevel(senderLevelId) && dh is Hero local && LobbySession.NetRef is { IsHost: false })
+                StoryView.ForScene(() => orig(self, dh), personalIntro ? local : null);
             else orig(self, dh);
 
             if (_suppressBossCineSendDepth > 0)
@@ -784,7 +791,9 @@ namespace SeamlessCoop
                 return;
 
             TryCaptureBossCineHeroPosition(me, out senderPostX, out senderPostY, out senderPostDir);
-            if (senderPreX.HasValue && senderPreY.HasValue)
+            // Personal scenes have their own local staging positions. Sending
+            // a raw teleport too would pull a guest back mid-dialogue.
+            if (!personalIntro && senderPreX.HasValue && senderPreY.HasValue)
                 _net.SendBossHeroTeleport(senderPreX.Value, senderPreY.Value, senderPreDir ?? 0);
 
             if (TrySendBossCinePayload(BuildBossCinePayload(
@@ -926,6 +935,7 @@ namespace SeamlessCoop
 
         private int ResolveMapSeed(NetNode net, string level, int retry, int seed)
         {
+            if (EndingSync.LocalEpilogue(level)) return seed;
             // Keep generation retries separate from party restarts and from the
             // LevelStruct RNG for this same biome. LSEED already supports resends.
             var key = FormattableString.Invariant($"@map:{net.Attempt}:{retry}:{level}");
@@ -946,6 +956,7 @@ namespace SeamlessCoop
         Rand rng)
         {
             levelId = l.id.ToString();
+            if (EndingSync.LocalEpilogue(levelId)) return orig(user, l, rng);
             var net = _net;
             Logger.Information("[NetMod] _LevelStruct.get hook role={Role} level={LevelId}", _netRole, levelId);
             // Generation can visit side rooms (e.g. Challenge) after the main map.
@@ -991,6 +1002,7 @@ namespace SeamlessCoop
         Rand rng)
         {
             var graphLevelId = l?.id?.ToString() ?? levelId ?? string.Empty;
+            if (EndingSync.LocalEpilogue(graphLevelId)) return orig(self, user, l, rng);
             Logger.Information("[NetMod] LevelGen.generateGraph hook role={Role} level={LevelId}", _netRole, graphLevelId);
 
             var root = orig(self, user, l, rng);
@@ -1150,7 +1162,7 @@ namespace SeamlessCoop
         // ran on every single anim play of the hero (attack combos fire several per second).
         private static readonly Dictionary<string, bool> s_attackAnimCache = new(StringComparer.Ordinal);
 
-        private static bool IsAttackAnim(string anim)
+        internal static bool IsAttackAnim(string anim)
         {
             if (string.IsNullOrWhiteSpace(anim)) return false;
 
@@ -1330,20 +1342,14 @@ namespace SeamlessCoop
             SharedProgress.Tick();
             SharedDrops.Tick();
             if (IsMainLevelTransitionActive || PartyDefeatActive)
-                return;
-            // Hero updates normally defer all snapshots during a cinematic.
-            // A refill only locks its own player. Keep the walk to the fountain
-            // and any concurrent refills visible without running combat here.
-            if (_ghost != null && _net is { IsAlive: true, HasRemote: true } &&
-                !IsRemoteKingTransitionActive && !IsRemoteKingCreationBlocked &&
-                game is { curCine: dc.cine.HealFountain { destroyed: false }, hero: { } filling } &&
-                SameRuntimeObject(filling, me) && SameRuntimeObject(filling, _ghostOwnerHero) &&
-                IsHeroRuntimeReadyForCoop(game, filling, allowRefill: true))
             {
-                SendHeroCoords();
-                ReceiveGhostCoords();
-                UpdateGhostHeads();
+                _pendingShieldPose = null;
+                _pendingLocalSwing = null;
+                return;
             }
+            FlushLocalSwing();
+            FlushShieldPose();
+            UpdateInteractionVisuals();
             DetectAndSendBossCine();
             ApplyReceivedBossHeroTeleport();
             ApplyReceivedBossCine();
@@ -1613,7 +1619,7 @@ namespace SeamlessCoop
             return hero;
         }
 
-        private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero, bool allowRefill = false)
+        private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero, bool allowInteraction = false)
         {
             try
             {
@@ -1645,7 +1651,7 @@ namespace SeamlessCoop
                 if (cooldown == null || cooldown.fastCheck == null)
                     return false;
 
-                return localGame.curCine == null || (allowRefill && localGame.curCine is dc.cine.HealFountain);
+                return localGame.curCine == null || (allowInteraction && IsPersonalInteraction(localGame.curCine));
             }
             catch
             {

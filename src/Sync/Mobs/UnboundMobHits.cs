@@ -23,7 +23,7 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
             : string.Create(culture, $"hit|{Life}|{Damage:R}");
         if (hasPush)
             payload = string.Create(culture, $"{payload}|b{(byte)push.Kind}|{push.X:R}|{push.Y:R}|{push.WallPower:R}");
-        return new(id, X, Y, 0, [payload], Type, generation);
+        return new(id, X, Y, GuardOnly || Source.ExtraDamage ? 0 : Source.Contact.Wire, [payload], Type, generation);
     }
 }
 

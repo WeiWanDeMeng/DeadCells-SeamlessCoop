@@ -25,7 +25,7 @@ public partial class MobsSynchronization
         Hook_Dooku.tryToPreventDeath += (orig, boss, attack, hp) =>
             OnFinisher(boss, () => orig(boss, attack, hp));
         Hook_DookuBeast.tryToPreventDeath += (orig, boss, attack, hp) =>
-            OnFinisher(boss, () => orig(boss, attack, hp));
+            OnFinisher(boss, () => orig(boss, attack, hp), VampireKillerSeat(boss, attack));
         Hook_GardenerBoss.tryToPreventDeath += (orig, boss, attack, hp) =>
             OnFinisher(boss, () => orig(boss, attack, hp));
         Hook_KingsHand.tryToPreventDeath += (orig, boss, attack, hp) =>
@@ -70,7 +70,7 @@ public partial class MobsSynchronization
         finally { if (!hero.destroyed) hero.onDieDone = true; }
     }
 
-    private static bool OnFinisher(Mob boss, Func<bool> native)
+    private static bool OnFinisher(Mob boss, Func<bool> native, int whipSeat = 0)
     {
         if (_replayingOutro || LobbySession.NetRef is not { IsAlive: true, HasRemote: true } net)
             return native();
@@ -92,8 +92,12 @@ public partial class MobsSynchronization
         var scene = game.curCine;
         if (scene == null || scene.destroyed || WorldSync.SameRuntimeObject(previous, scene) ||
             (!prevented && !IsGiantOutro(boss, scene))) return prevented;
-        int branch = EndingSync.CaptureBranch(game, scene);
-        if (final && !game.isBossRush() && !game.isTraining()) EndingSync.BeginFinale(branch);
+        int branch = EndingSync.CaptureBranch(scene);
+        if (final && !game.isBossRush() && !game.isTraining())
+        {
+            if (boss is DookuBeast && level == "DookuArena") branch = whipSeat;
+            EndingSync.BeginFinale();
+        }
         if (!boss.destroyed) PlayingOutros.Add(GiantOwner(boss) ?? boss);
         WorldSync.AllowVictoryControls(boss, net);
         net.SendStory(level, generation, id, kind, branch);
@@ -163,7 +167,7 @@ public partial class MobsSynchronization
         {
             _replayingOutro = true;
             if (mob is (Queen or DookuBeast or dc.en.mob.boss.Collector) &&
-                !game.isBossRush() && !game.isTraining()) EndingSync.BeginFinale(branch);
+                !game.isBossRush() && !game.isTraining()) EndingSync.BeginFinale();
             if (mob is GiantEye) EndingSync.ReplayBranch = branch;
             var attack = AttackUtils.Class.createFromEntity(game.hero, 0);
             mob.life = 0;
@@ -192,6 +196,9 @@ public partial class MobsSynchronization
                     _ => false
                 };
             });
+            if (started && mob is DookuBeast && branch == net.id && CoopParty.IsGuest(branch) &&
+                IsDraculaFinale(game))
+                QueueVampireKillerAchievement(game);
             WorldSync.Instance?.Logger.Information("[Outro] guest {Kind} id={Id} scene={Scene} branch={Branch} started={Started}",
                 kind, index, game.curCine?.GetType().Name, branch, started);
         }

@@ -15,6 +15,11 @@ internal static partial class EndingSync
     internal static bool Started { get; private set; }
     private static bool _settled, _nativeEnd, _doubleHero, _credits;
     private static int _requested, _seen, _done;
+    private static bool PersonalEnding => (_seen & (1 << RunVotes.CollectorAfter)) != 0;
+    internal static bool HideTeammates => ExitStarted || PersonalEnding;
+    // Only the King's film loads Throne again. There may be no corresponding
+    // map or seed on any other machine (including the host).
+    internal static bool LocalEpilogue(string? level) => PersonalEnding && level == "Throne";
     private static HlAction? _intercept;
     private static bool _pressed;
     private static string? _lastHint;
@@ -122,6 +127,7 @@ internal static partial class EndingSync
         if ((_seen & bit) == 0)
         {
             _seen |= bit;
+            if (kind == RunVotes.CollectorAfter) WorldSync.HideTeammatesForExit();
             _lastHint = null;
             WorldSync.Instance?.Logger.Information("[Ending] playing {Movie}", cine.GetType().Name);
         }
@@ -192,5 +198,9 @@ internal static partial class EndingSync
         if ((_requested & bit) == 0) RunVotes.Vote(net, kind + RunVotes.Last);
     }
 
-    internal static void Tick(NetNode net) => TickStory(net);
+    internal static void Tick(NetNode net)
+    {
+        TickStory(net);
+        TickExit();
+    }
 }

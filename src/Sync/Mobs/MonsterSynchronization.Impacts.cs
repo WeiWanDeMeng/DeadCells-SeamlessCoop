@@ -100,7 +100,35 @@ public partial class MobsSynchronization
         Hook_BackShield.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_Earthquaker.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_ThrowableMushroom.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
-        Hook_SpikedSatyr.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
+        Hook_SpikedSatyr.applyAttackResult += OnSatyrHit;
+        Hook_SpikedSatyr.initSkills += (orig, mob) =>
+        {
+            orig(mob);
+            // The roll starts inside charge completion, before OldMobSkill.execute.
+            // A local timer can expire while a host interruption is in flight.
+            var roll = mob.getOldSkill("roll".AsHaxeString());
+            if (roll?.dynOnChargeComplete is not { } begin) return;
+            roll.dynOnChargeComplete = () =>
+            {
+                if (WorldSession is { IsHost: false } && IsSyncMob(mob) &&
+                    !WorldSync.SameRuntimeObject(_bossRelease, roll)) return;
+                begin.Invoke();
+            };
+        };
+        Hook_Ninja.onDamage += OnNinjaDamage;
+        // Mob.onDamage multiplies just its small horizontal flinch by this
+        // factor. Keep native diminishing returns, magnitude and existing bdx.
+        // Weapon.bump, pulls and launches are applied separately.
+        dc.Hook_Entity.getDiminishingFactor += (orig, target, key, start, limit, duration) =>
+        {
+            var factor = orig(target, key, start, limit, duration);
+            if (key != 65 || start != 3 || limit != 7 || duration != null || factor <= 0 ||
+                _guestImpact.Source.Contact.Side is not (-1 or 1) ||
+                !WorldSync.SameRuntimeObject(target, _guestImpact.Target) ||
+                _guestImpact.Attack?.source is not KingSkin { destroyed: false } sender) return factor;
+            var dx = GetWorldX(sender) - GetWorldX(target);
+            return dx * _guestImpact.Source.Contact.Side < 0 ? -factor : factor;
+        };
         // ShopMimic has a shield counter after the base hit. A remote
         // weapon animation must never stun the purchaser or start a parry.
         Hook_ShopMimic.applyAttackResult += (orig, mob, hit) =>
@@ -220,6 +248,185 @@ public partial class MobsSynchronization
     private static bool IsCosmeticStrike(AttackData hit) =>
         suppressMobHitSendDepth == 0 && KingWeaponHooks.IsKingWeaponAttack(hit);
 
+    private static NetNode.HitContact CaptureHitContact(Mob mob, AttackData hit, dc.Entity actor)
+    {
+        var x = GetWorldX(mob);
+        var impact = hit.carrier is { destroyed: false } carrier ? carrier : actor;
+        var side = GetWorldX(impact) < x ? -1 : 1;
+        if (mob is SpikedSatyr && (hit.hasTag(18) ||
+            hit.carrier == null && !hit.hasTag(14) && !hit.hasTag(29)))
+        {
+            // turnBack uses the source even for a tagged projectile.
+            var from = GetWorldX(actor) < x ? -1 : 1;
+            if (from == mob.dir)
+                return new(side, from < 0 ? NetNode.HitReaction.SatyrFacingLeft : NetNode.HitReaction.SatyrFacingRight);
+        }
+        if (mob is Ninja && actor is Hero hero && CanProvokeCrawl(mob, hero))
+            return new(side, NetNode.HitReaction.NinjaCrawl);
+        return new(side);
+    }
+
+    // Ninja.onDamage tests the real hero's facing, center distance and space
+    // behind them. The remote avatar is a KingSkin and fails its Hero check.
+    private static bool CanProvokeCrawl(Mob mob, Hero hero)
+    {
+        double x = hero.cx + hero.xr;
+        double dx = mob.cx + mob.xr - x;
+        double dy = mob.cy + mob.yr - hero.cy - hero.yr - (mob.hei - hero.hei) / 48.0;
+        if (dx * dx + dy * dy > 81 || hero.dir != (dx < 0 ? -1 : 1)) return false;
+        var platform = hero.get_pf();
+        if (platform == null) return false;
+        var edge = dx > 0 ? platform.left : platform.left + platform.wid;
+        return System.Math.Abs(x - edge) >= 3;
+    }
+
+    private static void OnNinjaDamage(Hook_Ninja.orig_onDamage orig, Ninja mob, AttackData hit)
+    {
+        orig(mob, hit);
+        if (_guestImpact.Source.Contact.Reaction != NetNode.HitReaction.NinjaCrawl || mob.destroyed || mob.life <= 0 ||
+            !WorldSync.SameRuntimeObject(mob, _guestImpact.Target) ||
+            !WorldSync.SameRuntimeObject(hit, _guestImpact.Attack) ||
+            mob.cd is not { fastCheck: { } timers, cdList: { } list } cd) return;
+
+        // Arm the native two-second opportunity. behaviourAi decides whether
+        // it can actually crawl, and which player it is currently targeting.
+        const int crawlWindow = -2095054848;
+        double frames = cd.baseFps * 2;
+        if (timers.get(crawlWindow) is { } current)
+        {
+            if (current is dc.tool._Cooldown.CdInst timer && timer.frames < frames)
+                timer.frames = frames;
+            return;
+        }
+        var entry = new dc.tool._Cooldown.CdInst(crawlWindow, frames);
+        timers.set(crawlWindow, entry);
+        list.push(entry);
+    }
+
+    // A turn can reach the simulation before the player sees it. Record the
+    // logical facing used to draw this actor, not the sign of the final sprite
+    // scale (the native chill and idleChill animations mirror it).
+    private sealed class SatyrView
+    {
+        internal int Direction;
+        internal double Frame;
+    }
+
+    private static readonly ConditionalWeakTable<SpikedSatyr, SatyrView> SatyrViews = new();
+
+    private static void RecordSatyrView(SpikedSatyr mob)
+    {
+        if (mob.destroyed || mob.life <= 0 || mob.spr == null || !mob.isOnScreen || !IsInHeroRoom(mob)) return;
+        var view = SatyrViews.GetOrCreateValue(mob);
+        view.Direction = mob.dir;
+        view.Frame = GetCurrentFrame(mob);
+    }
+
+    private static void OnSatyrHit(Hook_SpikedSatyr.orig_applyAttackResult orig, SpikedSatyr mob, AttackData hit)
+    {
+        if (IsCosmeticStrike(hit)) return;
+        if (WorldSession is not { } net || !IsSyncMob(mob))
+        {
+            orig(mob, hit);
+            return;
+        }
+
+        int direction = mob.dir;
+        int shown = direction;
+        bool blockTurn;
+        bool guestFront = false;
+        if (net.IsHost && WorldSync.SameRuntimeObject(mob, _guestImpact.Target) &&
+            WorldSync.SameRuntimeObject(hit, _guestImpact.Attack))
+        {
+            // Never let a second position sample decide contact. Even a valid
+            // front hit can arrive before the avatar crosses the enemy.
+            blockTurn = true;
+            guestFront = _guestImpact.Source.Contact.AllowsTurn(direction);
+        }
+        else if (suppressMobHitSendDepth == 0 && (hit.source is Hero || IsCompanion(hit.source)) &&
+                 (hit.carrier == null || hit.hasTag(18)) && IsDamageFromLocalPlayer(hit))
+        {
+            // Ignore a dormant actor's last frame after a room or camera change.
+            if (mob.isOnScreen && IsInHeroRoom(mob) && SatyrViews.TryGetValue(mob, out var view) &&
+                view.Direction is 1 or -1 && GetCurrentFrame(mob) - view.Frame is >= 0 and <= 6)
+                shown = view.Direction;
+            blockTurn = !net.IsHost || direction != shown;
+        }
+        else blockTurn = false;
+        if (!blockTurn)
+        {
+            orig(mob, hit);
+            return;
+        }
+
+        // A frontal hit checks turnBack.isReady() *before* interrupting the
+        // current attack. A replica must wait for the host; a host that has
+        // already turned must not start a second turn from the previous pose.
+        var turn = TryGetMobOldSkill(mob, "turnBack", out var skill) && skill.active ? skill : null;
+        if (turn != null) turn.active = false;
+        // Leave tag exemptions, roll immunity, damage and recoil to vanilla.
+        try
+        {
+            if (direction != shown) mob.dir = shown;
+            orig(mob, hit);
+        }
+        finally
+        {
+            if (!mob.destroyed && direction != shown && mob.dir == shown) mob.dir = direction;
+            if (turn is { destroyed: false }) turn.active = true;
+        }
+
+        // Same post-hit gates and order as SpikedSatyr.applyAttackResult.
+        // Recheck the host's facing and skill state *after* damage and stun.
+        if (!guestFront || mob.destroyed || mob.life <= 0 || mob.dir != direction ||
+            mob.spr == null || mob._level?.fx == null || turn is not { destroyed: false } ||
+            mob.get_mvWalk() is not { curJump: null } || mob.moveBlocked() || mob.isUnconscious() ||
+            HasWallTimer(mob, SatyrRoll) || !turn.isReady()) return;
+        BeginSatyrTurn(mob, turn);
+    }
+
+    private const int SatyrRoll = 595591168;
+
+    private static void BeginSatyrTurn(SpikedSatyr mob, dc.tool.skill.OldSkill turn)
+    {
+        mob.interruptSkills();
+        mob.unlockAi();
+        ClearPowerTimer(mob, 2113929216);
+        turn.prepare(null);
+    }
+
+    // turnBack is a plain OldSkill. A local hit can start the wind-up on a
+    // replica, and its own timer can flip a direction already sent by the host.
+    private static bool IsLocalSatyrTurn(Mob? mob, dc.tool.skill.OldSkill? skill) =>
+        mob is SpikedSatyr && WorldSession is { IsHost: false } && skill?.id?.ToString() == "turnBack" &&
+        IsSyncMob(mob) && !IsClientNetworkAttackReplayAllowed(mob);
+
+    private static void ReplaySatyrTurn(SpikedSatyr mob, ClientMobAttackIntent intent)
+    {
+        if (mob.destroyed || mob.life <= 0 || mob.spr == null || mob._level?.fx == null ||
+            !IsInHeroRoom(mob) || !DoesLevelMatchCurrentIdentityLocked(mob._level) ||
+            intent.AttackDir is not (1 or -1) || !TryGetMobOldSkill(mob, "turnBack", out var turn)) return;
+
+        RegisterClientNetworkAttackExecuted(mob);
+        // A turn supersedes the previous wind-up. Clear stale roll contact
+        // without stopRoll, which would apply a collision stun to the replica.
+        ClearPowerTimer(mob, SatyrRoll);
+        if (IsQueuedOldSkillId(mob, "roll")) mob.queuedOldSkill = null!;
+        if (intent.SkillId == OldSkillPreparePacketPrefix + "turnBack")
+        {
+            mob.dir = intent.AttackDir;
+            turn.resetCoolDown();
+            BeginSatyrTurn(mob, turn);
+            return;
+        }
+
+        // The execute packet carries the direction AFTER the native flip.
+        // Replay the animation and cooldown once even if a snapshot got here first.
+        mob.dir = -intent.AttackDir;
+        try { turn.execute(null); }
+        finally { if (!mob.destroyed) mob.dir = intent.AttackDir; }
+    }
+
     // SpikedSatyr retaliates without a guard status. Other enemies can drop
     // their guard between the actual contact and the replay. Keep the native
     // Hero source for unrelated encounters (notably the Collector's flask).
@@ -248,7 +455,7 @@ public partial class MobsSynchronization
             hit.sourceTier = source.Tier;
             hit.useHeroScaling = source.HeroScaling;
         }
-        ResolveGuestImpact(hit, mob, perks, source);
+        ResolveGuestImpact(hit, mob, perks, source, attackerId);
         ApplyWeaponPush(mob, hit, source.Push);
     }
 

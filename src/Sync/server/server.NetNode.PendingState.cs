@@ -110,6 +110,23 @@ public sealed partial class NetNode
     }
 
     private readonly PendingQueue<RemoteAttack> _pendingAttacks = new(PendingAttackLimit);
+
+    // Weapon, inventory and pose messages arrive in order, but the renderer
+    // drains the three queues separately. Drop obsolete starts before that
+    // split. A late interrupt must never cancel a different item or player.
+    private void DiscardFinishedSwingsLocked(int id) =>
+        _pendingAttacks.RemoveAll(a => a.Id == id && a.IsWeapon && a.Action == RemoteAttackAction.Attack);
+
+    private void DiscardReplacedWeaponLocked(int id, int slot, string kind, int permanentId) =>
+        _pendingAttacks.RemoveAll(a => a.Id == id && a.IsWeapon && a.Slot == slot &&
+                                      !a.MatchesItem(slot, kind, permanentId));
+
+    private void DiscardSupersededSwingsLocked(RemoteAttack next) =>
+        _pendingAttacks.RemoveAll(a => a.Id == next.Id && a.IsWeapon &&
+            (next.Action == RemoteAttackAction.Interrupt
+                ? a.MatchesItem(next.Slot, next.Kind, next.PermanentId)
+                : a.Action == RemoteAttackAction.Interrupt || !a.MatchesItem(next.Slot, next.Kind, next.PermanentId)));
+
     private readonly PendingQueue<MobStateSnapshot> _pendingMobStates = new(PendingMobStateLimit);
     private readonly PendingMoves _pendingMobMoves = new();
     private readonly PendingQueue<MobHit> _pendingMobHits = new(PendingMobHitLimit);

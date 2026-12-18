@@ -21,13 +21,13 @@ public partial class MobsSynchronization
                (inventory.hasItem(AssassinId.AsHaxeString()) ? Perks.Assassin : Perks.None);
     }
 
-    [ThreadStatic] private static (Mob? Target, AttackData? Attack, Perks Perks, NetNode.HitSource Source) _guestImpact;
+    [ThreadStatic] private static (Mob? Target, AttackData? Attack, Perks Perks, NetNode.HitSource Source, int AttackerId) _guestImpact;
     [ThreadStatic] private static Perks? _executionQuery;
 
-    private static void ResolveGuestImpact(AttackData attack, Mob mob, Perks perks, NetNode.HitSource source)
+    private static void ResolveGuestImpact(AttackData attack, Mob mob, Perks perks, NetNode.HitSource source, int attackerId)
     {
         var previous = _guestImpact;
-        _guestImpact = (mob, attack, perks, source);
+        _guestImpact = (mob, attack, perks, source, attackerId);
         try { AttackUtils.Class.hit(attack, mob); }
         finally { _guestImpact = previous; }
     }

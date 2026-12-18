@@ -654,19 +654,39 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (self is dc.en.mob.Skull skull) skull.moveDir = responsiveDir;
             }
 
-            if (HasLocalQueuedOrChargingSkill(self))
-                return;
-
-            // Ordinary mobs keep their local queued attack animation until it completes. Bosses
-            // continue accepting host animation transitions during the presentation lease so
-            // multi-stage attacks and phase-specific telegraphs do not freeze on an earlier frame.
-            if (IsClientNetworkAttackActive(self) && !BossSyncHelpers.IsBossMob(self))
-                return;
-
             if (!shouldApplyAnimThisFrame)
                 return;
 
-            if (ApplyAnimPayload(self, target.AnimPayload) && BossSyncHelpers.IsBossMob(self))
+            var boss = BossSyncHelpers.IsBossMob(self);
+            var charging = HasLocalQueuedOrChargingSkill(self);
+            if (!boss && (charging || IsClientNetworkAttackActive(self)))
+            {
+                if (!TryGetParsedAnimPayloadCached(target.AnimPayload, out var host)) return;
+                if (EnemyWindup.IsWindup(host.Group))
+                {
+                    // Native prepare already displayed this cue. Don't restart it
+                    // between the end of the local timer and the host's release.
+                    if (self.spr?.groupName?.ToString() == host.Group)
+                    {
+                        lock (Sync) clientLastAppliedAnimPayloadByMob[self] = target.AnimPayload;
+                    }
+                    return;
+                }
+
+                // Movement can keep an attack active well past release (notably
+                // on flyers). Only correct an obsolete, previously seen wind-up.
+                // Never execute another skill or change the movement/AI lease.
+                if (charging || !EnemyWindup.IsLocomotion(host.Group)) return;
+                string? prior;
+                lock (Sync) clientLastAppliedAnimPayloadByMob.TryGetValue(self, out prior);
+                if (prior == null || !TryGetParsedAnimPayloadCached(prior, out var seen) ||
+                    !EnemyWindup.CanResume(seen.Group, self.spr?.groupName?.ToString(), host.Group))
+                    return;
+            }
+            else if (charging)
+                return;
+
+            if (ApplyAnimPayload(self, target.AnimPayload) && boss)
                 MarkClientBossSkillCallbackLease(self);
         }
 

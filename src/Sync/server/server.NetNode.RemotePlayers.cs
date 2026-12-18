@@ -16,10 +16,13 @@ public sealed partial class NetNode
         public int? RoomId;
         public bool HasRoom;
         public int RidingShaft;
+        public SeamlessCoop.PortableCore.HomunculusPose? Homunculus;
         public string? Anim;
         public int? AnimQueue;
         public bool? AnimG;
         public bool HasAnim;
+        public long AnimRevision;
+        public int ConsecutiveAnims;
         public int Life;
         public int MaxLife;
         public int Lif;

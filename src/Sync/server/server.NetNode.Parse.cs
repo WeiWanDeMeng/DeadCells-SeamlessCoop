@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using SeamlessCoop;
 using SeamlessCoop.Interaction;
+using SeamlessCoop.PortableCore;
 using SeamlessCoop.Mobs.MobsSynchronization;
 
 public sealed partial class NetNode
@@ -542,8 +543,10 @@ public sealed partial class NetNode
                 case "strike" when fields == 10 || hasPush: break;
                 case { Length: 2 or 3 } tag when tag[0] == 'p':
                     if (!byte.TryParse(tag.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var flags) ||
-                        flags is 0 or > 15) return false;
+                        flags is 0 or > 19) return false;
                     perks = (ExecutionPerks)flags;
+                    // The whip flag can accompany the two execution perks, never Collector flags.
+                    if ((perks & ExecutionPerks.VampireKiller) != 0 && !IsDookuBeastType(mobType)) return false;
                     if ((perks & (ExecutionPerks.CollectorDirect | ExecutionPerks.CollectorBuff)) == ExecutionPerks.CollectorBuff)
                         return false;
                     break;
@@ -1097,14 +1100,15 @@ public sealed partial class NetNode
     }
 
     private bool TryParsePositionLine(string line, out int remoteId, out double x, out double y, out int dir,
-        out string levelId, out long sequence, out int room, out int ridingShaft)
+        out string levelId, out long sequence, out int room, out int ridingShaft, out HomunculusPose? head)
     {
+        head = null;
         remoteId = dir = room = ridingShaft = 0;
         x = y = 0;
         sequence = 0;
         levelId = string.Empty;
         var parts = line.Split('|');
-        if (parts.Length != 9 ||
+        if (parts.Length is not (9 or 10) ||
             !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out remoteId) || !CoopParty.IsPlayer(remoteId) ||
             !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out x) || !double.IsFinite(x) ||
             !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out y) || !double.IsFinite(y) ||
@@ -1113,7 +1117,8 @@ public sealed partial class NetNode
             !long.TryParse(parts[5], NumberStyles.None, CultureInfo.InvariantCulture, out sequence) || sequence <= 0 ||
             !int.TryParse(parts[6], NumberStyles.None, CultureInfo.InvariantCulture, out room) ||
             !int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out ridingShaft) ||
-            !int.TryParse(parts[8], NumberStyles.None, CultureInfo.InvariantCulture, out var attempt) || attempt != Attempt)
+            !int.TryParse(parts[8], NumberStyles.None, CultureInfo.InvariantCulture, out var attempt) || attempt != Attempt ||
+            (parts.Length == 10 && !HomunculusPose.TryParse(parts[9], out head)))
             return false;
         dir = Math.Sign(dir);
         levelId = parts[4];

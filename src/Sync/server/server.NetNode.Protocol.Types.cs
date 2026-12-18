@@ -14,11 +14,14 @@ public sealed partial class NetNode
         public readonly int? RoomId;
         public readonly bool HasRoom;
         public readonly int RidingShaft;
+        internal SeamlessCoop.PortableCore.HomunculusPose? Homunculus { get; init; }
         public readonly long PositionSequence;
         public readonly string? Anim;
         public readonly int? AnimQueue;
         public readonly bool? AnimG;
         public readonly bool HasAnim;
+        public readonly long AnimRevision;
+        public readonly int ConsecutiveAnims;
         public readonly string? Username;
         public readonly string? HeadAnim;
         public readonly bool HasHeadAnim;
@@ -38,6 +41,8 @@ public sealed partial class NetNode
             int? animQueue,
             bool? animG,
             bool hasAnim,
+            long animRevision,
+            int consecutiveAnims,
             string? username,
             string? headAnim,
             bool hasHeadAnim)
@@ -56,6 +61,8 @@ public sealed partial class NetNode
             AnimQueue = animQueue;
             AnimG = animG;
             HasAnim = hasAnim;
+            AnimRevision = animRevision;
+            ConsecutiveAnims = consecutiveAnims;
             Username = username;
             HeadAnim = headAnim;
             HasHeadAnim = hasHeadAnim;
@@ -88,6 +95,13 @@ public sealed partial class NetNode
         public readonly int PermanentId;
         public readonly int? Ammo;
         public readonly RemoteAttackAction Action;
+
+        internal bool IsWeapon => Slot is 0 or 1 && PermanentId >= -1 &&
+                                  Kind is { Length: <= 160 } && !string.IsNullOrWhiteSpace(Kind);
+
+        internal bool MatchesItem(int slot, string? kind, int permanentId) =>
+            Slot == slot && string.Equals(Kind, kind, StringComparison.Ordinal) &&
+            (PermanentId == permanentId || (PermanentId <= 0 && permanentId <= 0));
 
         public RemoteAttack(int id, string? kind, int slot, int permanentId, int? ammo, RemoteAttackAction action)
         {
@@ -211,7 +225,26 @@ public sealed partial class NetNode
         NoMercy = 1,
         Assassin = 2,
         CollectorDirect = 4,
-        CollectorBuff = 8
+        CollectorBuff = 8,
+        VampireKiller = 16
+    }
+
+    internal static bool IsDookuBeastType(string? type) =>
+        type is "DookuBeast" or "DookuBeast|DookuBeast";
+
+    internal enum HitReaction { None, SatyrFacingLeft, SatyrFacingRight, NinjaCrawl }
+
+    // A hit event owns its contact information, including while waiting for a
+    // spawn binding. The sign records the impact side. A projectile can reach
+    // a target from the opposite side to the attacker who provoked a turn.
+    internal readonly record struct HitContact(int Side, HitReaction Reaction = HitReaction.None)
+    {
+        internal int Wire => Side * (1 + (int)Reaction);
+        internal static HitContact Read(int value) => value is >= -4 and <= 4 and not 0
+            ? new(Math.Sign(value), (HitReaction)(Math.Abs(value) - 1)) : default;
+
+        internal bool AllowsTurn(int facing) => facing == -1 && Reaction == HitReaction.SatyrFacingLeft ||
+                                                facing == 1 && Reaction == HitReaction.SatyrFacingRight;
     }
 
     // The sender already rolled its weapon. These are just the attacker's
@@ -219,6 +252,7 @@ public sealed partial class NetNode
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
         bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
+        internal HitContact Contact { get; init; }
         internal bool Valid => Tier is >= 0 and <= 255 &&
             Bonus is >= -1 and <= 1000 && Extra is > 0 and <= 1000 && Add is >= 0 and <= 100000000;
     }

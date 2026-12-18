@@ -1364,9 +1364,17 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 self.maxLife is > 0 and var maximum && bar.max != maximum)
                 bar.max = maximum;
 
+            // Set the replica's facing before the native sprite update. A
+            // late change used to leave the spikes on the opposite side.
+            var satyr = self as dc.en.mob.SpikedSatyr;
+            bool trackFacing = satyr != null && net is { IsAlive: true, HasRemote: true } && IsSyncMob(self);
+            if (trackFacing && !isHost && !IsPendingReplicaDeath(self))
+                ApplyClientAnimationStateBeforeUpdate(self);
+            orig(self);
+            if (trackFacing) RecordSatyrView(satyr!);
+
             if (!isHost)
             {
-                orig(self);
                 if (IsClient(net) && IsSyncMob(self))
                 {
                     if (IsPendingReplicaDeath(self))
@@ -1376,7 +1384,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         ReplayWeaponOnWake(self);
                     DrawPendingHit(self);
                     ObserveClientMobForDirtyQueue(self);
-                    ApplyClientAnimationStateBeforeUpdate(self);
+                    if (!trackFacing) ApplyClientAnimationStateBeforeUpdate(self);
                     if (IsClientNetworkAttackActive(self))
                         TryRepairClientMobAttackTarget(self);
                 }
@@ -1384,7 +1392,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
-            orig(self);
             if (IsSyncMob(self))
             {
                 ObserveHostContact(self);

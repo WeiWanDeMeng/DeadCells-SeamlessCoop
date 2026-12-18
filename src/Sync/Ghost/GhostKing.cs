@@ -37,6 +37,43 @@ namespace SeamlessCoop.Ghost.GhostBase
         private long _lastRemoteDiveStartTicks;
         private long _lastRemoteDiveLandTicks;
         private bool _networkTransitionRetired;
+        private long _portalHiddenSince;
+        internal BodyPosePlayback BodyPlayback;
+        internal RemoteHomunculus? Homunculus;
+
+        internal void ClearHomunculus()
+        {
+            Homunculus?.Remove();
+            Homunculus = null;
+        }
+
+        internal void UpdatePortalVisibility(bool travelling, bool downed, long now)
+        {
+            // Only restore visibility if this effect hid the living avatar.
+            // Downed/retired avatars have their own visibility lifecycle.
+            if (downed || _networkTransitionRetired || destroyed)
+            {
+                _portalHiddenSince = 0;
+                return;
+            }
+            if (!travelling)
+            {
+                if (_portalHiddenSince > 0) visible = true;
+                _portalHiddenSince = 0;
+            }
+            else if (_portalHiddenSince == 0 && visible)
+            {
+                _portalHiddenSince = now;
+                visible = false;
+            }
+            else if (_portalHiddenSince > 0 && Stopwatch.GetElapsedTime(_portalHiddenSince, now).TotalSeconds > 3)
+            {
+                // Snapshots retain the same pose until another one arrives.
+                // A stalled sender must not hide their avatar indefinitely.
+                visible = true;
+                _portalHiddenSince = -1;
+            }
+        }
 
         private const double RemoteDiveReplayMinSeconds = 0.08;
         private const int DiveAttackCooldownKey = 729808896;
@@ -1004,6 +1041,7 @@ namespace SeamlessCoop.Ghost.GhostBase
 
         public void initScarf()
         {
+            if (Homunculus is { Attached: false }) return;
             var skinInfo = ResolveBodySkinInfo(RemoteSkinId, out var resolvedSkinId);
             if (skinInfo == null)
             {
@@ -1061,6 +1099,7 @@ namespace SeamlessCoop.Ghost.GhostBase
         internal void PrepareForNetworkTransition()
         {
             _networkTransitionRetired = true;
+            ClearHomunculus();
             // A suspended floor does not run the normal entity GC. Remove
             // this replica from the native opponent list before destroying
             // it, otherwise it can coexist with its off-floor replacement.

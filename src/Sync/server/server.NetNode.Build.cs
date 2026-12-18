@@ -1,5 +1,6 @@
 using System.Globalization;
 using SeamlessCoop.Network;
+using SeamlessCoop.PortableCore;
 
 
 public sealed partial class NetNode
@@ -147,11 +148,13 @@ public sealed partial class NetNode
             CultureInfo.InvariantCulture,
             $"PREVIVE|{Attempt}|{request.ReviverId}|{request.TargetId}\n");
     }
-    internal static string BuildPosLine(int id, double cx, double cy, int dir, string? levelId, long positionSequence, int room, int ridingShaft, int attempt)
+    internal static string BuildPosLine(int id, double cx, double cy, int dir, string? levelId, long positionSequence, int room, int ridingShaft, int attempt,
+        HomunculusPose? head = null)
     {
+        string extra = head == null ? string.Empty : "|" + head.Pack();
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{id}|{cx}|{cy}|{dir}|{SanitizeWireToken(levelId)}|{positionSequence}|{room}|{ridingShaft}|{attempt}\n");
+            $"{id}|{cx}|{cy}|{dir}|{SanitizeWireToken(levelId)}|{positionSequence}|{room}|{ridingShaft}|{attempt}{extra}\n");
     }
 
     /// <summary>

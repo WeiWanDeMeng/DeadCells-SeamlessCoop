@@ -2,6 +2,7 @@ using dc.en;
 using dc.en.mob.boss;
 using dc.en.inter;
 using dc.hl.types;
+using dc.tool.atk;
 using HaxeProxy.Runtime;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
@@ -9,6 +10,31 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 public partial class MobsSynchronization
 {
     internal const string BeastForeground = "df:1";
+
+    private static bool IsDraculaFinale(dc.pr.Game game) =>
+        game.curLevel?.map?.id?.ToString() == "DookuArena" && !game.isBossRush() && !game.isTraining();
+
+    // Use the connection seat of the exact hit that started the native movie.
+    // Do not keep a "last attacker" across hits, phases or map changes.
+    private static int VampireKillerSeat(DookuBeast boss, AttackData attack)
+    {
+        var hit = _guestImpact;
+        return (hit.Perks & NetNode.ExecutionPerks.VampireKiller) != 0 &&
+               CoopParty.IsGuest(hit.AttackerId) && !hit.Source.ExtraDamage &&
+               WorldSync.SameRuntimeObject(hit.Target, boss) && WorldSync.SameRuntimeObject(hit.Attack, attack)
+            ? hit.AttackerId : 0;
+    }
+
+    private static void QueueVampireKillerAchievement(dc.pr.Game game)
+    {
+        // Vanilla checks sourceWeapon in DookuBeast.tryToPreventDeath, then
+        // Credits applies the normal achievement rules. Never replay the weapon.
+        var pending = game.endGameAchievements;
+        if (pending == null) return;
+        for (int i = 0; i < pending.length; i++)
+            if (pending.getDyn(i) is dc.achievements.EAchievement.FEAT_VKILLER_KILL_DOOKU) return;
+        pending.push(new dc.achievements.EAchievement.FEAT_VKILLER_KILL_DOOKU());
+    }
 
     internal static void AppendBeastState(List<string> parts, DookuBeast beast)
     {

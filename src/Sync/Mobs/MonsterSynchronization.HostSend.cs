@@ -620,6 +620,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return false;
 
+            if (IsLocalSatyrTurn(ownerMob, self)) return false;
+
             if (self is not OldMobSkill && ownerMob != null && net is { HasRemote: true, IsAlive: true } &&
                 self?.id?.ToString() is { } move && IsHostMovement(ownerMob, move) && IsSyncMob(ownerMob) &&
                 (!net.IsHost || !CanPrepareMovement(ownerMob, move))) return false;
@@ -684,6 +686,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (ownerMob != null && !CanUseAttack(self, ownerMob)) return;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return;
+
+            if (IsLocalSatyrTurn(ownerMob, self)) return;
 
             if (WorldSession is { IsHost: false } && ownerMob is dc.en.mob.Boss && self is not OldMobSkill &&
                 IsContactSkill(ownerMob, self?.id?.ToString()) && !WorldSync.SameRuntimeObject(self, _bossRelease))

@@ -124,9 +124,11 @@ public sealed partial class NetNode
                     animQueue,
                     animG,
                     hasAnim,
+                    state.AnimRevision,
+                    state.ConsecutiveAnims,
                     state.Username,
                     headAnim,
-                    hasHeadAnim));
+                    hasHeadAnim) { Homunculus = state.Homunculus });
             }
 
             return snapshot.Count > 0;
@@ -199,6 +201,7 @@ public sealed partial class NetNode
                 state.RoomId = null;
                 state.HasRoom = false;
                 state.RidingShaft = 0;
+                state.Homunculus = null;
             }
         }
     }

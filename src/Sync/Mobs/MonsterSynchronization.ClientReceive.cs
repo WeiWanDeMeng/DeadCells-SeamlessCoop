@@ -1230,6 +1230,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 intent = new ClientMobAttackIntent(skillId, intent.RequiresTargetInArea, null,
                     intent.TargetUserId, intent.AttackDir);
             }
+            if (mob is dc.en.mob.SpikedSatyr satyr &&
+                skillId is OldSkillPreparePacketPrefix + "turnBack" or OldSkillExecutePacketPrefix + "turnBack")
+            {
+                ReplaySatyrTurn(satyr, intent);
+                return;
+            }
             if (TryReplayContactSkill(mob, intent)) return;
             var action = OldSkillAction(skillId);
             if (mob is dc.en.mob.Spinner spinner && action == "spin" && !CanStartSpin(spinner)) return;

@@ -61,6 +61,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (client && !(local && TryReadSourceRoll(attack, self, out intent, out source)))
                 intent = ReadAttackIntentDamage(attack);
             if (extra) source = new(attack.sourceTier, true, 0, 1, 0, ExtraDamage: true);
+            // Capture before knockback, a roll or a delayed avatar update can
+            // put the attacker on the opposite side of this particular target.
+            if (client && local && attack.source is { destroyed: false } actor &&
+                (actor is Hero || IsCompanion(actor)) && !attack.isBlocked())
+                source = source with { Contact = CaptureHitContact(self, attack, actor) };
             var perks = client && local ? ReadExecutionPerks() | CollectorPerks(self, attack) : NetNode.ExecutionPerks.None;
             // A predicted execution changes inflictedDmg to 99999 and can
             // zero a replica. Only the real impact goes to the host.
@@ -68,6 +73,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             TryGetMobSyncId(self, out int id);
             double x = GetWorldX(self), y = GetWorldY(self);
             string type = BuildMobStateTypeSignature(self);
+            // Keep damage and fallback hits unchanged. Only the host knows
+            // whether this particular impact will actually finish Dracula.
+            if (client && local && !extra && self is dc.en.mob.boss.DookuBeast &&
+                NetNode.IsDookuBeastType(type) && attack.sourceWeapon is dc.tool.weap.VampireKiller whip &&
+                WorldSync.SameRuntimeObject(whip.owner, WorldSync.me) && IsDraculaFinale(self._level.game))
+                perks |= NetNode.ExecutionPerks.VampireKiller;
 
             try
             {

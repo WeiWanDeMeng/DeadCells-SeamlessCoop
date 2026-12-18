@@ -26,6 +26,7 @@ namespace SeamlessCoop
 
         private void UpdateGhostHeads()
         {
+            if (EndingSync.HideTeammates) return;
             var hitchStart = RuntimeHitchWatch.Start();
             var perfEnabled = RuntimeHitchWatch.Enabled;
             var main = dc.Main.Class.ME;
@@ -49,6 +50,7 @@ namespace SeamlessCoop
                     continue;
                 }
                 activeClients++;
+                if (client.Homunculus != null) continue;
 
                 var attemptedRecreate = false;
                 if (pendingClientHeadRecreate[i] && now >= clientNextHeadRecreateTick[i])
@@ -188,7 +190,7 @@ namespace SeamlessCoop
 
         private void SendLevel(string lvl)
         {
-            if (_netRole == NetRole.None) return;
+            if (_netRole == NetRole.None || EndingSync.LocalEpilogue(lvl)) return;
             var net = _net;
             if (net == null) return;
 
@@ -312,21 +314,79 @@ namespace SeamlessCoop
             return id;
         }
 
+        private static Homunculus? PlayableHead(Level level)
+        {
+            if (level.entitiesByClass?.get(HomunculusEntityClassId) is dc.hl.types.ArrayObj heads)
+                for (int i = 0; i < heads.length; ++i)
+                    if (heads.getDyn(i) is Homunculus { destroyed: false, forCinematic: false,
+                        spr: not null, parts: not null, backParts: not null } head &&
+                        SameRuntimeObject(head._level, level)) return head;
+            return null;
+        }
+
         private void SendHeroCoords()
         {
             if (_netRole == NetRole.None) return;
             if (_net == null || me == null || _localFakeDead) return;
-            int dir = me.dir;
 
             // TickSend samples movement and refreshes stationary poses on a timer.
             var positionLevelId = GetPositionLevelIdCached();
             if (_localLastDoorMarkerToken < 0 ||
                 !string.Equals(_localLastDoorMarkerLevelId, positionLevelId, StringComparison.Ordinal)) return;
-            _net.TickSend(me.spr.x, me.spr.y, dir, positionLevelId, _localLastDoorMarkerToken,
-                Interaction.InteractionSync.RidingShaft(me));
-            last_x = me.spr.x;
-            last_y = me.spr.y;
-            lastDir = dir;
+            var head = PlayableHead(me._level);
+            // The rune leaves the vulnerable body behind. After the throne the
+            // original hero is hidden and may still be at an unrelated position.
+            dc.Entity actor = head is { attachedToHero: false } ? head : me;
+            last_x = actor.spr.x;
+            last_y = actor.spr.y;
+            lastDir = actor.dir;
+            int shaft = actor == me ? Interaction.InteractionSync.RidingShaft(me) : 0;
+            if (head == null)
+                _net.TickSend(last_x, last_y, lastDir, positionLevelId, _localLastDoorMarkerToken, shaft);
+            else
+                SendHomunculusCoords(head, positionLevelId, shaft);
+        }
+
+        private void SendHomunculusCoords(Homunculus head, string level, int shaft)
+        {
+            _net!.TickSend(last_x, last_y, lastDir, level, _localLastDoorMarkerToken, shaft,
+                () => RemoteHomunculus.Capture(head, last_x, last_y));
+        }
+
+        private void UpdateHomunculus(int slot, GhostKing client, NetNode.RemoteSnapshot remote,
+            string name, double x, double y, bool downed, long now)
+        {
+            var pose = downed ? null : remote.Homunculus;
+            var previous = client.Homunculus;
+            if (previous?.Attached != pose?.Attached)
+            {
+                client.ClearHomunculus();
+                if (pose != null)
+                {
+                    client.Homunculus = new RemoteHomunculus(client._level, pose.Attached, name);
+                    clientHeads[slot]?.ReleaseRemote();
+                    clientHeads[slot] = null;
+                    client.head = null;
+                    clientLastHeadAnims[slot] = null;
+                    client.UpdatePortalVisibility(false, false, now);
+                }
+                else ScheduleGhostHeadRecreate(slot, immediate: true);
+
+                if (pose is { Attached: false })
+                {
+                    client.visible = false;
+                    client.spr.set_visible(false);
+                    client.DisposeScarf();
+                    GhostHero.SetCombatTarget(client, false);
+                }
+                else if (previous is { Attached: false })
+                {
+                    client.visible = true;
+                    client.initScarf();
+                    GhostHero.SetCombatTarget(client, !downed);
+                }
+            }
+            client.Homunculus?.Draw(remote, x, y, now);
         }
 
         public static double[] rLastX = new double[NetNode.MaxClientSlots];
@@ -477,13 +537,31 @@ namespace SeamlessCoop
                         $"slot={slot} remoteId={clientIds[slot]} hadExisting={(hadExisting ? 1 : 0)} desiredHead={desiredHead}"));
         }
 
+        // The native film has a single actor. Stop drawing the last network
+        // poses at the inlet while the local actor plays the departure.
+        internal static void HideTeammatesForExit()
+        {
+            foreach (var client in clients)
+            {
+                try
+                {
+                    if (client == null || client.destroyed) continue;
+                    client.ClearHomunculus();
+                    client.visible = false;
+                    client.spr?.set_visible(false);
+                    client.DisposeScarf();
+                }
+                catch (Exception ex) { Instance?.LogVisualSyncFailureOnce("outlet", ex); }
+            }
+        }
+
         private void ReceiveGhostCoords()
         {
             var hitchStart = RuntimeHitchWatch.Start();
             var perfEnabled = RuntimeHitchWatch.Enabled;
             var net = _net;
             var ghost = _ghost;
-            if (net == null || me == null || ghost == null) return;
+            if (net == null || me == null || ghost == null || EndingSync.HideTeammates) return;
 
             // Buffer snapshots while native code replaces or resumes the display tree. Creating a
             // GhostKing in this window can attach it to the outgoing level and break the return path.
@@ -595,6 +673,7 @@ namespace SeamlessCoop
                     var wasUsingDownedOffset = clientLastDownedOffsets[index];
                     (drawX, drawY) = _remoteMotion[index].Sample(drawX, drawY, remote.PositionSequence,
                         remote.LevelId, remote.RoomId, !hadClientBefore || useDownedOffset || wasUsingDownedOffset ||
+                        client.Homunculus?.Attached != remote.Homunculus?.Attached ||
                         remote.RidingShaft > 0 || IsRemoteReviveVisibilityGraceActive(remote.Id), renderTicks);
                     if (!hadClientBefore || wasUsingDownedOffset != useDownedOffset)
                     {
@@ -649,17 +728,16 @@ namespace SeamlessCoop
                                     $"remoteId={remote.Id} slot={index} label={newLabel}"));
                     }
 
+                    if (client.Homunculus != null || remote.Homunculus != null)
+                        UpdateHomunculus(index, client, remote, newLabel, drawX, drawY, useDownedOffset, renderTicks);
+                    if (client.Homunculus is { Attached: false }) continue;
+                    client.UpdatePortalVisibility(remote.Anim == InteractionReplay.InTransit, useDownedOffset, renderTicks);
                     if (remote.HasAnim &&
                         !string.IsNullOrWhiteSpace(remote.Anim) &&
-                        (!string.Equals(clientLastBodyAnims[index], remote.Anim, StringComparison.Ordinal) ||
-                         clientLastBodyAnimQueues[index] != remote.AnimQueue ||
-                         clientLastBodyAnimGs[index] != remote.AnimG))
+                        client.BodyPlayback.TryBegin(remote, renderTicks))
                     {
                         var animStart = RuntimeHitchWatch.Start();
                         PlayGhostAnim(client, remote.Anim!, remote.AnimQueue, remote.AnimG);
-                        clientLastBodyAnims[index] = remote.Anim;
-                        clientLastBodyAnimQueues[index] = remote.AnimQueue;
-                        clientLastBodyAnimGs[index] = remote.AnimG;
                         playedAnims++;
                         headDirty = true;
                         if (perfEnabled)
@@ -1319,9 +1397,6 @@ namespace SeamlessCoop
                     catch { }
                 }
             }
-            clientLastBodyAnims[slot] = null;
-            clientLastBodyAnimQueues[slot] = null;
-            clientLastBodyAnimGs[slot] = null;
             clientLastHeadAnims[slot] = null;
             clientLastDirs[slot] = 0;
             clientLastDownedOffsets[slot] = false;
@@ -1387,6 +1462,7 @@ namespace SeamlessCoop
         // The entity already went through destroy. Only the head is independent.
         private void ForgetDestroyedKing(int slot)
         {
+            clients[slot]?.ClearHomunculus();
             DisposeRemoteDownedCine(clientIds[slot]);
             _pendingClientDisposeTicks.Remove(slot);
             var head = clientHeads[slot];
@@ -1405,9 +1481,6 @@ namespace SeamlessCoop
             clients[slot] = null!;
             pendingClientHeadRecreate[slot] = false;
             ResetGhostHeadRuntimeState(slot);
-            clientLastBodyAnims[slot] = null;
-            clientLastBodyAnimQueues[slot] = null;
-            clientLastBodyAnimGs[slot] = null;
             clientLastHeadAnims[slot] = null;
             clientLastDirs[slot] = 0;
             clientLastDownedOffsets[slot] = false;
@@ -1441,9 +1514,6 @@ namespace SeamlessCoop
                 GhostHero.DisposeKingRuntime(client);
             }
             clients[slot] = null!;
-            clientLastBodyAnims[slot] = null;
-            clientLastBodyAnimQueues[slot] = null;
-            clientLastBodyAnimGs[slot] = null;
             clientLastHeadAnims[slot] = null;
             clientLastDirs[slot] = 0;
             clientLastDownedOffsets[slot] = false;
@@ -1572,36 +1642,19 @@ namespace SeamlessCoop
                         continue;
                     }
 
-                    if (attack.Slot < 0 &&
-                        (string.IsNullOrWhiteSpace(attack.Kind) ||
-                         attack.Kind.StartsWith("__", StringComparison.Ordinal)))
-                    {
-                        continue;
-                    }
-
-                    if (SeamlessCoop.Ghost.KingWeaponSupport.RequiresVisualOnlyRemoteReplay(attack.Kind))
-                        continue;
-                    if (!TryApplyRemoteWeaponUpdate(attack.Id, attack.Kind, attack.Slot, attack.PermanentId, attack.Ammo))
+                    if (!attack.IsWeapon || SeamlessCoop.Ghost.KingWeaponSupport.RequiresVisualOnlyRemoteReplay(attack.Kind))
                         continue;
                     if (!TryGetClientIndex(localId, attack.Id, out var index))
                         continue;
 
                     var client = clients[index];
                     if (client?.kingWeaponsManager == null) continue;
-                    if (attack.Action == RemoteAttackAction.Interrupt)
-                    {
-                        client.kingWeaponsManager.queueInterrupt(attack.Slot);
-                    }
-                    else
-                    {
-                        client.kingWeaponsManager.queueAttack(attack.Slot);
-                    }
-
-                    // Remote ATK changes GhostKing.spr outside the ANIM path. Drop the body-anim
-                    // cache so a standing re-idle is not treated as a no-op.
-                    clientLastBodyAnims[index] = null;
-                    clientLastBodyAnimQueues[index] = null;
-                    clientLastBodyAnimGs[index] = null;
+                    // An interrupt refers to an existing controller. Never re-equip
+                    // the item that was just put away because its cancel arrived.
+                    if (attack.Action == RemoteAttackAction.Attack &&
+                        !TryApplyRemoteWeaponUpdate(attack.Id, attack.Kind, attack.Slot, attack.PermanentId, attack.Ammo))
+                        continue;
+                    client.kingWeaponsManager.QueueWeaponAction(attack);
 
                     queuedAttacks++;
                     if (perfEnabled)
@@ -1690,7 +1743,9 @@ namespace SeamlessCoop
         {
             if (client?.spr?._animManager == null) return;
             if (string.IsNullOrWhiteSpace(anim)) return;
+            if (InteractionReplay.TryPlay(client, anim, queueAnim, g)) return;
             if (SeamlessCoop.Ghost.KingWeaponSupport.IsUnsafeRemoteGhostAnimation(anim)) return;
+            if (anim == "idle" && client.kingWeaponsManager?.DeferBowIdle() == true) return;
             var animManager = client.spr._animManager;
             if (anim is FountainReplay.Start or FountainReplay.End)
             {
@@ -1713,7 +1768,7 @@ namespace SeamlessCoop
                 anim.IndexOf("block", StringComparison.OrdinalIgnoreCase) >= 0)
                 return;
             var current = client.spr.groupName?.ToString();
-            if (string.Equals(current, anim, StringComparison.Ordinal))
+            if (string.Equals(current, anim, StringComparison.Ordinal) && ShouldLoopRemoteAnim(anim))
                 return;
 
             // A late batch can contain both refillEnd and idle. Finish the
@@ -1774,11 +1829,38 @@ namespace SeamlessCoop
             }
         }
 
+        private string? _pendingShieldPose;
+
+        private void FlushShieldPose()
+        {
+            if (_pendingShieldPose is not { } pose) return;
+            _pendingShieldPose = null;
+            if (!_localFakeDead && _net is { IsAlive: true, HasRemote: true } &&
+                GetLiveLocalHero() != null && !IsRemoteKingTransitionActive)
+                SendHeroAnim(pose, null, null, force: true);
+        }
+
         private void SendHeroAnim(string anim, int? queueAnim, bool? g, bool force = false)
         {
             if (_netRole == NetRole.None) return;
             var net = _net;
             if (net == null || string.IsNullOrWhiteSpace(anim)) return;
+            // A tap queues raise, idle and parry in a single native frame.
+            // Publish just the final pose, so a retry cannot invent a long hold.
+            if (!force && (SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(anim) ||
+                           (_pendingShieldPose != null && anim == "idle")))
+            {
+                _pendingShieldPose = anim;
+                _sampleCarry = false;
+                return;
+            }
+            _pendingShieldPose = null;
+            // The native call sets speed and reverse *after* play() returns.
+            // Read the resulting action before publishing the next snapshot.
+            _sampleCarry = anim == "carryItem" && net is { IsAlive: true, HasRemote: true } &&
+                           game is { destroyed: false } active &&
+                           (active.curCine == null || IsPersonalInteraction(active.curCine));
+            if (_sampleCarry) return;
             // HealFountain queues its loop immediately. ANIM snapshots retain a single
             // pose, so publish the whole start + loop as one action, then the real end.
             if (anim is FountainReplay.Start or FountainReplay.Loop)
@@ -1851,17 +1933,6 @@ namespace SeamlessCoop
             if(ammo < 0) ammo = 0;
             if(ammo > maxAmmo) ammo = maxAmmo;
             return ammo;
-        }
-
-        private static int GetWeaponSlot(Inventory inv, InventItem item)
-        {
-            if (inv == null || item == null) return -1;
-            var id = item.permanentId;
-            var w0 = inv.getEquippedWeaponOn(0);
-            if (w0 != null && w0.permanentId == id) return 0;
-            var w1 = inv.getEquippedWeaponOn(1);
-            if (w1 != null && w1.permanentId == id) return 1;
-            return item.posID;
         }
 
         private bool IsLocalInventory(Inventory self)

@@ -61,6 +61,7 @@ public partial class MobsSynchronization
         // A local charge completion followed by the host release would
         // restart the rotation, its hit timer and the movement lock.
         if (mob is Spinner && id == "spin") return true;
+        if (mob is SpikedSatyr && id == "roll") return true;
         if (IsElectricSkill(id)) return true;
         // Beast lasers are already fully cued at telegraph time.
         if (mob is DookuBeast && IsBeastLaser(id)) return false;
@@ -107,7 +108,8 @@ public partial class MobsSynchronization
         // again if the local charge completed first or this is an instant skill.
         bool deferred = mob is Pitcher && id == "throwHardy" || IsJavelinSkill(mob, id) ||
                         mob is AnchorGuy && id == "anchorThrow" ||
-                        mob is KingsHand && id == "shieldCharge";
+                        mob is KingsHand && id == "shieldCharge" ||
+                        mob is SpikedSatyr && id == "roll";
         if (!deferred && skill.chargeF > 0)
         {
             skill.chargeF = 0;

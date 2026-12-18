@@ -40,8 +40,7 @@ internal static class StoryView
     internal static int WithHero(int flags, Hero hero) => hero.hasSkin("king".AsHaxeString(), null)
         ? flags | King : flags & ~King;
 
-    internal static bool AsKing(Hero hero) => SharedProgress.HostSceneFlags is { } flags
-        ? (flags & King) != 0 : hero.hasSkin("king".AsHaxeString(), null);
+    internal static bool AsKing(Hero hero) => hero.hasSkin("king".AsHaxeString(), null);
 
     internal static bool TickRitual(int local) => SharedProgress.HostSceneFlags is { } flags
         ? (flags & Ritual) != 0 : local > 0;
@@ -54,7 +53,8 @@ internal static class StoryView
         Hook_Throne.initGfx += (orig, throne) => ForScene(() => orig(throne));
         Hook__EnterRoomQueenBoss.__constructor__ += (orig, cine) => ForScene(() => orig(cine));
         Hook__QueenDefeated.__constructor__ += (orig, cine, queen, cb) => ForScene(() => orig(cine, queen, cb));
-        Hook__MeetCollectorEnd.__constructor__ += (orig, cine, cb) => ForScene(() => orig(cine, cb));
+        Hook__MeetCollectorEnd.__constructor__ += (orig, cine, cb) =>
+            ForScene(() => orig(cine, cb), Game.Class.ME?.hero);
         Hook__EnterDookuBossRoom.__constructor__ += (orig, cine, hero) => ForScene(() => orig(cine, hero));
         Hook_StoryManager.getNpcProgress += (orig, story, id) =>
             Projecting && id is dc.NpcId.TickPriest ? ((_scene & Ritual) != 0 ? 1 : 0) : orig(story, id);
@@ -63,7 +63,7 @@ internal static class StoryView
                 orig(hero, model!, item!);
     }
 
-    internal static void ForScene(Action native)
+    internal static void ForScene(Action native, Hero? personalActor = null)
     {
         if (Projecting || SharedProgress.HostSceneFlags is not { } flags ||
             Game.Class.ME?.user?.story?.counters is not { } counters)
@@ -71,7 +71,9 @@ internal static class StoryView
             native();
             return;
         }
-        _scene = flags;
+        // A shared history can select the first meeting while its dialogue
+        // still addresses the body standing in front of the Collector.
+        _scene = personalActor == null ? flags : WithHero(flags, personalActor);
         Projecting = true;
         var restore = new List<(dc.String Key, object? Value, bool Existed)>();
         try

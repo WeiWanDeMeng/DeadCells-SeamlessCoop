@@ -13,15 +13,26 @@ public partial class WorldSync
     private string _lastLocalAttackKey = string.Empty;
     private long _lastLocalInterruptSendTicks;
     private string _lastLocalInterruptKey = string.Empty;
+    private (InventItem Item, string Kind, int Slot, int PermanentId, int? Ammo)? _pendingLocalSwing;
     private readonly HashSet<string> _visualOnlyLocalWeaponNotices = new(StringComparer.OrdinalIgnoreCase);
+
+    private void FlushLocalSwing()
+    {
+        if(_pendingLocalSwing is not { } swing) return;
+        _pendingLocalSwing = null;
+        if(_localFakeDead || IsRemoteKingTransitionActive ||
+           _net is not { IsAlive: true, HasRemote: true } net ||
+           GetLiveLocalHero() is not { } hero ||
+           !SameRuntimeObject(hero.inventory?.getEquippedWeaponOn(swing.Slot), swing.Item))
+            return;
+        if(_lastAnimSent == "idle" && hero.spr?.groupName?.ToString() == "idle") return;
+        net.SendAttack(swing.Kind, swing.Slot, swing.PermanentId, swing.Ammo);
+    }
 
     internal InventItem NotifyInventoryAddFromKingWeaponHooks(Hook_Inventory.orig_add orig, Inventory self, InventItem i)
     {
         if(_inventorySyncGuard)
             return orig(self, i);
-
-        if(me != null && ReferenceEquals(self, me.inventory))
-            inventItem = i;
 
         var result = orig(self, i);
 
@@ -78,6 +89,7 @@ public partial class WorldSync
         // Lightning, each short-lived arc separately from the authoritative hits.
         if(SeamlessCoop.Ghost.KingWeaponSupport.RequiresVisualOnlyRemoteReplay(kindId, self, out var visualOnlyReason))
         {
+            _pendingLocalSwing = null;
             LogVisualOnlyLocalWeaponOnce(kindId!, self, visualOnlyReason);
             _visualOnlyWeaponAnimUntilTicks = Stopwatch.GetTimestamp() +
                                               (long)(Stopwatch.Frequency * 1.75);
@@ -91,7 +103,7 @@ public partial class WorldSync
 
         var slot = ResolveWeaponSlotForSend(me.inventory, item, kindId!);
         if(slot < 0)
-            slot = 0;
+            return;
 
         var now = Stopwatch.GetTimestamp();
         var attackKey = $"{kindId}|{slot}|{item.permanentId}";
@@ -103,8 +115,10 @@ public partial class WorldSync
         _lastLocalAttackSendTicks = now;
         _lastLocalAttackKey = attackKey;
 
-        var ammo = GetWeaponAmmoForSync(item);
-        _net?.SendAttack(kindId!, slot, item.permanentId, ammo);
+        // If both hands start on one frame, only the final swing reaches
+        // the screen. Coalesce before retries can separate those messages.
+        _pendingShieldPose = null;
+        _pendingLocalSwing = (item, kindId!, slot, item.permanentId, GetWeaponAmmoForSync(item));
         _visualOnlyWeaponAnimUntilTicks = 0;
         // Attack poses travel via ATK, not ANIM. Invalidate the idle dedupe cache so a standing
         // re-idle after the swing is actually sent to peers.
@@ -125,6 +139,8 @@ public partial class WorldSync
         if(item == null || !TryGetWeaponKindId(item, out var kindId) || string.IsNullOrWhiteSpace(kindId))
             return;
 
+        if(_pendingLocalSwing is { } swing && SameRuntimeObject(swing.Item, item))
+            _pendingLocalSwing = null;
         if(SeamlessCoop.Ghost.KingWeaponSupport.RequiresVisualOnlyRemoteReplay(kindId, self, out var visualOnlyReason))
         {
             LogVisualOnlyLocalWeaponOnce(kindId!, self, visualOnlyReason);
@@ -133,7 +149,7 @@ public partial class WorldSync
 
         var slot = ResolveWeaponSlotForSend(me.inventory, item, kindId!);
         if(slot < 0)
-            slot = 0;
+            return;
 
         var now = Stopwatch.GetTimestamp();
         var interruptKey = $"{kindId}|{slot}|{item.permanentId}";
@@ -208,42 +224,23 @@ public partial class WorldSync
             reason);
     }
 
-    private int ResolveWeaponSlotForSend(Inventory? inv, InventItem item, string kindId)
+    private static int ResolveWeaponSlotForSend(Inventory? inv, InventItem item, string kindId)
     {
         if(inv == null)
             return -1;
 
-        var slot = GetWeaponSlot(inv, item);
-        if(slot >= 0)
-            return slot;
-
+        // Two starting items can both report -1 or 0. Prefer the actual
+        // equipped object, including when both slots contain the same kind.
         var w0 = inv.getEquippedWeaponOn(0);
-        if(IsSameWeaponIdentity(w0, item, kindId))
-            return 0;
-
         var w1 = inv.getEquippedWeaponOn(1);
-        if(IsSameWeaponIdentity(w1, item, kindId))
-            return 1;
-
-        return slot;
-    }
-
-    private static bool IsSameWeaponIdentity(InventItem? candidate, InventItem item, string kindId)
-    {
-        if(candidate == null || item == null)
-            return false;
-
-        if(ReferenceEquals(candidate, item))
-            return true;
-
-        if(item.permanentId != 0 && candidate.permanentId == item.permanentId)
-            return true;
-
-        if(TryGetWeaponKindId(candidate, out var candidateKind) &&
-           !string.IsNullOrWhiteSpace(candidateKind) &&
-           string.Equals(candidateKind, kindId, StringComparison.Ordinal))
-            return true;
-
-        return false;
+        if(SameRuntimeObject(w0, item)) return 0;
+        if(SameRuntimeObject(w1, item)) return 1;
+        if(item.permanentId > 0)
+        {
+            if(w0?.permanentId == item.permanentId && IsWeaponKindMatch(w0, kindId)) return 0;
+            if(w1?.permanentId == item.permanentId && IsWeaponKindMatch(w1, kindId)) return 1;
+        }
+        // Backpack attacks and callbacks from replaced items have no hand slot.
+        return -1;
     }
 }

@@ -333,6 +333,8 @@ public sealed partial class NetNode
                                         hit.Source.Valid || hit.Source.Push.Valid)) continue;
                                     if (_role == NetRole.Client)
                                         hit = hit with { HealthOrder = ++_mobHealthOrder };
+                                    else if (_role == NetRole.Host && !hit.GuardOnly && !hit.Source.ExtraDamage && u.Dir != 0)
+                                        hit = hit with { Source = hit.Source with { Contact = HitContact.Read(u.Dir) } };
                                     AddBoundedLocked(_pendingMobHits, hit, PendingMobHitLimit);
                                 }
                             }
@@ -998,10 +1000,18 @@ public sealed partial class NetNode
                 lock (_sync)
                 {
                     var state = GetOrCreateRemoteLocked(effectiveId.Value);
+                    // Count actual presses, not reads of a retained pose. A delayed
+                    // reliable batch can contain multiple identical transitions.
+                    state.AnimRevision++;
+                    state.ConsecutiveAnims = state.HasAnim && state.Anim == animName
+                        ? Math.Min(3, state.ConsecutiveAnims + 1) : 1;
                     state.Anim = animName;
                     state.AnimQueue = q;
                     state.AnimG = gFlag;
                     state.HasAnim = true;
+                    if (_pendingAttacks.HasItems && (animName == "idle" ||
+                        SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(animName)))
+                        DiscardFinishedSwingsLocked(state.Id);
                     state.HasRemote = true;
                     _hasRemote = true;
                     if (_primaryRemoteId == 0)
@@ -1054,7 +1064,11 @@ public sealed partial class NetNode
                 {
                     var state = GetOrCreateRemoteLocked(effectiveId.Value);
                     if ((uint)slot < (uint)state.PendingWeapons.Length)
+                    {
                         state.PendingWeapons[slot] = new RemoteWeaponSnapshot(state.Id, kind, slot, permanentId, ammo);
+                        if (_pendingAttacks.HasItems)
+                            DiscardReplacedWeaponLocked(state.Id, slot, kind, permanentId);
+                    }
                     state.HasRemote = true;
                     _hasRemote = true;
                     if (_primaryRemoteId == 0)
@@ -1079,7 +1093,15 @@ public sealed partial class NetNode
                 lock (_sync)
                 {
                     var state = GetOrCreateRemoteLocked(effectiveId.Value);
-                    AddBoundedLocked(_pendingAttacks, new RemoteAttack(effectiveId.Value, kind, slot, permanentId, ammo, action), PendingAttackLimit);
+                    // A normal weapon swing replaces the previous body pose. Otherwise
+                    // the next retained snapshot replays the pre-attack idle over it.
+                    // Negative slots carry independent effects such as lightning arcs.
+                    var attack = new RemoteAttack(state.Id, kind, slot, permanentId, ammo, action);
+                    if (attack.IsWeapon && action == RemoteAttackAction.Attack)
+                        state.HasAnim = false;
+                    if (attack.IsWeapon && _pendingAttacks.HasItems)
+                        DiscardSupersededSwingsLocked(attack);
+                    AddBoundedLocked(_pendingAttacks, attack, PendingAttackLimit);
                     state.HasRemote = true;
                     _hasRemote = true;
                     if (_primaryRemoteId == 0)
@@ -1426,7 +1448,7 @@ public sealed partial class NetNode
             }
 
             if (!TryParsePositionLine(line, out var remoteId, out var cx, out var cy, out var dir,
-                    out var posLevel, out var posSequence, out var posRoom, out var ridingShaft)) return true;
+                    out var posLevel, out var posSequence, out var posRoom, out var ridingShaft, out var headPose)) return true;
             if (forceSenderId) remoteId = senderId!.Value;
             if (!CoopParty.IsPlayer(remoteId) || remoteId == ID) return true;
             // A final unreliable frame can arrive after the reliable SCLEFT.
@@ -1441,11 +1463,12 @@ public sealed partial class NetNode
             state.LevelId = state.RoomLevelId = posLevel;
             state.RoomId = posRoom;
             state.RidingShaft = ridingShaft;
+            state.Homunculus = headPose;
             state.HasRoom = true;
             state.HasRemote = _hasRemote = true;
             if (_primaryRemoteId == 0) _primaryRemoteId = remoteId;
             if (forceSenderId)
-                forwardLine = BuildPosLine(remoteId, cx, cy, dir, posLevel, posSequence, posRoom, ridingShaft, Attempt);
+                forwardLine = BuildPosLine(remoteId, cx, cy, dir, posLevel, posSequence, posRoom, ridingShaft, Attempt, headPose);
             return true;
         }
     }

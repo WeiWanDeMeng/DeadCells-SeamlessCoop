@@ -5,6 +5,30 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public class RunVoteTests
 {
     [Fact]
+    public void ConfirmingAnOutletNeitherSkipsTheFilmNorConfirmsAnotherOutlet()
+    {
+        var codes = new HashSet<int> { RunVotes.Restart, RunVotes.Finished, RunVotes.DefeatStart, RunVotes.DefeatDone };
+        for (int film = RunVotes.Movie; film <= RunVotes.Exit; ++film)
+        {
+            Assert.True(codes.Add(film));
+            Assert.True(codes.Add(film + RunVotes.Last));
+        }
+        foreach (int outlet in new[] { RunVotes.Sewer, RunVotes.Pipe })
+        {
+            Assert.True(codes.Add(outlet));
+            Assert.True(RunVotes.Valid(outlet));
+            Assert.InRange(outlet, RunVotes.Exit + 1, RunVotes.LastBallot);
+            var ballot = new RunBallot();
+            Assert.True(ballot.Apply(2, 7));
+            Assert.False(ballot.Apply(2, 7));
+            Assert.True(ballot.Apply(1, 7));
+            Assert.False(ballot.Passed);
+            Assert.True(ballot.Apply(3, 7));
+            Assert.True(ballot.Passed);
+        }
+    }
+
+    [Fact]
     public void DuplicatesAndAbsentSeatsCannotFillTheSixthSeat()
     {
         var ballot = new RunBallot();
@@ -54,6 +78,41 @@ public class RunVoteTests
         Assert.False(RunVotes.ValidState(2, 1));
         Assert.False(RunVotes.ValidState(0, 0));
         Assert.False(RunVotes.ValidState(0, 127));
+    }
+
+    [Fact]
+    public void MixedCollectorEndingsOnlyCountSettledPlayersForMovieVotes()
+    {
+        // Seat 2 went straight to credits. Seats 1 and 3 have a throne epilogue.
+        var epilogue = new RunBallot();
+        Assert.True(epilogue.Apply(1, 7, RunVotes.CompletedViewers(RunVotes.Epilogue, 2)));
+        Assert.Equal(3, epilogue.Votes);
+        Assert.False(epilogue.Passed);
+        Assert.True(epilogue.Apply(3, 7, RunVotes.CompletedViewers(RunVotes.Epilogue, 2)));
+        Assert.True(epilogue.Passed);
+        // The same rule must work if a skip was requested before settlement.
+        var pending = new RunBallot();
+        Assert.True(pending.Apply(2, 7));
+        Assert.True(pending.Apply(0, 7, RunVotes.CompletedViewers(RunVotes.Credits, 5)));
+        Assert.True(pending.Passed);
+        foreach (int kind in new[] { RunVotes.Restart, RunVotes.Finished, RunVotes.Sewer, RunVotes.Pipe })
+            Assert.Equal(0, RunVotes.CompletedViewers(kind, 7));
+    }
+
+    [Fact]
+    public void CollectorCostumesAndHeadsStayOnTheWinningProfile()
+    {
+        var winner = new ProgressBook(new(), new());
+        var ordinary = new ProgressBook(new(), new());
+        winner.Observe(new() { ["i:KingDefault"] = 2, ["i:KingWhite"] = 2,
+            ["i:GlitchyHead"] = 2, ["s:collectorKilled"] = 1, ["w:clears"] = 1 }, true);
+        Assert.Equal("s:collectorKilled=1", winner.Outgoing.Pack());
+        ordinary.Apply(winner.Outgoing, (_, _) => true);
+        Assert.Equal("s:collectorKilled=1", ordinary.Saved.Pack());
+        Assert.Null(Unlocks.Parse("i:KingDefault=2"));
+        Assert.Null(Unlocks.Parse("i:KingWhite=2"));
+        Assert.Equal(2, winner.Saved["i:KingDefault"]);
+        Assert.Equal(2, winner.Saved["i:KingWhite"]);
     }
 
     [Fact]

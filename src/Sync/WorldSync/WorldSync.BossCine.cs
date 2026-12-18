@@ -16,6 +16,60 @@ namespace SeamlessCoop
 {
     public partial class WorldSync
     {
+        private static bool IsPersonalIntro(string level, string? trigger) => (level, trigger) is
+            ("Throne", "roomKingsHand" or "roomKingsHandAsKing") or ("Observatory", "roomCollectorBoss");
+
+        private static HiddenTrigger? LocalIntroMarker(Level level, Hero hero)
+        {
+            string id = level.map.id.ToString() == "Observatory" ? "roomCollectorBoss" :
+                StoryView.AsKing(hero) ? "roomKingsHandAsKing" : "roomKingsHand";
+            var markers = EntityBucket(level, HiddenTrigger.Class.__eclids);
+            if (markers == null) return null;
+            for (int i = 0; i < markers.length; i++)
+                if (markers.getDyn(i) is HiddenTrigger { destroyed: false } marker &&
+                    marker.genericEventId?.ToString() == id) return marker;
+            return null;
+        }
+
+        private static void StageIntro(Hero hero, HiddenTrigger marker)
+        {
+            hero.cancelVelocities();
+            hero.setPosCase(marker.cx, marker.cy, marker.xr, marker.yr);
+            hero.dir = 1;
+        }
+
+        // The ordinary and King scripts expect two different starting points.
+        // Crossing either marker starts exactly one native script per player.
+        private static bool StartThroneIntro(Hero hero, Hook_HiddenTrigger.orig_trigger native)
+        {
+            var level = hero._level;
+            if (level == null || GameHasAnyCinematic(level.game) ||
+                LocalIntroMarker(level, hero) is not { used: false } marker) return false;
+            StageIntro(hero, marker);
+            native(marker, hero);
+            if (level.game.curCine is not (EnterThroneRoom or EnterThroneRoomAsKing)) return false;
+            MarkBossRoomHiddenTriggersUsed(level, "roomKingsHand");
+            MarkBossRoomHiddenTriggersUsed(level, "roomKingsHandAsKing");
+            return true;
+        }
+
+        private bool JoinPersonalIntro(string levelId)
+        {
+            if (EndingSync.Started) return true;
+            var game = dc.pr.Game.Class.ME;
+            if (game?.hero is not { destroyed: false } hero || hero._level is not { } level ||
+                level.map?.id?.ToString() != levelId || IsMainLevelTransitionActive) return false;
+            var marker = LocalIntroMarker(level, hero);
+            if (marker == null) return false;
+            // A guest can reach the room and even finish the intro before
+            // receiving the host's cue. Never rerun it or rewind their pose.
+            if (marker.used || IsBossIntroCinematic(game.curCine)) return true;
+            if (GameHasAnyCinematic(game) || IsLocalPlayerDowned()) return false;
+            if (levelId == "Observatory") StageIntro(hero, marker);
+            RunWithSuppressedBossCineSend(() => marker.trigger(hero));
+            return marker.used || IsBossIntroCinematic(game.curCine);
+        }
+
         // Lighthouse has three independent battles on a single level. Use the
         // local trigger for each one, including when a guest gets there first.
         internal int SyncServantEntrance(int requested)
@@ -421,8 +475,10 @@ namespace SeamlessCoop
                     !string.Equals(pendingLevelId, currentLevelId, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                var triggered =
-                    !string.IsNullOrWhiteSpace(genericEventId) &&
+                var triggered = IsPersonalIntro(pendingLevelId, genericEventId) ||
+                    (pendingLevelId is "Throne" or "Observatory" && string.IsNullOrEmpty(genericEventId))
+                    ? JoinPersonalIntro(pendingLevelId)
+                    : !string.IsNullOrWhiteSpace(genericEventId) &&
                     snapX.HasValue &&
                     snapY.HasValue
                         ? TrySyncBossCinematicFromLocalTrigger(pendingLevelId, genericEventId)
@@ -758,7 +814,10 @@ namespace SeamlessCoop
 
         /// <summary>Intro OR mid-fight transformation: cines during which the local cine script owns the boss.</summary>
         private static bool IsBossOwnedCinematic(dc.GameCinematic? cine)
-            => cine is EnterRoomMedusa or FakeHeroDeath || IsBossIntroCinematic(cine) || IsBossPhaseTransitionCinematic(cine) ||
+            // The Clock Room epilogue waits on the Keeper's own animation callback.
+            // Restoring the host's idle frame cancels it on slower peers.
+            => cine is EnterRoomMedusa or FakeHeroDeath or EnterTimeKeeperRoomFirst ||
+               IsBossIntroCinematic(cine) || IsBossPhaseTransitionCinematic(cine) ||
                cine != null && Mobs.MobsSynchronization.MobsSynchronization.IsServantTransition(cine);
 
         private bool TryCreateBossCinematicDirectly(
@@ -928,7 +987,7 @@ namespace SeamlessCoop
 
             try
             {
-                var entries = level.entitiesByClass?.get(HiddenTrigger.Class.__clid) as dc.hl.types.ArrayObj;
+                var entries = EntityBucket(level, HiddenTrigger.Class.__eclids);
                 if (entries == null)
                     return;
 

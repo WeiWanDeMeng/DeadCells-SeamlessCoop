@@ -333,6 +333,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             {
                 clientActiveNetworkAttackMobs.Add(mob);
                 clientNetworkAttackStartFrame[mob] = GetCurrentFrame(mob);
+                // A native skill changes the sprite outside ApplyAnimPayload.
+                // If the host returns to the very same idle/walk after the
+                // cast, we still owe the replica that transition. Keep the
+                // wind-up cache so a delayed cue cannot restart the attack.
+                if (clientLastAppliedAnimPayloadByMob.TryGetValue(mob, out var prior) &&
+                    TryGetParsedAnimPayloadCached(prior, out var pose) && EnemyWindup.IsLocomotion(pose.Group))
+                    clientLastAppliedAnimPayloadByMob.Remove(mob);
             }
 
             TryUnlockClientMobAiAuthority(mob);

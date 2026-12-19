@@ -77,11 +77,11 @@ public sealed class PartyTests
         inbox.Store(3, run.Encode(new Unlocks { ["i:Bow"] = 1, ["s:sawForge"] = 1 }));
         inbox.Store(2, run.Encode(new Unlocks { ["i:Bow"] = 1, ["s:mariaFree"] = 1 }));
         inbox.Store(4, run.Encode(new Unlocks { ["n:Collector"] = 4 }));
-        inbox.Store(5, run.Encode(new Unlocks { ["s:queenMetKing"] = 1 }));
+        inbox.Store(5, run.Encode(new Unlocks { ["s:giantKilled"] = 1 }));
         inbox.Store(6, run.Encode(new Unlocks { [CliffPassage.VisitKey] = 1 }));
         var changes = Assert.IsType<Unlocks>(inbox.Take(run));
         Assert.Equal(6, changes.Count);
-        Assert.Equal(1, changes["s:queenMetKing"]);
+        Assert.Equal(1, changes["s:giantKilled"]);
         Assert.Equal(1, changes[CliffPassage.VisitKey]);
         Assert.Equal(1, changes["i:Bow"]);
         Assert.Equal(1, changes["s:mariaFree"]);

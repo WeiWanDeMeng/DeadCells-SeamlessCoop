@@ -10,15 +10,25 @@ namespace SeamlessCoop;
 // s: plot event. n: highest NPC conversation. f: first completion or collector flag.
 internal static class ProgressRules
 {
+    // These select a first meeting or unlock skipping just one costume's film.
+    // Keep the original counter names so existing journals still load.
+    private static readonly string[] PersonalScenes =
+    [
+        "queenMetKing", "queenMetNormal", "hasSeenDookuCine", "hasSeenDookuDookuCine",
+        "hasSeenDookuAdeleCine", "hasSeenDookuRichterCine", "hasSeenDookuSimonCine",
+        "hasSeenDookuTrevorCine", "hasSeenDookuHMCine", "hasSeenDookuSyphaCine",
+        "hasSeenDookuMariaCine", "hasSeenDookuHectorCine", "hasSeenDookuAlucardCine"
+    ];
+
     public static readonly string[] Story =
     [
         "metHotK", "kingKilled", "collectorMet", "collectorKilled", "kickedBackByBerserk",
         "giantKilled", "heardGiantNoise", "sawGiantDisapeared", "sawGiantEscaped",
         "cavernDoorOpened", CliffPassage.Counter, "greenhouseReached", "metGardener", "sawForge",
         "talkedToFisherman", "seenStaphyCine", "hasUnlockedShipwreck", "unlockKeyDoors-ShipwreckKey",
-        "queenMetKing", "queenMetNormal", "DLCPUnlockCineDone", "activatedBloodFountain",
-        "activatedGardenBridge", "mariaFree", "killedDookuBeast", "hasSeenDookuCine",
-        "alucardInClockTowerWithoutDoor", "hasTeleportKeyBeforeNPC", "richterCastleComplete"
+        "DLCPUnlockCineDone", "activatedBloodFountain", "activatedGardenBridge", "mariaFree",
+        "killedDookuBeast", "alucardInClockTowerWithoutDoor", "hasTeleportKeyBeforeNPC",
+        "richterCastleComplete", .. PersonalScenes
     ];
     public static readonly string[] Actors =
     [
@@ -34,6 +44,7 @@ internal static class ProgressRules
         // The Giant's fifth cell is a personal drop. The other four stay shareable.
         Valid(key, stage) && key[0] is not ('c' or 'w') &&
         key is not ("f:win" or "p:BossRune5" or CliffPassage.StoryKey) &&
+        (key[0] != 's' || !PersonalScenes.Contains(key[2..])) &&
         (key[0] != 'i' || stage == 1);
 
     public static bool Valid(string key, int stage)

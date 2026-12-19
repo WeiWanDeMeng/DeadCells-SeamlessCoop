@@ -751,8 +751,8 @@ namespace SeamlessCoop
             {
                 if (self == null || self.used || !StartThroneIntro(actor, orig)) return;
             }
-            else if (IsBossLevel(senderLevelId) && dh is Hero local && LobbySession.NetRef is { IsHost: false })
-                StoryView.ForScene(() => orig(self, dh), personalIntro ? local : null);
+            else if (IsBossLevel(senderLevelId) && dh is Hero && LobbySession.NetRef is { IsHost: false })
+                StoryView.ForScene(() => orig(self, dh));
             else orig(self, dh);
 
             if (_suppressBossCineSendDepth > 0)

@@ -116,6 +116,28 @@ public class RunVoteTests
     }
 
     [Fact]
+    public void CostumeDialoguesStayLocalAcrossSavesWithoutHidingSharedStory()
+    {
+        var personal = ProgressRules.Story.Where(id => id.StartsWith("queenMet") ||
+            id.StartsWith("hasSeenDooku")).Select(id => "s:" + id).ToArray();
+        Assert.Equal(13, personal.Length);
+        var book = new ProgressBook(new(), new());
+        var current = new Unlocks { ["s:killedDookuBeast"] = 1 };
+        foreach (var id in personal) current[id] = 1;
+        book.Observe(current, true);
+        Assert.Equal("s:killedDookuBeast=1", book.Outgoing.Pack());
+        var saved = Assert.IsType<Unlocks>(Unlocks.Parse(book.Saved.Pack(), localFile: true));
+        var other = new ProgressBook(new(), new());
+        foreach (var id in personal)
+        {
+            Assert.Equal(1, saved[id]);
+            Assert.Null(Unlocks.Parse(id + "=1"));
+        }
+        Assert.Equal(1, other.Apply(current, (_, _) => true));
+        Assert.Equal("s:killedDookuBeast=1", other.Saved.Pack());
+    }
+
+    [Fact]
     public void LocalCreditsAreCountedOnceAndNeverAdvertised()
     {
         var book = new ProgressBook(new(), new() { ["w:clears"] = 3 });

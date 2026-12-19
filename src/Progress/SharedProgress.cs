@@ -188,20 +188,7 @@ internal static class SharedProgress
     {
         var launch = RunLaunchCoordinator.GetCurrentHostDescriptor();
         if (launch == null) return;
-        if (_publishedLoan is { } previous && previous.Matches(launch, host.Attempt))
-        {
-            // The hero doesn't exist at seed commit. Publish the presentation
-            // choice once it does, retaining the world's pre-run story flags.
-            if (_ready && !EndingSync.Started && dc.pr.Game.Class.ME?.hero is { } hero)
-            {
-                var choice = StoryView.WithHero(previous.Story, hero);
-                if (choice == previous.Story) return;
-                var current = previous with { Story = choice };
-                host.SendRuneProgress(current.Pack());
-                _publishedLoan = current;
-            }
-            return;
-        }
+        if (_publishedLoan is { } previous && previous.Matches(launch, host.Attempt)) return;
         var keys = ProgressRules.Traversal.Where(k => profile.User.itemMeta.hasPermanentItem(k.AsHaxeString()));
         var access = new WorldAccess(launch.SessionId, launch.RunId, host.Attempt,
             profile.StartingGates(), string.Join(',', keys), StoryView.Capture(profile.User));

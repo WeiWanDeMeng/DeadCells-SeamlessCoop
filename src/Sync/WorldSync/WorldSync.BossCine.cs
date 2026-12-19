@@ -16,14 +16,25 @@ namespace SeamlessCoop
 {
     public partial class WorldSync
     {
-        private static bool IsPersonalIntro(string level, string? trigger) => (level, trigger) is
-            ("Throne", "roomKingsHand" or "roomKingsHandAsKing") or ("Observatory", "roomCollectorBoss");
+        private static string? PersonalIntroMarker(string level) => level switch
+        {
+            "Throne" => "roomKingsHand",
+            "Observatory" => "roomCollectorBoss",
+            "QueenArena" => "roomQueen",
+            "DookuArena" => "roomDooku",
+            _ => null
+        };
+
+        private static bool IsPersonalIntro(string level, string? trigger) =>
+            PersonalIntroMarker(level) is { } id &&
+            (trigger == id || (level == "Throne" && trigger == "roomKingsHandAsKing"));
 
         private static HiddenTrigger? LocalIntroMarker(Level level, Hero hero)
         {
-            string id = level.map.id.ToString() == "Observatory" ? "roomCollectorBoss" :
-                StoryView.AsKing(hero) ? "roomKingsHandAsKing" : "roomKingsHand";
-            var markers = EntityBucket(level, HiddenTrigger.Class.__eclids);
+            if (PersonalIntroMarker(level.map.id.ToString()) is not { } id) return null;
+            if (id == "roomKingsHand" && StoryView.AsKing(hero)) id = "roomKingsHandAsKing";
+            // Some arenas only register the trigger in the level's entity list.
+            var markers = EntityBucket(level, HiddenTrigger.Class.__eclids) ?? level.entities;
             if (markers == null) return null;
             for (int i = 0; i < markers.length; i++)
                 if (markers.getDyn(i) is HiddenTrigger { destroyed: false } marker &&
@@ -65,7 +76,19 @@ namespace SeamlessCoop
             // receiving the host's cue. Never rerun it or rewind their pose.
             if (marker.used || IsBossIntroCinematic(game.curCine)) return true;
             if (GameHasAnyCinematic(game) || IsLocalPlayerDowned()) return false;
-            if (levelId == "Observatory") StageIntro(hero, marker);
+            // Dracula tracks a parallax actor. Starting the film while the camera
+            // is still at the entrance leaves that actor offscreen, so its get-up
+            // animation never signals completion. Let the room update first.
+            if (levelId == "DookuArena" && (System.Math.Abs(hero.cx - marker.cx) > 1 ||
+                System.Math.Abs(hero.cy - marker.cy) > 1 || !hero.isOnScreen || hero.isOutOfGame))
+            {
+                StageIntro(hero, marker);
+                level.viewport?.track(hero, true);
+                return false;
+            }
+            // The throne hook stages its two variants itself. In the other
+            // arenas the local trigger selects the dialogue and skip rules.
+            if (levelId != "Throne") StageIntro(hero, marker);
             RunWithSuppressedBossCineSend(() => marker.trigger(hero));
             return marker.used || IsBossIntroCinematic(game.curCine);
         }
@@ -476,7 +499,7 @@ namespace SeamlessCoop
                     continue;
 
                 var triggered = IsPersonalIntro(pendingLevelId, genericEventId) ||
-                    (pendingLevelId is "Throne" or "Observatory" && string.IsNullOrEmpty(genericEventId))
+                    (string.IsNullOrEmpty(genericEventId) && PersonalIntroMarker(pendingLevelId) != null)
                     ? JoinPersonalIntro(pendingLevelId)
                     : !string.IsNullOrWhiteSpace(genericEventId) &&
                     snapX.HasValue &&

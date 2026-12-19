@@ -10,11 +10,13 @@ public partial class MobsSynchronization
 {
     private static dc.GameCinematic? _servantTransition;
     [ThreadStatic] private static dc.level.Marker? _servantRetreat;
+    [ThreadStatic] private static (AmazonBase? Actor, bool AfterAi) _servantUpdate;
 
     // The three native entrances assign the arena flags only on their
     // last keyframes. A faster peer must not start a defeat script earlier.
     internal static bool IsServantTransition(dc.GameCinematic cine) =>
-        cine is dc.cine.StartAmazonSurvivalBossFight or dc.cine.StartAmazonTacticBossFight
+        cine is dc.cine.EnterLighthouse or dc.cine.IntroduceAmazonTactic or dc.cine.IntroduceAmazonBrutal
+            or dc.cine.StartAmazonSurvivalBossFight or dc.cine.StartAmazonTacticBossFight
             or dc.cine.StartAmazonBrutalBossFight ||
         _servantTransition != null && WorldSync.SameRuntimeObject(_servantTransition, cine);
 
@@ -47,7 +49,11 @@ public partial class MobsSynchronization
                 InServantFight(sister) && WorldSession != null && sister.inBossRoom() &&
                 !OwnsOutro(sister) && !WorldSync.IsLocalBossIntroCineActive())
                 sister.resetFledDuringChase();
-            orig(sister);
+            ReturnStrandedServant(sister);
+            var previous = _servantUpdate;
+            _servantUpdate = (sister, false);
+            try { orig(sister); }
+            finally { _servantUpdate = previous; }
         };
         Hook_AmazonBase.fleeDuringChase += (orig, sister) =>
         {
@@ -63,6 +69,46 @@ public partial class MobsSynchronization
 
     private static bool InServantFight(AmazonBase sister) =>
         sister.inFirstBossFight || sister.inSecondBossFight || sister.inThirdBossFight;
+
+    // After Mob.fixedUpdate the native AmazonBase update interrupts jumps
+    // and requests a teleport solely on distance from the LOCAL hero (>50).
+    // Keep the actual AI, attacks and scripted retreats out of this check.
+    private static bool SkipServantRecall(AmazonBase sister)
+    {
+        if (!_servantUpdate.AfterAi || !WorldSync.SameRuntimeObject(_servantUpdate.Actor, sister) ||
+            WorldSession is not { IsHost: true } || sister.fledChase || InServantFight(sister) ||
+            sister._level?.map is not { } map || map.id?.ToString() != "Lighthouse" ||
+            Game.Class.ME?.hero is not { } hero) return false;
+        if (hero.cy > sister.cy || WorldSync.IsLocalPlayerDowned()) return true;
+        if (sister.aTarget is { destroyed: false, life: > 0 } target &&
+            Math.Abs(target.cx - sister.cx) < 25 && Math.Abs(target.cy - sister.cy) < 25) return true;
+        // Kleio's emergency move reuses the last landing point, initially
+        // (0,0). A stale landing can put her into a loop of self-teleports.
+        return sister is AmazonBrutal && (sister.teleportTo is not { } point ||
+            point.cx == sister.cx && point.cy == sister.cy ||
+            (uint)point.cx >= map.wid || (uint)point.cy >= map.hei || map.getRoomAt(point.cx, point.cy) == null);
+    }
+
+    private static void ReturnStrandedServant(AmazonBase sister)
+    {
+        // A pending chase teleport can finish after the native arena placement.
+        // Leave wall jumps and the upper waiting platform entirely to the AI.
+        if (sister.destroyed || !InServantFight(sister) || sister.currentBossRoom is not { } room ||
+            !ServantStage.FarOutside(sister.cx, sister.cy, room.x, room.y, room.wid, room.hei) ||
+            sister.onDieDone || sister.life <= 0 || sister.endBossFightBool ||
+            WorldSession is not { IsHost: true } || OwnsOutro(sister) || WorldSync.IsMainLevelTransitionActive ||
+            Game.Class.ME is not { hero: { destroyed: false } hero } game || game.hasCinematic() ||
+            sister._level?.map is not { } map || map.id?.ToString() != "Lighthouse" ||
+            !WorldSync.SameRuntimeObject(hero._level, sister._level) ||
+            !WorldSync.SameRuntimeObject(room, sister.manager?.currentHeroRoom) ||
+            !WorldSync.SameRuntimeObject(room, map.getRoomAt(hero.cx, hero.cy))) return;
+        bool required = false;
+        var spot = room.getMarker("CustomSpot".AsHaxeString(), "bossSpot".AsHaxeString(), Ref<bool>.From(ref required));
+        if (spot == null || (uint)spot.cx >= room.wid || (uint)spot.cy >= room.hei) return;
+        sister.cancelVelocities();
+        sister.setPosCase(room.x + spot.cx, room.y + spot.cy, .5, 1);
+        ForceEnemyState(sister);
+    }
 
     internal static string AppendServantState(AmazonBase sister, string payload)
     {

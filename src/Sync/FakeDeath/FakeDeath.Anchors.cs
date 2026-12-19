@@ -134,9 +134,13 @@ namespace SeamlessCoop
         // position lock would otherwise pull players back behind a closed room.
         internal void OnCollectorRoomChanged(dc.en.mob.boss.Collector collector)
         {
-            if (me == null || collector.destroyed || !SameRuntimeObject(me._level, collector._level) ||
-                !TryGetHeroLogicalPixelPosition(me, out var x, out var y)) return;
+            if (me == null || collector.destroyed || !SameRuntimeObject(me._level, collector._level)) return;
+            ResetArenaAnchor(me);
+        }
 
+        private void ResetArenaAnchor(Hero hero)
+        {
+            if (!TryGetHeroLogicalPixelPosition(hero, out var x, out var y)) return;
             ResetSafeReviveAnchorHistory(GetCurrentLevelId());
             _postReviveLockUntilTicks = 0;
             if (!_localFakeDead) return;

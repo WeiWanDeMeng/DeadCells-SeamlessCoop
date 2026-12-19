@@ -47,6 +47,9 @@ internal static class FatalFallRecovery
 
     private static Watch? _watch;
 
+    internal static bool HasPendingReturn(Hero hero) =>
+        hero.cd?.fastCheck is { } timers && (timers.exists(DamagePending) || timers.exists(ReturnPending));
+
     private static bool StillFalling(Hero hero) =>
         !hero.destroyed && hero.life > 0 && !WorldSync.IsLocalPlayerDowned() &&
         hero.cd?.fastCheck is { } timers && timers.exists(Falling) && timers.exists(ControlLock) &&
@@ -66,8 +69,7 @@ internal static class FatalFallRecovery
             watch.Player.TryGetTarget(out var player) && WorldSync.SameRuntimeObject(player, hero) &&
             watch.Room.TryGetTarget(out var room) && WorldSync.SameRuntimeObject(room, hero._level) &&
             StillFalling(hero) && hero.lastStablePt != null;
-        var scheduled = sameFall &&
-            (hero.cd.fastCheck.exists(DamagePending) || hero.cd.fastCheck.exists(ReturnPending));
+        var scheduled = sameFall && HasPendingReturn(hero);
         var action = watch.Check.Observe(sameFall, scheduled, sameFall && hero._level.game?.hasCinematic() != false);
         if (action == FallReturn.Wait) return;
         _watch = null;

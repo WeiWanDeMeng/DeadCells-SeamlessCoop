@@ -1341,6 +1341,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private void Hook_Mob_fixedupdate(Hook_Mob.orig_fixedUpdate orig, Mob self)
         {
+            if (self.destroyed || self.cd?.fastCheck == null) return;
             var net = LobbySession.NetRef;
             if (IsClient(net) && IsSyncMob(self))
             {
@@ -1351,10 +1352,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             RunEnemyFixedUpdate(orig, self);
+            if (self is dc.en.mob.AmazonBase && _servantUpdate.Actor is { } sister &&
+                WorldSync.SameRuntimeObject(sister, self))
+                _servantUpdate.AfterAi = true;
         }
 
         private void Hook_Mob_postUpdate(Hook_Mob.orig_postUpdate orig, Mob self)
         {
+            if (self.destroyed || self.cd?.fastCheck == null) return;
             var net = LobbySession.NetRef;
             var isHost = IsHost(net);
 

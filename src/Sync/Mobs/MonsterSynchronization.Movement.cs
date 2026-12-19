@@ -60,13 +60,15 @@ public partial class MobsSynchronization
         OldSkillAction(packet);
 
     private static bool SendsDirectCue(Mob owner, string action) =>
-        IsLinkedWeapon(owner, action) || IsHostMovement(owner, action);
+        IsLinkedWeapon(owner, action) || IsHostMovement(owner, action) ||
+        owner is Shocker && action == "shock"; // onDamage can prepare it directly
 
     private static bool CanPrepareMovement(Mob mob, string id) => id switch
     {
         "aggrTeleport" or "necromancedTeleport" => mob.btTarget != null,
         "eliteTeleport" => mob.etTarget != null,
         "teleportJump" when mob is AnchorGuy sailor => HasAnchor(sailor),
+        "teleport" when mob is AmazonBase sister => !SkipServantRecall(sister),
         "teleport" when mob is Blobby => RefreshWeaponTarget(mob),
         "blink" when mob is Comboter => RefreshWeaponTarget(mob) && mob.aTarget.get_pf() != null,
         _ => true

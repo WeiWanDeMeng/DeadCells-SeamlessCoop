@@ -217,6 +217,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 clientPendingSuppressedMobDies.Remove(mob);
             }
             mob.life = 0;
+            ClearContactFlags(mob);
             // The setter removes this actor from Team.asMobs. Writing the backing
             // field would make dispose skip removal and leave a fly with a null cd
             // in its siblings' onDamage / onDie loop.

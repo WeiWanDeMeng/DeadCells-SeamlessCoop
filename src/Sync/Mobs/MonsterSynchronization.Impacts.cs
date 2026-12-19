@@ -61,21 +61,7 @@ public partial class MobsSynchronization
 
     private static void InstallImpactHooks()
     {
-        // Spinner calls Mob first, then uses its own timer, hit area and
-        // sprite even if the base update returned early for a pending death.
-        Hook_Spinner.fixedUpdate += (orig, spinner) =>
-        {
-            if (CanUpdateSpinner(spinner)) orig(spinner);
-        };
-        Hook_Spinner.postUpdate += (orig, spinner) =>
-        {
-            if (CanUpdateSpinner(spinner)) orig(spinner);
-        };
-        Hook_Spinner.stopSpin += (orig, spinner) =>
-        {
-            // Both the cooldown and an interruption can end the same spin.
-            if (spinner.spinning && CanUpdateSpinner(spinner)) orig(spinner);
-        };
+        InstallChargeHooks();
         dc.tool.Hook_Weapon._executeImpl += (orig, weapon, charge) =>
         {
             using var swing = new WeaponContact(weapon);
@@ -101,20 +87,6 @@ public partial class MobsSynchronization
         Hook_Earthquaker.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_ThrowableMushroom.applyAttackResult += (orig, mob, hit) => { if (!IsCosmeticStrike(hit)) orig(mob, hit); };
         Hook_SpikedSatyr.applyAttackResult += OnSatyrHit;
-        Hook_SpikedSatyr.initSkills += (orig, mob) =>
-        {
-            orig(mob);
-            // The roll starts inside charge completion, before OldMobSkill.execute.
-            // A local timer can expire while a host interruption is in flight.
-            var roll = mob.getOldSkill("roll".AsHaxeString());
-            if (roll?.dynOnChargeComplete is not { } begin) return;
-            roll.dynOnChargeComplete = () =>
-            {
-                if (WorldSession is { IsHost: false } && IsSyncMob(mob) &&
-                    !WorldSync.SameRuntimeObject(_bossRelease, roll)) return;
-                begin.Invoke();
-            };
-        };
         Hook_Ninja.onDamage += OnNinjaDamage;
         // Mob.onDamage multiplies just its small horizontal flinch by this
         // factor. Keep native diminishing returns, magnitude and existing bdx.
@@ -161,7 +133,12 @@ public partial class MobsSynchronization
         Hook__AttackUtils.hit += (orig, hit, victim) =>
         {
             if (hit == null) return;
+            // Fire hits directly. Fall damage can also have been scheduled
+            // just before the player went down. Keep the native return timer.
             if (victim == null || victim is Ghost.GhostBase.GhostKing ||
+                victim is Hero && WorldSync.IsLocalPlayerDowned() &&
+                    (hit.source is AmazonManager || hit.dmgType is dc.DamageType.Fall) &&
+                    WorldSync.IsEntityDownedForCombat(victim) ||
                 _replicaLanding != null && hit.source == null && WorldSync.SameRuntimeObject(victim, _replicaLanding) ||
                 victim is Hero && (_steppingRemoteRoom || hit.source is Mob source &&
                     !WorldSync.SameRuntimeObject(source._level, victim._level)) ||
@@ -179,13 +156,9 @@ public partial class MobsSynchronization
     private static bool ForeignMimicTarget(dc.Entity? source, dc.Entity? target) =>
         source is ShopMimic && target is KingSkin && WorldSession != null;
 
-    private static bool CanUpdateSpinner(Spinner spinner) =>
-        !spinner.destroyed && spinner.life > 0 && !spinner.onDieDone &&
-        spinner.cd?.fastCheck != null && spinner.spr != null && spinner._level?.fx != null;
-
-    private static bool CanStartSpin(Spinner spinner) =>
-        CanUpdateSpinner(spinner) && !spinner.spinning && spinner.hitArea != null &&
-        spinner._team?.opponentsIterator != null;
+    private static bool CanStartSpin(Mob mob) =>
+        CanUpdateCharge(mob) && mob._team?.opponentsIterator != null &&
+        mob is Spinner { spinning: false, hitArea: not null } or CastleKnight { spinning: false, hitArea: not null };
 
     // Spinner and other area attacks reuse one AttackData across targets.
     // Skipping native hit initialization leaves the previous victim's success

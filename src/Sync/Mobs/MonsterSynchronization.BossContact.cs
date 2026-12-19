@@ -241,6 +241,21 @@ public partial class MobsSynchronization
 
         switch (mob)
         {
+            case BatDasher { charging: true } bat when signal == ContactSignal.StopDash:
+                bat.stopCharge();
+                break;
+            case Harpy { charging: true } harpy when signal == ContactSignal.StopDash:
+                harpy.stopCharge();
+                break;
+            case Spinner { spinning: true } spinner when signal == ContactSignal.StopSpin:
+                spinner.stopSpin();
+                break;
+            case CastleKnight { spinning: true } knight when signal == ContactSignal.StopSpin:
+                knight.stopSpin();
+                break;
+            case TimeKeeperBot { isDashing: true } bot when signal == ContactSignal.StopDash:
+                bot.endDash(true);
+                break;
             case TimeKeeper { isDashing: true, dashAttk: not null, spr: not null } keeper when signal == ContactSignal.StopDash:
                 keeper.endDash(true);
                 break;

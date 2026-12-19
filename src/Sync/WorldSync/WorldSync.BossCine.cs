@@ -11,6 +11,7 @@ using dc.cine.dlcp;
 using dc.cine.kf;
 using dc.cine.queen;
 using dc.en.mob.boss;
+using ServantStage = SeamlessCoop.Mobs.MobsSynchronization.ServantStage;
 
 namespace SeamlessCoop
 {
@@ -93,48 +94,98 @@ namespace SeamlessCoop
             return marker.used || IsBossIntroCinematic(game.curCine);
         }
 
-        // Lighthouse has three independent battles on a single level. Use the
-        // local trigger for each one, including when a guest gets there first.
-        internal int SyncServantEntrance(int requested)
+        private static int ServantEntrance(GameCinematic cine) => cine switch
         {
-            if (levelId != "Lighthouse") return 0;
-            var game = dc.pr.Game.Class.ME;
-            if (game?.curCine is { destroyed: false } cine)
-                return cine switch
-                {
-                    StartAmazonSurvivalBossFight => 1,
-                    StartAmazonTacticBossFight => 2,
-                    StartAmazonBrutalBossFight => 3,
-                    _ => 0
-                };
-            if (requested == 0 || game?.hero is not { destroyed: false } hero ||
-                GameHasAnyCinematic(game) || !SameRuntimeObject(hero._level, game.curLevel) ||
-                game.curLevel.map?.id?.ToString() != "Lighthouse" || game.curLevel.entities is not { } entities)
-                return 0;
-            var eventId = requested switch
-            {
-                1 => "startAmazonSurvivalBossFight",
-                2 => "startAmazonTacticBossFight",
-                _ => "startAmazonBrutalBossFight"
-            };
-            // Lighthouse does not populate entitiesByClass for HiddenTrigger.
-            // This lookup only runs while the next arena entry is pending.
+            EnterLighthouse => ServantStage.Entrance,
+            StartAmazonSurvivalBossFight => ServantStage.First,
+            IntroduceAmazonTactic => ServantStage.Archer,
+            StartAmazonTacticBossFight => ServantStage.Second,
+            IntroduceAmazonBrutal => ServantStage.Blades,
+            StartAmazonBrutalBossFight => ServantStage.Third,
+            _ => 0
+        };
+
+        private static HiddenTrigger? ServantMarker(Level level, int stage)
+        {
+            // Lighthouse doesn't populate entitiesByClass for HiddenTrigger.
+            if (ServantStage.Trigger(stage) is not { } eventId || level.entities is not { } entities) return null;
+            HiddenTrigger? marker = null;
             for (int i = 0; i < entities.length; i++)
             {
                 if (entities.getDyn(i) is not HiddenTrigger { destroyed: false } trigger ||
                     trigger.genericEventId?.ToString() != eventId) continue;
-                if (trigger.used) return requested;
-                // Let the level update the manager's current room before
-                // activating the trigger. Triggering inline can leave a sister
-                // waiting on a platform in the previous room indefinitely.
-                if (hero.cx != trigger.cx || hero.cy != trigger.cy)
-                {
-                    hero.cancelVelocities();
-                    hero.setPosCase(trigger.cx, trigger.cy, null, null);
-                }
-                break;
+                if (trigger.used) return trigger;
+                // The lower of the two entrance markers is on the pier.
+                if (marker == null || trigger.cy > marker.cy) marker = trigger;
             }
+            return marker;
+        }
+
+        private void StageServantEntrance(Hero hero, HiddenTrigger marker)
+        {
+            hero.cancelVelocities();
+            hero.setPosCase(marker.cx, marker.cy, .5, 1);
+            // Move the rescue point on the same frame, or the spectator tick
+            // will pull the host and the servants back to the previous floor.
+            ResetArenaAnchor(hero);
+            hero._level.viewport?.track(hero, true);
+        }
+
+        // EnterLighthouse initializes the fire, chase AI and camera. Replaying
+        // just the first fight can strand the camera at the pier.
+        internal int SyncServantEntrance(int requested)
+        {
+            if (levelId != "Lighthouse") return 0;
+            var game = Game.Class.ME;
+            if (game?.curCine is { destroyed: false } cine) return ServantEntrance(cine);
+            if (requested == 0 || game?.hero is not { destroyed: false } hero ||
+                PartyDefeatActive || IsMainLevelTransitionActive || GameHasAnyCinematic(game) ||
+                !SameRuntimeObject(hero._level, game.curLevel) || game.curLevel.map?.id?.ToString() != "Lighthouse" ||
+                ServantMarker(game.curLevel, requested) is not { } marker) return 0;
+            if (marker.used) return requested;
+            if (Ghost.FatalFallRecovery.HasPendingReturn(hero)) return 0;
+            if (requested is ServantStage.Archer or ServantStage.Blades)
+            {
+                // The short introductions use the native grounded check at
+                // each player's position. Neither pulls a player up the shaft.
+                marker.trigger(hero);
+                return marker.used ? requested : 0;
+            }
+            // The fight constructor reads bossRoomFireStop from the manager's
+            // current room. Multiple network frames can precede a fixed update.
+            // Let the level activate the marker after updating that room.
+            if (hero.cx != marker.cx || hero.cy != marker.cy) StageServantEntrance(hero, marker);
             return 0;
+        }
+
+        private void FinishServantEntrance(Hook_GameCinematic.orig_onDispose orig, GameCinematic cine)
+        {
+            try
+            {
+                if (levelId != "Lighthouse" || IsMainLevelTransitionActive || PartyDefeatActive ||
+                    _net is not { IsAlive: true, HasRemote: true } ||
+                    Game.Class.ME is not { hero: { destroyed: false } hero } game ||
+                    !SameRuntimeObject(game.curCine, cine) || !SameRuntimeObject(hero._level, game.curLevel) ||
+                    game.curLevel?.map is not { } map || map.id?.ToString() != "Lighthouse") return;
+                int stage = ServantEntrance(cine);
+                if (stage is ServantStage.First or ServantStage.Second or ServantStage.Third)
+                {
+                    // A fall return can race the first frame of the cinematic.
+                    // Correct only an actual room mismatch, never a normal pose.
+                    if (ServantMarker(game.curLevel, stage) is not { used: true } marker ||
+                        map.getRoomAt(marker.cx, marker.cy) is not { } arena) return;
+                    if (!SameRuntimeObject(arena, map.getRoomAt(hero.cx, hero.cy)))
+                    {
+                        StageServantEntrance(hero, marker);
+                        return;
+                    }
+                }
+                else if (stage != ServantStage.Entrance) return;
+                // EnterLighthouse moves the hero out of the pier room and the
+                // second fight moves them past the door. Keep that landing.
+                if (_localFakeDead) ResetArenaAnchor(hero);
+            }
+            finally { orig(cine); }
         }
 
         private int _medusaGeneration;

@@ -6,6 +6,43 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public class ServantStageTests
 {
     [Fact]
+    public void OnlyRecoverDistantServantsOutsideTheArena()
+    {
+        static bool Lost(int x, int y) => ServantStage.FarOutside(x, y, 92, 44, 55, 36);
+        Assert.True(Lost(0, 0));
+        Assert.True(Lost(133, 239));
+        Assert.False(Lost(117, 48)); // upper platform
+        Assert.False(Lost(103, 58)); // wall
+        Assert.False(Lost(90, 69)); // edge of a dash
+        Assert.False(Lost(115, 69)); // bossSpot
+    }
+
+    [Fact]
+    public void FirstFightCannotBypassThePierEvenWhenWatchFramesCoalesce()
+    {
+        int stage = ServantStage.NextEntrance(0, ServantStage.First);
+        Assert.Equal("entranceLighthouse", ServantStage.Trigger(stage));
+        Assert.Equal(ServantStage.First, ServantStage.NextEntrance(stage, ServantStage.First));
+    }
+
+    [Fact]
+    public void AllThreeBattlesAreRequiredButMidClimbIntroductionsCanBeMissed()
+    {
+        for (int stage = 1; stage <= ServantStage.Third; stage++)
+        {
+            Assert.NotNull(ServantStage.Trigger(stage));
+            Assert.Equal(stage, ServantStage.NextEntrance(stage - 1, stage));
+            Assert.Equal(0, ServantStage.NextEntrance(stage, stage));
+            Assert.Equal(0, ServantStage.NextEntrance(stage, stage - 1));
+        }
+        Assert.Equal(ServantStage.Second, ServantStage.NextEntrance(ServantStage.First, ServantStage.Second));
+        Assert.Equal(ServantStage.Third, ServantStage.NextEntrance(ServantStage.Second, ServantStage.Third));
+        Assert.Equal(0, ServantStage.NextEntrance(ServantStage.Entrance, ServantStage.Archer));
+        Assert.Equal(0, ServantStage.NextEntrance(ServantStage.Archer, ServantStage.Third));
+        Assert.Equal(0, ServantStage.NextEntrance(ServantStage.Third, 7));
+    }
+
+    [Fact]
     public void SameServantKeepsSeparateCuesInAllThreeArenas()
     {
         var steps = new[] { ServantStep.First, ServantStep.Weaken, ServantStep.Second, ServantStep.Final };

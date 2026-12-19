@@ -7,6 +7,34 @@ internal enum ServantStep { None, First, Weaken, Second, Final }
 
 internal static class ServantStage
 {
+    // The chase and arena share one level token. The two short introductions
+    // can be missed in flight. The following arena initializes that sister too.
+    internal const int Entrance = 1, First = 2, Archer = 3, Second = 4, Blades = 5, Third = 6;
+
+    internal static bool FarOutside(int cx, int cy, int x, int y, int width, int height) =>
+        width > 0 && height > 0 &&
+        (cx < x - 6 || cy < y - 6 || cx >= x + width + 6 || cy >= y + height + 6);
+
+    internal static int NextEntrance(int local, int announced)
+    {
+        if (local < 0 || announced <= local || announced > Third) return 0;
+        if (announced == local + 1) return announced;
+        // The two WATCH frames may coalesce. Always start the fire first.
+        if (local == 0 && announced == First) return Entrance;
+        return (local, announced) is (First, Second) or (Second, Third) ? announced : 0;
+    }
+
+    internal static string? Trigger(int stage) => stage switch
+    {
+        Entrance => "entranceLighthouse",
+        First => "startAmazonSurvivalBossFight",
+        Archer => "introduceAmazonTactic",
+        Second => "startAmazonTacticBossFight",
+        Blades => "introduceAmazonBrutal",
+        Third => "startAmazonBrutalBossFight",
+        _ => null
+    };
+
     internal static string Encode(string kind, ServantStep step) => $"{kind}@{step}";
 
     internal static string Decode(string kind, out ServantStep step)

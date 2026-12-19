@@ -136,6 +136,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var dir = NormalizeDir(mob.dir);
             var reqTarget = requiresTargetInArea ? 1 : 0;
             var dataVal = data ?? 0;
+            if (mob is dc.en.mob.TimeKeeperBot bot &&
+                skillId is OldSkillPreparePacketPrefix + "smokeBomb" or OldSkillExecutePacketPrefix + "smokeBomb")
+            {
+                if (bot.smokebombDest is not { } point) return;
+                dataVal = SkillCell(point.cx, point.cy);
+            }
             if (mob is dc.en.mob.AnchorGuy sailor && skillId == AnchorRelease && !EncodeAnchor(sailor, ref dataVal)) return;
             if (!EncodeMovement(mob, skillId, ref dataVal)) return;
             if (mob is dc.en.mob.JavelinSnake snake && !EncodeJavelin(snake, skillId, ref dataVal)) return;

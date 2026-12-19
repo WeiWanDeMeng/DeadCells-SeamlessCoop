@@ -1237,8 +1237,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
             if (TryReplayContactSkill(mob, intent)) return;
+            if (TryReplayPlainCharge(mob, intent)) return;
             var action = OldSkillAction(skillId);
-            if (mob is dc.en.mob.Spinner spinner && action == "spin" && !CanStartSpin(spinner)) return;
+            if (mob is dc.en.mob.Spinner or dc.en.mob.CastleKnight && action == "spin" && !CanStartSpin(mob)) return;
             if (mob is dc.en.mob.Pitcher && action == "grabHardy") return;
             if (IsElectricSkill(action) && !EnsureElitePower(mob, action)) return;
             MobSyncTrace.LogClientAttackRoute(traceRoute, traceSyncId, skillId);

@@ -93,7 +93,10 @@ internal static class KingWeaponHooks
         };
         Hook_Hero.onFatalFallStart += (orig, hero, delay) =>
         {
-            if (!IsBorrowedHero(hero)) orig(hero, delay);
+            // The rising fire can request a fall every few frames even for
+            // the hidden spectator. Starting it takes over the camera and
+            // schedules a return to a platform behind the rescue point.
+            if (!IsBorrowedHero(hero) && !WorldSync.IsEntityDownedForCombat(hero)) orig(hero, delay);
         };
         Hook_Hero.onFatalFallDamage += (orig, hero) =>
         {

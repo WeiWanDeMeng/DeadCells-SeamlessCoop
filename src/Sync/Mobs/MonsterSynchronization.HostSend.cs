@@ -569,8 +569,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!CanUseAttack(self, self.owner)) return;
             var net = LobbySession.NetRef;
             var ownerMob = self?.owner as Mob;
-            if (ownerMob is dc.en.mob.Spinner spinner && self?.id?.ToString() == "spin" &&
-                !CanStartSpin(spinner)) return;
+            if (ownerMob is dc.en.mob.Spinner or dc.en.mob.CastleKnight && self?.id?.ToString() == "spin" &&
+                !CanStartSpin(ownerMob)) return;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return;
 
@@ -621,6 +621,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return false;
 
             if (IsLocalSatyrTurn(ownerMob, self)) return false;
+            if (IsReplicaPlainCharge(ownerMob, self) && !IsClientNetworkAttackReplayAllowed(ownerMob))
+                return false;
 
             if (self is not OldMobSkill && ownerMob != null && net is { HasRemote: true, IsAlive: true } &&
                 self?.id?.ToString() is { } move && IsHostMovement(ownerMob, move) && IsSyncMob(ownerMob) &&
@@ -688,6 +690,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
 
             if (IsLocalSatyrTurn(ownerMob, self)) return;
+            if (IsReplicaPlainCharge(ownerMob, self) && !WorldSync.SameRuntimeObject(_bossRelease, self))
+                return;
 
             if (WorldSession is { IsHost: false } && ownerMob is dc.en.mob.Boss && self is not OldMobSkill &&
                 IsContactSkill(ownerMob, self?.id?.ToString()) && !WorldSync.SameRuntimeObject(self, _bossRelease))

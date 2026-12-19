@@ -1,5 +1,6 @@
 using System.Globalization;
 using SeamlessCoop;
+using SeamlessCoop.Mobs.MobsSynchronization;
 
 public sealed partial class NetNode
 {
@@ -28,8 +29,8 @@ public sealed partial class NetNode
     internal bool MedusaStarted(int generation) => generation > 0 && _cineGeneration == generation && _medusaStarted;
     internal bool WaitingForBossScene => _localScene || _cineSeats != 0;
 
-    internal int PendingServantStage(int generation) =>
-        generation == _cineGeneration && _requestedServantStage > _servantStage ? _requestedServantStage : 0;
+    internal int PendingServantStage(int generation) => generation == _cineGeneration
+        ? ServantStage.NextEntrance(_servantStage, _requestedServantStage) : 0;
 
     internal void TickBossScene(int generation, bool active, int localStage = 0, bool medusaStarted = false)
     {
@@ -44,12 +45,12 @@ public sealed partial class NetNode
         }
         if (generation <= 0) return;
         long now = Environment.TickCount64;
-        bool entered = localStage > _servantStage && localStage <= 3;
+        bool entered = localStage > _servantStage && localStage <= ServantStage.Third;
         if (entered) _servantStage = localStage;
         bool started = medusaStarted && !_medusaStarted;
         _medusaStarted |= started;
         if (!entered && !active && !_localScene && _cineSeats == 0 && !_hadScene &&
-            !started && (!_medusaStarted || now < _cineHeartbeat)) return;
+            !started && ((!_medusaStarted && _servantStage == 0) || now < _cineHeartbeat)) return;
         bool changed = _localScene != active || entered || started;
         _localScene = active;
         int state;
@@ -65,7 +66,9 @@ public sealed partial class NetNode
 
     private void AnnounceScene(int state)
     {
-        _cineHeartbeat = Environment.TickCount64 + (state == 0 && _medusaStarted ? 3000 : 750);
+        // A slow-loading player may have rejected the first announcement
+        // before their local generation was initialized.
+        _cineHeartbeat = Environment.TickCount64 + (state == 0 && (_medusaStarted || _servantStage > 0) ? 3000 : 750);
         _hadScene = _announced != 0 || state != 0;
         _announced = state;
         var rescue = _localQueenStrikes == 0 ? "" : "|" + _localQueenStrikes.ToString(CultureInfo.InvariantCulture);
@@ -82,7 +85,7 @@ public sealed partial class NetNode
         if (p.Length is not (6 or 7) || (p.Length == 7 && (!IsHost || !int.TryParse(p[6], out strikes) ||
             strikes is < 1 or > 5)) || p[5] is not ("0" or "1") || !int.TryParse(p[1], out var attempt) || attempt != Attempt ||
             !int.TryParse(p[2], out var generation) || generation <= 0 ||
-            !int.TryParse(p[4], out var stage) || stage is < 0 or > 3 ||
+            !int.TryParse(p[4], out var stage) || stage is < 0 or > ServantStage.Third ||
             !int.TryParse(p[3], out var state) || state < 0 ||
             (IsHost ? !CoopParty.IsGuest(id) || state > 1 :
                 _role != NetRole.Client || state >= 1 << CoopParty.Capacity)) return;
@@ -101,7 +104,8 @@ public sealed partial class NetNode
             }
             // Only the next local trigger can be requested. A guest cannot
             // announce a victory or skip the host over an earlier arena.
-            if (stage == _servantStage + 1) _requestedServantStage = stage;
+            if (stage > _requestedServantStage && ServantStage.NextEntrance(_servantStage, stage) != 0)
+                _requestedServantStage = stage;
             // A finished intro is monotonic for this map. Never let a later
             // heartbeat from an unentered seat reset the ongoing encounter.
             bool started = p[5] == "1" && !_medusaStarted;

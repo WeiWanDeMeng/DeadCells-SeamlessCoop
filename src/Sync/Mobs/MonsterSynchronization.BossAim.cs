@@ -60,7 +60,8 @@ public partial class MobsSynchronization
         if (IsLinkedWeapon(mob, id)) return true;
         // A local charge completion followed by the host release would
         // restart the rotation, its hit timer and the movement lock.
-        if (mob is Spinner && id == "spin") return true;
+        if (mob is Spinner or CastleKnight && id == "spin") return true;
+        if (mob is Shocker && id == "shock") return true;
         if (mob is SpikedSatyr && id == "roll") return true;
         if (IsElectricSkill(id)) return true;
         // Beast lasers are already fully cued at telegraph time.
@@ -109,7 +110,7 @@ public partial class MobsSynchronization
         bool deferred = mob is Pitcher && id == "throwHardy" || IsJavelinSkill(mob, id) ||
                         mob is AnchorGuy && id == "anchorThrow" ||
                         mob is KingsHand && id == "shieldCharge" ||
-                        mob is SpikedSatyr && id == "roll";
+                        DefersChargeImpact(mob, id, skill);
         if (!deferred && skill.chargeF > 0)
         {
             skill.chargeF = 0;
@@ -131,7 +132,8 @@ public partial class MobsSynchronization
                 if (mob is JavelinSnake arrival && id == "teleport")
                     AlignJavelinRelease(arrival, direction, skill);
             }
-            skill.execute(null);
+            if (mob.life > 0 && !mob.onDieDone && CanUseAttack(skill, skill.owner, mob))
+                skill.execute(null);
         }
         finally { _bossRelease = previous; }
     }
@@ -430,6 +432,8 @@ public partial class MobsSynchronization
             skill.resetCharge();
             return;
         }
+        if (_servantUpdate.AfterAi && skill.owner is AmazonBase sister &&
+            WorldSync.SameRuntimeObject(sister.teleJump, skill) && SkipServantRecall(sister)) return;
         if (LobbySession.NetRef is not { HasRemote: true } ||
             skill.owner is not AmazonTactic archer || skill.id?.ToString() != "shoot" ||
             (archer.amazonTargetFxBig != null && archer.amazonTargetFxMedium != null &&

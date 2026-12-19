@@ -482,6 +482,7 @@ namespace SeamlessCoop
             Hook_Hero.onHeroDie += Hook_Hero_onHeroDie;
             Hook_Hero.canBeHitBy += Hook_Hero_canBeHitBy;
             Hook_Game.hasCinematic += Hook_Game_hasCinematic;
+            Hook_GameCinematic.onDispose += FinishServantEntrance;
             Hook_ZDoor.onActivate += Hook_ZDoor_onActivate;
             Hook_BossRushDoor.initGfx += Hook_BossRushDoor_initGfx;
             Hook_Hero.applySkin += Hook_Hero_applySkin;

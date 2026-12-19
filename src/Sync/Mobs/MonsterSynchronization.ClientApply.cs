@@ -369,9 +369,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 // During a host-selected native action, keep small local phase differences so the
                 // animation/skill can finish naturally. Correct meaningful divergence immediately.
-                if (!preserveLocalMotion ||
+                // TimeKeeperBot ends a dash immediately when dx is zero.
+                // Keep the native jump velocity even when the last received
+                // snapshot still shows the wind-up. Position still converges.
+                if (mob is not dc.en.mob.TimeKeeperBot { isDashing: true } &&
+                    (!preserveLocalMotion ||
                     System.Math.Abs(deltaX) >= ClientGroundedMaxCorrectionPxPerFrame ||
-                    System.Math.Abs(localDx - hostDx) > 0.50)
+                    System.Math.Abs(localDx - hostDx) > 0.50))
                 {
                     mob.dx = hostDx;
                     mob.bdx = 0;

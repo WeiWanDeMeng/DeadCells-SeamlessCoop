@@ -30,6 +30,13 @@ internal static class RemoteWeaponReplay
         "BarrelLauncher", "AdeleScythe", "NunchuckPan", // delayed recoil, boss and level callbacks
         "QueenRapier", "QuickFists", // delayed strikes can outlive the borrowed owner
         "ThrowingSpear", // teleport on reuse also writes to the level's viewport
+        // The combined claw starts two private weapons via the real Hero's
+        // weaponsManager. The regular halves share combo state and signals.
+        "CombinedTickScythe", "TickScytheLeft", "TickScytheRight",
+        // These controllers look up the other slot on the real Hero to
+        // change its ammo, marks, soul charges or ability to attack.
+        "CrossBowOffHand", "MultiCrossBowOffHand", "FrostCrossBowOffHand",
+        "HardLightGun", "HardLightSword", "Lantern", "LanternOffHand", "EvilSword",
         // The native controllers place persistent or ticking areas directly
         // on the level, even when every individual strike misses.
         "Burner", "FlameThrower", "OilSword", "Freeze", "LightningWhip",
@@ -119,7 +126,8 @@ internal static class KingWeaponSupport
         if(RemoteWeaponReplay.NeedsOwner(compactKind) ||
            runtimeWeapon is dc.tool.weap.BaseShield or dc.tool.weap.BehemothHammer or dc.tool.weap.Katana or dc.tool.weap.GoldDigger
                or dc.tool.weap.Burner or dc.tool.weap.FlameThrower or dc.tool.weap.OilSword
-               or dc.tool.weap.Freeze or dc.tool.weap.LightningWhip or dc.tool.weap.ThrowingSpearWeapon)
+               or dc.tool.weap.Freeze or dc.tool.weap.LightningWhip or dc.tool.weap.ThrowingSpearWeapon
+               or dc.tool.weap.dual.CombinedTickScythe or dc.tool.weap.dual.TickScythe)
         {
             reason = "owner-state";
             return true;

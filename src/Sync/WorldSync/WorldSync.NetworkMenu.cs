@@ -78,7 +78,7 @@ namespace SeamlessCoop
             // early callbacks were treated as belonging to no/currently-superseded session.
             LobbySession.NetRef = _net;
             _netRole = NetRole.Host;
-            _net?.SendHpMultipliers();
+            _net?.PublishEnemyHealth(LobbySession.LoadHostHealth());
             LobbySession.SetRole(_netRole);
             ConnectionUI.NotifyConnectionsChanged();
         }
@@ -155,6 +155,8 @@ namespace SeamlessCoop
             var node = _net;
             try
             {
+                if (LobbySession.IsInActualRun() && game is { destroyed: false })
+                    SharedProgress.Checkpoint(game.user, localOnly: true);
                 if (roleBeforeStop == NetRole.Client)
                 {
                     Logger.Information("[NetMod] Disconnecting client from host...");

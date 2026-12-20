@@ -392,6 +392,14 @@ public sealed partial class NetNode
             }
         }
 
+        if (parts.Length == 9 && parts[6] == "kill" && generation > 0 && mobIndex > 0 &&
+            int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out var seat) &&
+            CoopParty.IsGuest(seat) &&
+            int.TryParse(parts[8], NumberStyles.None, CultureInfo.InvariantCulture, out var strike) && strike > 0)
+        {
+            die = new MobDie(parsedUserId, mobIndex, x, y, generation, type, killerSeat: seat, weaponStrike: strike);
+            return true;
+        }
         if (parts.Length > 6 && (parts.Length > 8 || parts[6] != "remove")) return false;
         int promotedTo = 0;
         if (parts.Length == 8 && (!int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out promotedTo)
@@ -519,6 +527,16 @@ public sealed partial class NetNode
         if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var life))
             return false;
 
+        if (parts.Length >= 3 && parts[2].StartsWith('m'))
+        {
+            if (parts.Length != 3 ||
+                !int.TryParse(parts[2].AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var max) ||
+                max <= 0 || life < 0 || life > max) return false;
+            hit = new MobHit(userId, index, life, x, y, mobType ?? string.Empty, generation)
+                { HostMaxLife = max };
+            return true;
+        }
+
         var damageHint = 0.0;
         if (parts.Length > 2)
             double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out damageHint);
@@ -556,6 +574,15 @@ public sealed partial class NetNode
         if (fields == 10)
         {
             var culture = CultureInfo.InvariantCulture;
+            int weaponStrike = 0;
+            int marker = parts[6].IndexOf('k');
+            if (marker >= 0)
+            {
+                if (marker is not (1 or 2) || parts[6][0] == 'x' ||
+                    !int.TryParse(parts[6].AsSpan(marker + 1), NumberStyles.None, culture, out weaponStrike) ||
+                    weaponStrike <= 0) return false;
+                parts[6] = parts[6][..marker];
+            }
             if (!TryReadScissorOrigin(ref parts[6], out int scissorSwing)) return false;
             if (!int.TryParse(parts[5], NumberStyles.None, culture, out var tier) ||
                 parts[6] is not ("0" or "1" or "x" or "d0" or "d1") ||
@@ -563,7 +590,8 @@ public sealed partial class NetNode
                 !double.TryParse(parts[8], NumberStyles.Float, culture, out var extra) ||
                 !double.TryParse(parts[9], NumberStyles.Float, culture, out var add)) return false;
             source = new(tier, parts[6] is "1" or "d1" or "x", bonus, extra, add,
-                ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1", ScissorSwing: scissorSwing);
+                ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1", ScissorSwing: scissorSwing)
+                { WeaponStrike = weaponStrike };
             if (!source.Valid) return false;
         }
         if (hasPush)

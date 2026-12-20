@@ -503,6 +503,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private static void ResetMobTrackingStateLocked()
         {
+            _tower = null;
             trackedMobs.Clear();
             s_pendingSpawnHealth.Clear();
             GoldTotals.Clear();
@@ -581,6 +582,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             ClearHunts();
             HostScissors.Clear();
             ClientCuts.Clear();
+            WeaponKills.Clear();
+            Array.Clear(PredictedKills);
+            _lastSpear = null;
             PendingPromotionLoot.Clear();
             s_hostSummons.Clear();
             s_earlyMobDeaths.Clear();
@@ -1844,6 +1848,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             if (!string.IsNullOrWhiteSpace(attack.Type))
                 hostMobTypeBySyncId[attack.Index] = attack.Type;
+
+            if (BindLighthouseServantLocked(attack.Index, expectedType, null) is { } sister)
+                return sister;
 
             if (TryResolveBossForIncomingAttackLocked(
                     attack,

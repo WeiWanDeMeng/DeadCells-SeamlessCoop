@@ -98,8 +98,6 @@ public sealed partial class NetNode
             _cachedHostRuneProgressPayload = null;
             _cachedHostCoopId = null;
             _cachedHostHasContinueSave = false;
-            _cachedHostMobsHpMult = null;
-            _cachedHostBossesHpMult = null;
         }
         lock (_sync)
         {

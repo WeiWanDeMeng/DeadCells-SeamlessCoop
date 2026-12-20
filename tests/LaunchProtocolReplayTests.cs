@@ -44,9 +44,29 @@ public sealed class LaunchProtocolReplayTests
     }
 
     [Fact]
+    public void CommittedEnemyHealthCannotChangeOnRetry()
+    {
+        var run = CreateDescriptor() with { EnemyHealth = new EnemyHealthRules(25, 75, 2) };
+        RunLaunchCoordinator.OnRoleChanged(NetRole.None, NetRole.Client);
+        try
+        {
+            Assert.True(RunLaunchCoordinator.TryAcceptRemoteDescriptor(run, out var ack, out _), ack.Error);
+            var changed = run with { EnemyHealth = new EnemyHealthRules(80, 150, 1) };
+            Assert.False(RunLaunchCoordinator.TryAcceptRemoteDescriptor(changed, out _, out _));
+            Assert.True(RunLaunchCoordinator.TryAcceptRemoteDescriptor(run, out _, out var fresh));
+            Assert.False(fresh);
+        }
+        finally
+        {
+            RunLaunchCoordinator.OnRoleChanged(NetRole.Client, NetRole.None);
+        }
+    }
+
+    [Fact]
     public void CommitLine_RoundTripsDescriptor()
     {
-        var descriptor = CreateDescriptor();
+        var descriptor = CreateDescriptor() with { EnemyHealth = new EnemyHealthRules(0, 200, 3) };
+        Assert.False((descriptor with { EnemyHealth = new EnemyHealthRules(0, 201, 3) }).TryValidate(out _));
 
         var line = RunLaunchWireCodec.BuildCommitLine(descriptor);
         Assert.StartsWith("RUNCOMMIT|", line, StringComparison.Ordinal);

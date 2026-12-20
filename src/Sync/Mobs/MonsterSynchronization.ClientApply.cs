@@ -36,6 +36,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // Life/death must sync even when the mob is far/off-screen (visual interpolation stays gated below).
             ApplyAuthoritativeLifeState(self, health.Life, health.MaxLife);
 
+            // Moving snapshots may arrive after a reliable landing. Keep the
+            // sprite in the same four cells as the native collision platform.
+            if (self is dc.en.mob.boss.giant.Hand hand && PinGiantPlatform(hand)) return;
+
             if (!hasPosition || health.Life <= 0 || !ShouldProcessClientVisualState(self))
                 return;
 
@@ -609,7 +613,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             int maximum = targetMaxLife > 0 ? targetMaxLife : mob.maxLife;
             int life = maximum > 0 ? System.Math.Clamp(targetLife, 0, maximum) : System.Math.Max(0, targetLife);
             bool changed = mob.life != life;
-            if (targetMaxLife > 0 && (changed || mob.maxLife != targetMaxLife))
+            if (targetMaxLife > 0)
                 BossHpScaling.SetMaximum(mob, targetMaxLife);
             if (life <= 0 && !BossSyncHelpers.IsBossMob(mob) && IsClient(LobbySession.NetRef))
             {

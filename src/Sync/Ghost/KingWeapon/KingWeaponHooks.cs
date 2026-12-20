@@ -42,6 +42,26 @@ internal static class KingWeaponHooks
         Hook_Inventory.equip += Hook_Inventory_equip;
         Hook_Inventory.swapWeapons += Hook_Inventory_swapWeapons;
         Hook_Inventory.replace += Hook_Inventory_replace;
+        // Composite weapons can call owner.weaponsManager directly. Only
+        // the ghost's manager may handle a use inside a borrowed Hero frame.
+        dc.tool.hero.Hook_HeroWeaponsManager.onWeaponUse += (orig, manager, weapon, slot) =>
+        {
+            if (KingWeaponSupport.IsInKingContext &&
+                WorldSync.SameRuntimeObject(manager, KingWeaponSupport.BorrowedHero?.weaponsManager)) return;
+            orig(manager, weapon, slot);
+        };
+        // A borrowed sprite does not replace Hero.heroHead. A remote
+        // controller must neither start nor clear the local critical cue.
+        Hook_Weapon.setCritFeedback += (orig, weapon, duration) =>
+        {
+            if (!KingWeaponSupport.IsInKingContext && !KingWeaponSupport.IsKingWeapon(weapon))
+                orig(weapon, duration);
+        };
+        Hook_Weapon.stopCritFeedback += (orig, weapon) =>
+        {
+            if (!KingWeaponSupport.IsInKingContext && !KingWeaponSupport.IsKingWeapon(weapon))
+                orig(weapon);
+        };
         Hook_Boot.slowMo += (orig, boot, speed, duration, a, b) =>
         {
             if (!KingWeaponSupport.IsInKingContext) orig(boot, speed, duration, a, b);
@@ -431,6 +451,10 @@ internal static class KingWeaponHooks
             KingWeaponSupport.SyncSource(self);
             return;
         }
+
+        // A nested, unbound weapon started by a remote controller is not
+        // local input. Do not start its animation or echo it to the room.
+        if (KingWeaponSupport.IsInKingContext && IsBorrowedHero(self.owner)) return;
 
         // Network visual replay is optional. A reflection/proxy failure here must never prevent the
         // real local weapon from entering vanilla prepare (the historic Flint crash path).

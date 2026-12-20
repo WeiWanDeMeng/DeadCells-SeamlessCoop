@@ -275,6 +275,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             try
             {
+                // A swipe crosses the opposite hand's starting position.
+                // Side, not proximity, identifies a hand on a late bind.
+                if (mob is dc.en.mob.boss.giant.HandBase hand)
+                    return hand.right ? "GiantHandRight" : "GiantHandLeft";
                 return NormalizeMobTypeKey(mob.type?.ToString());
             }
             catch

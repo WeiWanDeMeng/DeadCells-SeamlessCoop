@@ -126,6 +126,7 @@ namespace SeamlessCoop
                 var canLaunch = NetRef?.HasRemote == true && AllPlayersReady();
                 UiButton("开始合作", () => StartHostRunNormalMode(screen), "全员准备后，从第一关开始新一局", canLaunch, 0x59D5FF);
                 UiButton("自定合作", () => OpenCoopCustomMenu(screen), "设置世界规则和自己的装备池。全员准备后可在自定界面开始游戏");
+                UiButton("敌人血量", () => OpenEnemyHealthMenu(screen), "调整每多一人时小怪与 BOSS 的血量加成，普通合作和自定合作均生效");
                 UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
                 UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
                 if (_menuTransport == ConnectionTransport.Steam && _steamLobbyId != 0UL)
@@ -664,6 +665,7 @@ namespace SeamlessCoop
                 if (main == null || user == null)
                     return true;
 
+                SharedProgress.Checkpoint(user, localOnly: true);
                 // The client world is a transient reconstruction of host-owned graph/entity state.
                 // Writing it during a disconnect was the most dangerous possible time: packets may
                 // be incomplete and the host serializer identity may still be installed globally.

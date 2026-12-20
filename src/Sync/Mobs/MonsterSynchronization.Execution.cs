@@ -35,6 +35,7 @@ public partial class MobsSynchronization
     private static void InstallExecutionHooks()
     {
         InstallScissorHooks();
+        InstallWeaponKillHooks();
         InstallHitSourceHooks();
         // Native checkForExecute always reads Game.ME.hero.inventory. Scope
         // the two answers to the exact replay, including an unequipped guest.

@@ -110,6 +110,8 @@ public partial class MobsSynchronization
     private static bool EncodeMovement(Mob mob, string packet, ref int data)
     {
         var id = MovementAction(packet);
+        if (mob is AmazonTactic archer && id == "airShoot")
+            data = archer.airShootIsDownAnim ? 1 : -1;
         if (!IsHostMovement(mob, id)) return true;
         if (!packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal))
         {
@@ -160,6 +162,8 @@ public partial class MobsSynchronization
 
     private static bool IsMovementCue(Mob mob, string packet, string action) =>
         packet is JumpLand or AnchorLand || IsHostMovement(mob, action) ||
+        mob is dc.en.mob.boss.giant.HandBase && IsGiantImpact(packet) ||
+        mob is AmazonTactic && action is "airShoot" or ServantArrow.Packet ||
         mob is AnchorGuy or OrbLauncher or AxeThrower && IsLinkedWeapon(mob, action);
 
     private static int NextCueSequence(Mob mob, string packet)
@@ -195,6 +199,22 @@ public partial class MobsSynchronization
                     wait = 220;
             }
             if (!order.Accept(cue, Environment.TickCount64, wait)) return true;
+        }
+        if (mob is dc.en.mob.boss.giant.HandBase fist && IsGiantImpact(packet))
+        {
+            ReceiveGiantImpact(fist, cue);
+            return true;
+        }
+        if (mob is AmazonTactic archer)
+        {
+            if (action is "airShoot" or ServantArrow.Packet)
+            {
+                ReceiveServantArrow(archer, cue);
+                return true;
+            }
+            // The replica deliberately skips the native jump-end callback
+            // (it chooses another attack). Retire its airborne effects here.
+            EndServantVolley(archer);
         }
         if (mob is AnchorGuy sailor && packet is AnchorStart or AnchorRelease or AnchorLand)
         {

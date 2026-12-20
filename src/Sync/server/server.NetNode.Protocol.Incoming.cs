@@ -329,6 +329,7 @@ public sealed partial class NetNode
                             {
                                 if (TryParseMobHitEvent(ev, u.Index, u.X, u.Y, effectiveUserId, u.Type, u.Generation, out var hit))
                                 {
+                                    if (_role != NetRole.Client && hit.HostMaxLife > 0) continue;
                                     if (_role != NetRole.Host && (hit.GuardOnly || hit.Perks != ExecutionPerks.None ||
                                         hit.Source.Valid || hit.Source.Push.Valid)) continue;
                                     if (_role == NetRole.Client)
@@ -740,6 +741,7 @@ public sealed partial class NetNode
             return true;
         }
 
+        if (TryQueueTowerFire(line, senderId)) return true;
         if (TryQueueWorldSpawn(line, senderId)) return true;
         if (TryQueueHunt(line, senderId)) return true;
 
@@ -824,11 +826,10 @@ public sealed partial class NetNode
             return true;
         }
 
-        if (line.StartsWith("HPMULT|"))
+        if (line.StartsWith("HPMULT|", StringComparison.Ordinal))
         {
-            var payload = line["HPMULT|".Length..];
-            lock (_sync) _hasRemote = true;
-            GameDataSync.ReceiveHpMultipliers(payload);
+            if (_role == NetRole.Client && EnemyHealthRules.TryRead(line["HPMULT|".Length..], out var health))
+                ReceiveEnemyHealth(health);
             return true;
         }
 

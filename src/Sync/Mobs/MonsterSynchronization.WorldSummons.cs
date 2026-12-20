@@ -67,6 +67,7 @@ public partial class MobsSynchronization
 
     private static void InstallWorldSummons()
     {
+        InstallSceneCombat();
         InstallMushroomHooks();
         InstallEliteEntrances();
         // These are autonomous rolls. The infection timer and Dracula's
@@ -256,6 +257,7 @@ public partial class MobsSynchronization
 
     private static void ConsumeWorldSpawns(NetNode net)
     {
+        UpdateStoryWatch(net);
         if (WorldSync.me?._level is { } here) UpdateCastleEntrances(here);
         if (currentLevel is { } levelRoot)
             PublishImpAltar(net, levelRoot);

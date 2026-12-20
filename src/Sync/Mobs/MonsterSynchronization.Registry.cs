@@ -385,6 +385,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return false;
             if (!double.IsFinite(x) || !double.IsFinite(y))
                 return false;
+            bound = BindLighthouseServantLocked(netId, type, reservedMobs);
+            if (bound != null) return true;
 
             var maxDistanceSq = ClientRegistryBindMaxDistancePx * ClientRegistryBindMaxDistancePx;
             QuantizeWorldPositionToCells(x, y, out var entryCx, out var entryCy);

@@ -440,6 +440,7 @@ namespace SeamlessCoop
             Hook_GlowKey.applyGlowData += Hook_GlowKey_applyGlowData;
             Hook_Hero.wakeup += hook_hero_wakeup;
             Hook_Hero.onLevelChanged += hook_level_changed;
+            InstallBankChallengeHooks();
             Hook_Game.loadMainLevel += Hook_Game_loadMainLevel;
             Hook_Game.activateSubLevel += Hook_Game_activateSubLevel;
             Hook_Level.onActivation += Hook_Level_onActivation_SubLevelRenderGuard;
@@ -1231,6 +1232,9 @@ namespace SeamlessCoop
         private void CompleteHeroLevelChange()
         {
             var currentLevelId = GetCurrentLevelId();
+            if (_netRole != NetRole.None && currentLevelId is { Length: > 0 } and not "Bank" &&
+                me is { destroyed: false })
+                RepairBankChallengeLocks(me);
             if (!string.IsNullOrWhiteSpace(currentLevelId))
                 levelId = currentLevelId;
             Tools.GameTrace.Event("level", "onLevelChanged -> {LevelId} role={Role}", currentLevelId, _netRole);

@@ -196,6 +196,13 @@ public partial class MobsSynchronization
                     _ => false
                 };
             });
+            if (started && owner is Giant giant)
+            {
+                // Eye.tryToPreventDeath resets both actions. A replica never
+                // ran the native grounded action, so its reset skips onRecover.
+                RetireGiantPlatform(giant.leftHand);
+                RetireGiantPlatform(giant.rightHand);
+            }
             if (started && mob is DookuBeast && branch == net.id && CoopParty.IsGuest(branch) &&
                 IsDraculaFinale(game))
                 QueueVampireKillerAchievement(game);

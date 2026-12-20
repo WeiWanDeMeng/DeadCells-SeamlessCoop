@@ -19,6 +19,7 @@ internal static class VisitGates
 
     internal static void Install()
     {
+        NpcEncounters.Install();
         Hook_HiddenTrigger.trigger += (orig, trigger, entity) =>
         {
             // These triggers can write permanent progression or start a quest

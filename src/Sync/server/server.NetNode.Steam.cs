@@ -652,8 +652,6 @@ public sealed partial class NetNode
         string? cachedHeroHeadSkin;
         string? cachedCoopId;
         bool cachedHasContinueSave;
-        double? cachedMobsHpMult;
-        double? cachedBossesHpMult;
         lock (_hostCacheSync)
         {
             cachedBossRune = _cachedHostBossRune;
@@ -676,8 +674,6 @@ public sealed partial class NetNode
             cachedHeroHeadSkin = _cachedHostHeroHeadSkin;
             cachedCoopId = _cachedHostCoopId;
             cachedHasContinueSave = _cachedHostHasContinueSave;
-            cachedMobsHpMult = _cachedHostMobsHpMult;
-            cachedBossesHpMult = _cachedHostBossesHpMult;
         }
 
         if (cachedSerializerSeq.HasValue && cachedSerializerUid.HasValue)
@@ -717,8 +713,8 @@ public sealed partial class NetNode
         await SendKnownUsersToSteamClientSafe(connection).ConfigureAwait(false);
         if (_role == NetRole.Host && TryBuildLocalHpLine(out var localHpLine))
             await SendLineToSteamClientSafe(connection, localHpLine).ConfigureAwait(false);
-        if (cachedMobsHpMult.HasValue && cachedBossesHpMult.HasValue)
-            await SendLineToSteamClientSafe(connection, $"HPMULT|{cachedMobsHpMult.Value.ToString(CultureInfo.InvariantCulture)}|{cachedBossesHpMult.Value.ToString(CultureInfo.InvariantCulture)}\n").ConfigureAwait(false);
+        if (EnemyHealth is { Revision: > 0 } health)
+            await SendLineToSteamClientSafe(connection, $"HPMULT|{health.Payload}\n").ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(cachedRunReadyPayload))
             await SendLineToSteamClientSafe(connection, $"{RunLaunchWireCodec.ReadyTag}|{cachedRunReadyPayload}\n").ConfigureAwait(false);
     }

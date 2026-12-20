@@ -20,6 +20,9 @@ internal static partial class LobbySession
             var state = member.Ready ? "已准备" : "未准备";
             UiInfo($"{tag}    {member.Name}    {state}", member.Ready ? CoopParty.Color(member.UserId) : 0xD6DCEA);
         }
+        UiInfo(NetRef?.EnemyHealth is { Revision: > 0 } health
+            ? $"每多一人    小怪 +{health.Regular}%    BOSS +{health.Boss}%"
+            : "正在同步敌人血量…", 0x59D5FF);
         UiInfo("首次自动沿用原版同栏进度，选档时按 X 可重新导入", 0xABBBD0);
         UiInfo(host ? "全员选档并准备后，从第一关开始" : "选档并准备后，等待房主开始", 0xABBBD0);
     }

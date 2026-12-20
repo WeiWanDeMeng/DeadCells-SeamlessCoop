@@ -12,6 +12,7 @@ internal static class InteractionReplay
     internal const string Carry = "@item:carry";
     internal const string InTransit = "@pad:transit";
     internal const string Arrival = "@pad:arrival";
+    internal const string Door = "@door:out";
 
     internal static AnimInstance? Current(AnimManager? manager) =>
         manager is { destroyed: false, stack: { length: > 0 } stack }
@@ -20,17 +21,22 @@ internal static class InteractionReplay
     internal static bool TryPlay(GhostKing ghost, string pose, int? value, bool? reverse)
     {
         if (pose == InTransit) return true;
-        if (pose is not (Carry or Arrival)) return false;
+        if (pose is not (Carry or Arrival or Door)) return false;
         var sprite = ghost.spr;
         var manager = sprite?._animManager;
-        var group = (pose == Carry ? "carryItem" : "teleport").AsHaxeString();
+        var group = (pose switch { Carry => "carryItem", Door => "walkOut", _ => "teleport" }).AsHaxeString();
         if (manager == null || manager.destroyed || sprite?.lib?.groups?.exists(group) != true)
             return true;
 
         ghost.kingWeaponsManager?.StopReplayingWeapon();
         manager.play(group, null, null).stopOnLastFrame(Ref<bool>.Null);
         if (Current(manager) is not { } action) return true;
-        if (pose == Carry)
+        if (pose == Door)
+        {
+            action.speed = value is >= 25 and <= 400 ? value.Value / 100.0 : 1;
+            if (reverse == true) manager.reverse();
+        }
+        else if (pose == Carry)
         {
             action.speed = value == 2 ? 2 : 1;
             if (reverse == true) manager.reverse();

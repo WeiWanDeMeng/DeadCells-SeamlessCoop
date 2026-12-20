@@ -7,6 +7,7 @@ public sealed partial class NetNode
 
     private bool TryQueueWorldSpawn(string line, int? senderId)
     {
+        if (line.StartsWith("SCSTORY|", StringComparison.Ordinal)) { ReceiveStoryWatch(line, senderId); return true; }
         if (!line.StartsWith("SCWORLD|", StringComparison.Ordinal)) return false;
         // A guest can request an existing encounter. Only the host confirms it.
         if ((_role == NetRole.Host ? CoopParty.IsGuest(senderId ?? 0) : senderId is null or 1) &&

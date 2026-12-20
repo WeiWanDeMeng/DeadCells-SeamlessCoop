@@ -55,7 +55,8 @@ internal static class ProgressRules
             's' => stage == 1 && Story.Contains(key[2..]),
             'v' => stage == 1 && key == CliffPassage.VisitKey,
             'n' => stage <= 255 && Actors.Contains(key[2..]),
-            'w' => key is "w:clears" or "w:streak",
+            'w' when key == "w:runs" => stage < int.MaxValue,
+            'w' => key is "w:clears" or "w:streak" || PersonalKeys.Valid(key, stage),
             'f' => stage == 1 && key is "f:win" or "f:met" or "f:left",
             'p' or 'b' or 'i' or 'c' => stage <= (key[0] switch { 'i' => 2, 'c' => 65535, _ => 1 }) &&
                 key.AsSpan(2).IndexOfAnyExcept("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-.") < 0,
@@ -84,7 +85,7 @@ internal sealed class Unlocks : Dictionary<string, int>
         foreach (var field in payload.Split(','))
         {
             var i = field.IndexOf('=');
-            if (i < 3 || i > 100 || set.Count >= 2048 || (localFile && field[0] is 'b' or 'v') ||
+            if (i < 3 || i > 100 || set.Count >= (localFile ? 8192 : 2048) || (localFile && field[0] is 'b' or 'v') ||
                 !int.TryParse(field.AsSpan(i + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var stage) ||
                 (!localFile && !ProgressRules.Shared(field[..i], stage)) || !set.Raise(field[..i], stage)) return null;
         }
@@ -113,6 +114,14 @@ internal sealed class ProgressBook(Unlocks saved, Unlocks baseline)
     public bool Dirty { get; private set; }
     public void MarkWritten() => Dirty = false;
 
+    // Gameplay callbacks can precede the next frame's scan, or a disconnect.
+    // These totals belong to one slot and never enter the outgoing delta.
+    internal void Remember(string key, int value)
+    {
+        if (key.StartsWith("w:", StringComparison.Ordinal) && key != "w:streak")
+            Dirty |= Saved.Raise(key, value);
+    }
+
     // A pickup must survive snapshot coalescing until delivery, but cannot survive
     // a failed run. A delivered blueprint remains public after its owner's purchase.
     public void ShareBlueprint(string id, bool delivered)
@@ -130,6 +139,29 @@ internal sealed class ProgressBook(Unlocks saved, Unlocks baseline)
     {
         foreach (var (key, stage) in current)
         {
+            // User.newGame increments this before the first sample. A guest
+            // never writes the running world, so even the initial value must
+            // reach the personal journal to count across separate sessions.
+            if (key == "w:runs" || PersonalKeys.ForgeTier(key) != 0 ||
+                key.StartsWith("w:event.", StringComparison.Ordinal))
+            {
+                Remember(key, stage);
+                continue;
+            }
+            // A pending notification or Richter reward can be consumed between
+            // loading a slot and the first sample. Preserve an explicit clear so
+            // an older native guest slot cannot keep granting the same reward.
+            if (key.StartsWith("w:pending.", StringComparison.Ordinal))
+            {
+                if (Saved.GetValueOrDefault(key) != stage)
+                {
+                    Saved[key] = stage;
+                    Dirty = true;
+                }
+                if (key == "w:pending.richterCastleTpSword" && stage == 2 && current.TryGetValue("i:TPSword", out int itemStage))
+                    Dirty |= Saved.Raise("i:TPSword", itemStage);
+                continue;
+            }
             // Native consecutive wins reset after a failed attempt. Unlike
             // lifetime clears this local statistic can decrease. Encode zero as 1.
             if (key == "w:streak")

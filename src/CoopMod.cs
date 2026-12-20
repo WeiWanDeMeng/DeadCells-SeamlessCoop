@@ -46,10 +46,10 @@ public sealed class CoopMod(ModInfo info) : ModBase(info)
 
 internal static class BuildInfo
 {
-    internal const string Version = "1.9.3";
+    internal const string Version = "1.9.5";
     internal const string NetworkBuild = Version;
     internal const string SourceMarker = "SeamlessCoop-" + Version;
-    internal const int NetworkProtocolVersion = 65036;
+    internal const int NetworkProtocolVersion = 65040;
 }
 
 internal static class MultiplayerSettingsStorage
@@ -60,6 +60,4 @@ internal static class MultiplayerSettingsStorage
     public static bool DebugMobsSyncTrace => false;
     public static bool DebugBossSyncTrace => false;
     public static bool ShowPerfLogs => false;
-    public static double MobsHpMultiplier { get; set; } = 1.0;
-    public static double BossesHpMultiplier { get; set; } = 1.0;
 }

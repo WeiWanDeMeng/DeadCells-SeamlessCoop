@@ -534,6 +534,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private void Hook_Mob_contactAttack(Hook_Mob.orig_contactAttack orig, Mob self, Entity pow)
         {
             var net = LobbySession.NetRef;
+            if (SkipHeroContact(pow)) return;
             if (IsClient(net) && IsPendingReplicaDeath(self)) return;
             if (IsHost(net) && IsInvalidPlayerTargetEntity(pow))
                 return;
@@ -550,6 +551,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private void Hook_Mob_onTouch(Hook_Mob.orig_onTouch orig, Mob self, Entity atk)
         {
             var net = LobbySession.NetRef;
+            if (SkipHeroContact(atk)) return;
             if (IsClient(net) && IsPendingReplicaDeath(self)) return;
             if (IsHost(net) && IsInvalidPlayerTargetEntity(atk))
                 return;

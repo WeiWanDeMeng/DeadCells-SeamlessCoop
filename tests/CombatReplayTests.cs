@@ -83,6 +83,17 @@ public partial class NetworkReplayTests
     [InlineData("SnakeSwordWeapon")]
     [InlineData("SnakeSwordWeaponAlt")]
     [InlineData("SnakeSwordSwap")]
+    [InlineData("CombinedTickScythe")]
+    [InlineData("TickScytheLeft")]
+    [InlineData("TickScytheRight")]
+    [InlineData("CrossBowOffHand")]
+    [InlineData("MultiCrossBowOffHand")]
+    [InlineData("FrostCrossBowOffHand")]
+    [InlineData("HardLightSword")]
+    [InlineData("HardLightGun")]
+    [InlineData("Lantern")]
+    [InlineData("LanternOffHand")]
+    [InlineData("EvilSword")]
     public void RemoteControllersWithOwnerCallbacksMustStayOnTheWielder(string kind) =>
         Assert.True(RemoteWeaponReplay.NeedsOwner(kind));
 
@@ -141,6 +152,9 @@ public partial class NetworkReplayTests
     [InlineData("KingsSpear")]
     [InlineData("ParryBlade")]
     [InlineData("CrossBow")]
+    [InlineData("MultiCrossBow")]
+    [InlineData("FrostCrossBow")]
+    [InlineData("ExplosiveCrossBowOffHand")]
     [InlineData("StartSword")]
     [InlineData("GodAxe")]
     [InlineData(null)]

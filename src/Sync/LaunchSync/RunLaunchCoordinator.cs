@@ -162,7 +162,8 @@ internal static class RunLaunchCoordinator
         string? route = null,
         string? bossSequence = null,
         ulong modifiers = 0UL,
-        string? targetArena = null)
+        string? targetArena = null,
+        EnemyHealthRules? enemyHealth = null)
     {
         lock (Sync)
         {
@@ -224,7 +225,10 @@ internal static class RunLaunchCoordinator
                 route ?? string.Empty,
                 bossSequence ?? string.Empty,
                 modifiers,
-                targetArena ?? string.Empty);
+                targetArena ?? string.Empty)
+            {
+                EnemyHealth = enemyHealth ?? EnemyHealthRules.Default
+            };
 
             if (!descriptor.TryValidate(out var validationError))
                 throw new InvalidOperationException("Invalid host run descriptor: " + validationError);
@@ -885,6 +889,7 @@ internal static class RunLaunchCoordinator
             !string.Equals(current.LaunchKind, incoming.LaunchKind, StringComparison.Ordinal) ||
             current.Difficulty != incoming.Difficulty ||
             current.BossCells != incoming.BossCells ||
+            current.EnemyHealth != incoming.EnemyHealth ||
             current.BossRush != incoming.BossRush ||
             current.DlcFlags != incoming.DlcFlags ||
             current.SaveSlot != incoming.SaveSlot ||

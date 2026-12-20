@@ -1,7 +1,21 @@
+using dc.cine;
 using dc.en;
 using dc.pr;
+using Hashlink.Virtuals;
+using HaxeProxy.Runtime;
+using ModCore.Utilities;
 
 namespace SeamlessCoop;
+
+internal static class DefeatTiming
+{
+    internal const int FallLimit = 3000;
+    internal const int PartyLimit = 10000;
+    internal const string Landing = "corpseStabilized";
+
+    internal static bool CanRestart(bool localDone, bool allDone, long elapsed) =>
+        localDone && (allDone || elapsed >= PartyLimit);
+}
 
 public partial class WorldSync
 {
@@ -15,7 +29,7 @@ public partial class WorldSync
         internal readonly RunBallot Completed = new();
         internal readonly long Started = Environment.TickCount64;
         internal long PlayAfter, PlayingSince, NextSignal;
-        internal bool Prepared, Finished, Restarting;
+        internal bool Prepared, Finished, Restarting, RecoveredLanding;
     }
 
     private DefeatSequence? _defeat;
@@ -76,6 +90,22 @@ public partial class WorldSync
             d.Net.id, Environment.TickCount64 - d.PlayingSince, reason);
     }
 
+    private void RecoverDefeatLanding(DefeatSequence d)
+    {
+        // Both death scripts wait here before the homunculus and game-over
+        // title. Vanilla's long-fall callback skips a body without gravity.
+        // Resume only this exact wait and leave the remaining events intact.
+        if (d.RecoveredLanding || Game.Class.ME?.curCine is not HeroDeathBase { destroyed: false } cine ||
+            cine is not (HeroDeath or HeroDeathDLCP) || !SameRuntimeObject(cine.hero, d.Hero) ||
+            cine.cm?.curQueue is not { length: > 0 } queue) return;
+        var head = queue.getDyn(0);
+        var step = head as virtual_f_s_t_ ?? (head as HaxeDynObj)?.ToVirtual<virtual_f_s_t_>();
+        if (step?.s?.ToString() != DefeatTiming.Landing) return;
+        d.RecoveredLanding = true;
+        cine.cm.signal(DefeatTiming.Landing.AsHaxeString());
+        Logger.Information("[Defeat] resumed stalled landing seat={Seat}", d.Net.id);
+    }
+
     private void TickPartyDefeat()
     {
         if (_defeat is not { } d || d.Restarting) return;
@@ -91,7 +121,7 @@ public partial class WorldSync
         if (net.IsHost && now >= d.NextSignal)
         {
             net.SendBallot(RunVotes.DefeatStart, 0, net.RunSeats());
-            d.NextSignal = now + 1000;
+            d.NextSignal = now + 400;
         }
         if (!d.Prepared)
         {
@@ -132,15 +162,20 @@ public partial class WorldSync
             catch (Exception ex)
             {
                 Logger.Warning(ex, "[Defeat] native cinematic failed");
+                FinishDefeat(d, "start-failed");
             }
             finally { _startingDefeatCine = false; }
             return;
         }
 
-        // A broken native queue must not strand a party. This limit is local;
-        // no host timer cuts off another player's running cinematic.
-        if (!d.Finished && now - d.PlayingSince >= 10_000)
+        // One deadline covers both playing and collecting acknowledgements.
+        // A lost completion or a guest that cannot enter the movie must not
+        // keep the host on the death screen after its own movie has finished.
+        long elapsed = now - d.Started;
+        if (!d.Finished && elapsed >= DefeatTiming.PartyLimit)
             FinishDefeat(d, "watchdog");
+        else if (!d.Finished && now - d.PlayingSince >= DefeatTiming.FallLimit)
+            RecoverDefeatLanding(d);
         if (!d.Finished) return;
 
         if (!net.IsHost)
@@ -148,15 +183,18 @@ public partial class WorldSync
             if (now >= d.NextSignal)
             {
                 net.SendBallot(RunVotes.DefeatDone);
-                d.NextSignal = now + 1000;
+                d.NextSignal = now + 400;
             }
             return;
         }
 
         d.Completed.Apply(1, net.RunSeats());
-        if (!d.Completed.Passed) return;
+        if (!DefeatTiming.CanRestart(d.Finished, d.Completed.Passed, elapsed)) return;
         d.Restarting = true;
-        Logger.Information("[Defeat] all finished seats={Seats}", d.Completed.Members);
+        if (d.Completed.Passed)
+            Logger.Information("[Defeat] all finished seats={Seats}", d.Completed.Members);
+        else
+            Logger.Warning("[Defeat] completion timeout missing={Seats}", d.Completed.Members & ~d.Completed.Votes);
         LobbySession.QueueHostRestart("all_players_downed");
     }
 }

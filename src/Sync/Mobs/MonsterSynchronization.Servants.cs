@@ -29,6 +29,22 @@ public partial class MobsSynchronization
 
     private static void InstallServantStages()
     {
+        InstallServantArrows();
+        InstallTowerFire();
+        // During the chase a remote target can be between platforms when
+        // the teleport charges. Vanilla ignores findTPSpotBehindHero's false
+        // result and can consume the initial (0,0) as a real destination.
+        Hook_AmazonBase.teleportCloseToHero += (orig, sister, behind) =>
+        {
+            orig(sister, behind);
+            if (WorldSession is not { IsHost: true } || sister.destroyed || InServantFight(sister) ||
+                sister._level?.map is not { } map || map.id?.ToString() != "Lighthouse" ||
+                sister.teleportTo is { } point && (uint)point.cx < map.wid && (uint)point.cy < map.hei &&
+                map.getRoomAt(point.cx, point.cy) != null) return;
+            // Stay on this floor and let the next native attempt choose a
+            // landing spot. Do not change scripted retreats or arena jumps.
+            sister.teleportTo = new dc.tool.CPoint(sister.cx, sister.cy);
+        };
         // The native second-fight retreat reads the marker in the hero's
         // room, then offsets it by the servant's room. A spectator or a
         // teammate on the stairs can be in a different room altogether.
@@ -69,6 +85,41 @@ public partial class MobsSynchronization
 
     private static bool InServantFight(AmazonBase sister) =>
         sister.inFirstBossFight || sister.inSecondBossFight || sister.inThirdBossFight;
+
+    // The chase can move a sister to another floor before a slow client
+    // finishes loading. The initial registry burst may then be gone, and the
+    // normal spawn-radius check cannot identify her. Each Lighthouse manager
+    // owns one fixed actor per role throughout the chase and all three fights.
+    private static AmazonBase? BindLighthouseServantLocked(int id, string type, HashSet<dc.en.Mob>? reserved)
+    {
+        if (id <= 0 || !type.Contains("Amazon", StringComparison.Ordinal) ||
+            currentLevel is not { isSubLevel: false } level || GetLevelTraceIdSafe(level) != "Lighthouse" ||
+            IdToMob.ContainsKey(id) || s_clientMobRooms.TryGetValue(id, out int room) && room != 0 ||
+            s_earlyMobDeaths.Contains(s_levelIdentityToken, id)) return null;
+
+        AmazonBase? actor = null;
+        foreach (var mob in trackedMobs)
+        {
+            if (mob is not AmazonBase { destroyed: false, manager: { } manager } sister ||
+                !WorldSync.SameRuntimeObject(level, sister._level) || !DoesMobMatchStateType(sister, type)) continue;
+            AmazonBase? native = sister switch
+            {
+                AmazonSurvival => manager.amazonSurvival,
+                AmazonTactic => manager.amazonTactic,
+                AmazonBrutal => manager.amazonBrutal,
+                _ => null
+            };
+            if (native == null || !WorldSync.SameRuntimeObject(sister, native)) continue;
+            if (actor != null || reserved?.Contains(sister) == true || MobToId.ContainsKey(sister) ||
+                !IsStateRebindCandidateLocked(sister)) return null;
+            actor = sister;
+        }
+        if (actor == null) return null;
+        TryRebindTrackedMobSyncIdLocked(actor, id);
+        s_clientMobRooms[id] = 0;
+        hostMobTypeBySyncId[id] = type;
+        return actor;
+    }
 
     // After Mob.fixedUpdate the native AmazonBase update interrupts jumps
     // and requests a teleport solely on distance from the LOCAL hero (>50).

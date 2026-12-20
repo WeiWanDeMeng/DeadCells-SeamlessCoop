@@ -37,7 +37,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
-            if (OwnsOutro(self) || KeeperChangingPhase(self) || KingWeaponHooks.IsKingWeaponAttack(attack)) return;
+            if (OwnsOutro(self) || KeeperChangingPhase(self) || KingWeaponHooks.IsKingWeaponAttack(attack) ||
+                StoryActorProtected(self)) return;
             if (net.WaitingForBossScene &&
                 (Bosses.BossSyncHelpers.IsBossMob(self) || self is dc.en.mob.AmazonBase || GiantOwner(self) != null) &&
                 (IsDamageFromLocalPlayer(attack) || IsLocalExtraHit(attack, self))) return;
@@ -80,6 +81,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 WorldSync.SameRuntimeObject(whip.owner, WorldSync.me) && IsDraculaFinale(self._level.game))
                 perks |= NetNode.ExecutionPerks.VampireKiller;
 
+            bool preview = false;
             try
             {
                 orig(self, attack);
@@ -95,8 +97,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (id <= 0 || life == before) return;
                     if (local && life < before) RecordPartyDamage(self, net.id, before, life);
                     var update = new NetNode.MobEventUpdate(id, x, y, NormalizeDir(self.dir),
-                        SingleEvent(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                            $"hit|{life}")), type, generation);
+                        SingleEvent(MobWireCodec.HostHit(life, self.maxLife)), type, generation);
                     PublishHit(net, update);
                     return;
                 }
@@ -117,7 +118,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                             clientBarPreviews[self] = new(hp.Life, life, hp.MaxLife, Environment.TickCount64 + 400);
                     }
                 }
-                if (local && !extra) source = TrackScissorHit(self, attack, suppressed, source);
+                if (local && !extra)
+                {
+                    source = TrackScissorHit(self, attack, suppressed, source);
+                    source = TrackWeaponKill(self, attack, source, generation, id);
+                    preview = suppressed && s_currentCut == null && source.ScissorSwing == 0;
+                }
                 var hit = new ClientHitIntent(life, damage, x, y, type, room, Perks: perks, Source: source);
                 if (local && !extra && source.ScissorSwing == 0 &&
                     QueueWeaponHit(net, self, id, generation, hit, attack)) return;
@@ -131,6 +137,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     TryRecoverSuppressedClientMobDie(self, before);
                     TryRecoverSuppressedClientBossDie(self, before);
                     if (s_currentCut != null) PreviewScissorKill(self);
+                    else if (preview) RememberWeaponResult(self, attack, id);
                 }
             }
         }

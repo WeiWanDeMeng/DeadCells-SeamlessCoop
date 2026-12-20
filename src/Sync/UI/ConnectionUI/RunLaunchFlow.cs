@@ -56,7 +56,8 @@ internal static partial class LobbySession
             dlcFlags: 0,
             saveSlot: ResolveSaveSlotNumber(null),
             route: route,
-            targetArena: initialLevelId);
+            targetArena: initialLevelId,
+            enemyHealth: NetRef?.EnemyHealth);
     }
 
     internal static int ReadBossCellsForLaunch()
@@ -186,8 +187,11 @@ internal static partial class LobbySession
             out var ack,
             out var isNewCommit);
 
+        if (accepted)
+            localNet?.ReceiveEnemyHealth(descriptor.EnemyHealth);
+
         // ACK immediately from the receive path. The host waits on a worker so Steam packet polling stays alive.
-        NetRef?.SendRunLaunchAck(ack, flush: true);
+        localNet?.SendRunLaunchAck(ack, flush: true);
 
         if (!accepted)
         {

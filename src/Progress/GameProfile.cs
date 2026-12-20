@@ -15,6 +15,8 @@ internal sealed class GameProfile(User user)
         new NpcId.Maria(), new NpcId.Blacksmith(), new NpcId.Berserk(), new NpcId.CryptDemon()
     ];
     public User User { get; } = user;
+    internal WorldGate EntryEvents { get; set; }
+    internal PersonalRecords Records { get; } = new();
 
     internal Unlocks Read()
     {
@@ -36,10 +38,26 @@ internal sealed class GameProfile(User user)
         for (int i = 0, n = permanent.length; i < n; i++)
             if (permanent.getDyn(i) is dc.String id)
                 result.Raise("p:" + id.ToString(), 1);
+        if (meta?.forgeInvestedCells != null)
+            for (int tier = 1; tier <= 3; tier++)
+                result.Raise(PersonalKeys.Forge[tier], (int)meta.f_getInvestedCells(tier));
         ReadStory(result);
+        foreach (var id in PersonalKeys.FirstEncounters)
+        {
+            var key = id.AsHaxeString();
+            if (story.counters.exists(key) && story.counters.get(key) is int value)
+                result.Raise("w:event." + id, value);
+        }
+        foreach (var id in PersonalKeys.Pending)
+        {
+            var key = id.AsHaxeString();
+            if (story.counters.exists(key) && story.counters.get(key) is int value && value is 0 or 1)
+                result.Raise("w:pending." + id, value == 1 ? 1 : 2);
+        }
         var flags = User.flags?.value ?? 0;
         if ((flags & 1) != 0) result.Raise("f:met", 1);
         if ((flags & 2) != 0) result.Raise("f:left", 1);
+        if (User.userStats?.runs > 0) result.Raise("w:runs", User.userStats.runs);
         if (User.userStats?.runsCompleted > 0) result.Raise("w:clears", User.userStats.runsCompleted);
         if (User.consecutiveCompletedRuns is >= 0 and < int.MaxValue)
             result.Raise("w:streak", User.consecutiveCompletedRuns + 1);
@@ -50,7 +68,7 @@ internal sealed class GameProfile(User user)
     {
         var story = new Unlocks();
         ReadStory(story);
-        return WorldAccess.FromStory(story);
+        return WorldAccess.FromStory(story) | EntryEvents;
     }
 
     private void ReadStory(Unlocks result)
@@ -138,6 +156,26 @@ internal sealed class GameProfile(User user)
                 return true;
             case 'w' when id == "streak":
                 User.consecutiveCompletedRuns = stage - 1;
+                return true;
+            case 'w' when id.StartsWith("event.", StringComparison.Ordinal):
+                var flag = id[6..].AsHaxeString();
+                if (!User.story.counters.exists(flag) || User.story.counters.get(flag) is int old && old < stage)
+                    User.story.counters.set(flag, stage);
+                return true;
+            case 'w' when id.StartsWith("pending.", StringComparison.Ordinal):
+                User.story.counters.set(id[8..].AsHaxeString(), stage == 1 ? 1 : 0);
+                return true;
+            case 'w' when PersonalKeys.ForgeTier(key) is > 0 and var tier:
+                var meta = User.itemMeta;
+                if (meta?.forgeInvestedCells == null) return false;
+                // The active BC only limits new investments. Loading a lower
+                // difficulty must not erase previously earned higher tiers.
+                var current = (int)meta.f_getInvestedCells(tier);
+                var total = PersonalKeys.RestoreForge(current, stage, (int)meta.f_getMaxCells(tier));
+                if (total > current) meta.forgeInvestedCells.set(tier, total);
+                return true;
+            case 'w' when id == "runs":
+                if (User.userStats.runs < stage) User.userStats.runs = stage;
                 return true;
             case 'w' when id == "clears":
                 if (User.userStats.runsCompleted < stage) User.userStats.runsCompleted = stage;

@@ -286,6 +286,53 @@ public partial class NetworkReplayTests
         NetNode.ReleaseConsumedList(hits);
     }
 
+    [Theory]
+    [InlineData(450, 500)]
+    [InlineData(45, 500)]
+    [InlineData(990, 1100)]
+    [InlineData(0, 500)]
+    public void EnemyHealthFirstHitCarriesItsOwnScaleBeforeTheInitialState(int life, int max)
+    {
+        using var guest = Peer(2);
+        Receive(guest, MobWireCodec.BuildMobEventsLine(
+            [new(7, 10, 20, -1, [MobWireCodec.HostHit(life, max)], "Zombie", 42)]));
+        Assert.True(guest.TryConsumeMobHits(out var hits));
+        Assert.True(new ClientMobHealth().TryHit(Assert.Single(hits), 100, out var health));
+        Assert.Equal((life, max), (health.Life, health.MaxLife));
+        NetNode.ReleaseConsumedList(hits);
+    }
+
+    [Fact]
+    public void EnemyHealthRequiresAValidPairFromTheHost()
+    {
+        using var host = Peer(1);
+        Receive(host, MobWireCodec.BuildMobEventsLine(
+            [new(7, 10, 20, -1, [MobWireCodec.HostHit(0, 500)], "Zombie", 42)]), 2);
+        Assert.False(host.TryConsumeMobHits(out _));
+
+        using var guest = Peer(2);
+        Receive(guest, MobWireCodec.BuildMobEventsLine(
+            [new(7, 10, 20, -1, ["hit|101|m100", "hit|0|m0", "hit|3|m", "hit|-1|m500"], "Zombie", 42)]));
+        Assert.False(guest.TryConsumeMobHits(out _));
+    }
+
+    [Fact]
+    public void EnemyHealthOlderStateCannotReplaceTheMaximumOfANewerHit()
+    {
+        using var guest = Peer(2);
+        Receive(guest, MobWireCodec.BuildMobStatesLine(
+            [new(7, 10, 20, -1, 100, 100, "idle", "Zombie", "", 42, 1)]));
+        Receive(guest, MobWireCodec.BuildMobEventsLine(
+            [new(7, 10, 20, -1, [MobWireCodec.HostHit(450, 500)], "Zombie", 42)]));
+        Assert.True(guest.TryConsumeMobHits(out var hits));
+        Assert.True(new ClientMobHealth().TryHit(Assert.Single(hits), 500, out var health));
+        Assert.True(guest.TryConsumeMobStates(out var states));
+        var merged = health.WithState(Assert.Single(states));
+        Assert.Equal((450, 500), (merged.Life, merged.MaxLife));
+        NetNode.ReleaseConsumedList(states);
+        NetNode.ReleaseConsumedList(hits);
+    }
+
     [Fact]
     public void PartyScalingUsesThePostDifficultyBaselineOnceAndPreservesDamage()
     {

@@ -105,7 +105,10 @@ public static class BossHpScaling
                 // This exact native object already carries our scaled value. Repeated calls from
                 // registerEntity + entitiesPostCreate must be idempotent.
                 if (System.Math.Abs(state.AppliedMultiplier - mult) <= 0.0001)
+                {
+                    SetMaximum(mob, state.AppliedMaxLife);
                     return;
+                }
 
                 baseMaxLife = System.Math.Max(1, state.BaseMaxLife);
             }
@@ -118,11 +121,9 @@ public static class BossHpScaling
 
             var (newLife, newMaxLife) = BossSyncConstants.ScaleLife(baseMaxLife, currentLife, currentMaxLife, mult);
 
-            if (mob.maxLife != newMaxLife || mob.life != newLife)
-            {
-                SetMaximum(mob, newMaxLife);
-                mob.oldLife = mob.life = newLife;
-            }
+            bool changed = mob.maxLife != newMaxLife || mob.life != newLife;
+            SetMaximum(mob, newMaxLife);
+            if (changed) mob.oldLife = mob.life = newLife;
 
             state.BaseMaxLife = baseMaxLife;
             state.AppliedMaxLife = newMaxLife;

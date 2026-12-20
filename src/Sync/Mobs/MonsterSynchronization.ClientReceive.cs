@@ -1305,7 +1305,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var target = ResolveClientAttackTargetEntity(mob, intent.TargetUserId);
             if (target == null)
                 target = ResolveClientAttackTargetEntity(mob, 0);
-            if (target == null)
+            if (target == null || SkipHeroContact(target))
                 return;
 
             RegisterClientNetworkAttackExecuted(mob);

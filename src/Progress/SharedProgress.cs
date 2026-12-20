@@ -36,6 +36,7 @@ internal static class SharedProgress
         GardenBridge.Install();
         VisitGates.Install();
         VisitRunes.Install();
+        SpireKeys.Install();
         Hook_User.activateMainGame += (orig, self) =>
         {
             Prepare(self, LobbySession.NetRef);
@@ -79,6 +80,32 @@ internal static class SharedProgress
             Changed(self);
             return ok;
         };
+        Hook_ItemMetaManager.f_investOn += (orig, self, tier) =>
+        {
+            bool accepted = orig(self, tier);
+            if (accepted && tier is >= 1 and <= 3 && !_applying && _ready &&
+                WorldSync.SameRuntimeObject(self, _profile?.User.itemMeta))
+            {
+                _book?.Remember(PersonalKeys.Forge[tier], (int)self.f_getInvestedCells(tier));
+                if (_profile?.User.userStats is { } stats) _book?.Remember("w:stat.cellsSpent", stats.cellsSpent);
+            }
+            return accepted;
+        };
+        Hook_StoryManager.markLoreRoomAsVisited += (orig, story, room) =>
+        {
+            orig(story, room);
+            if (!_applying && _ready && room != null && WorldSync.SameRuntimeObject(story, _profile?.User.story) &&
+                story.hasEverVisitedLoreRoom(room))
+                _book?.Remember("w:lore." + room, 1);
+        };
+        Hook_Tutorial.complete += (orig, tutorial, id, force) =>
+        {
+            bool completed = orig(tutorial, id, force);
+            if (completed && !_applying && _ready && id != null &&
+                WorldSync.SameRuntimeObject(tutorial, _profile?.User.tutorial))
+                _book?.Remember("w:tutorial." + id, 1);
+            return completed;
+        };
         Hook_ItemMetaManager.addPermanentItem += (orig, self, key) =>
         {
             using var personal = RuneCheck.Personal();
@@ -103,7 +130,7 @@ internal static class SharedProgress
         var profile = new GameProfile(preview);
         using var personal = RuneCheck.Personal();
         foreach (var (key, stage) in SlotJournal.Load(Journal(slot)))
-            if (key[0] == 'p' || (key[0] == 'i' && stage == 2))
+            if (key[0] == 'p' || (key[0] == 'i' && stage == 2) || PersonalKeys.ForgeTier(key) != 0)
                 profile.Apply(key, stage);
     }
 
@@ -129,7 +156,7 @@ internal static class SharedProgress
 
     // The selected User exists here, just before the original newGame / activateMainGame.
     // Applying on the title screen can mutate the previous slot or import another save's history.
-    internal static void Prepare(User user, NetNode? net)
+    internal static void Prepare(User user, NetNode? net, bool startingRun = false)
     {
         if (!LobbySession.ShouldUseMultiplayerSaveStore()) return;
         if (net is not { IsHost: false } && IsRemoteWorld(user)) _remoteWorldOwner = null;
@@ -148,11 +175,17 @@ internal static class SharedProgress
             _saved = SlotJournal.Load(Journal(_slot));
             _applying = true;
             foreach (var (key, stage) in _saved)
-                if (key[0] != 'c') ApplyChecked(key, stage);
+                if (key[0] != 'c' && !PersonalKeys.IsRecord(key)) ApplyChecked(key, stage);
             foreach (var (key, stage) in _saved)
                 if (key[0] == 'c') ApplyChecked(key, stage);
+            try { _profile.Records.Restore(user, _saved); }
+            catch (Exception ex) { Report(ex); }
             if (net == null) return;
-            if (net.IsHost) PublishAccess(net, _profile);
+            if (net.IsHost)
+            {
+                _profile.EntryEvents = SpireKeys.EntryGate(user.userStats?.runs ?? 0, startingRun);
+                PublishAccess(net, _profile);
+            }
             else
             {
                 _ownedGates = _profile.StartingGates();
@@ -260,18 +293,24 @@ internal static class SharedProgress
         // The save hook still takes its checkpoint. Defer live sampling and incoming
         // unlocks while the game replaces the active profile's world.
         if (!WorldSync.IsMainLevelTransitionActive && now >= _scanAt && _ready && LobbySession.IsInActualRun()) Sample();
+        // Auto-fire may spend several cells in one update. Persist the final
+        // accepted total even while the forge UI pauses the regular scan.
+        else if (!_applying) Flush();
     }
 
-    internal static void Checkpoint(User? user)
+    internal static void Checkpoint(User? user, bool localOnly = false)
     {
-        if (_ready && user != null && ReferenceEquals(user, _profile?.User)) Sample();
+        if (_ready && user != null && ReferenceEquals(user, _profile?.User))
+            Sample(checkpoint: true, localOnly: localOnly);
     }
 
-    private static void Sample()
+    private static void Sample(bool checkpoint = false, bool localOnly = false)
     {
-        var node = _session;
-        if (StoryView.Projecting || _applying || _profile == null || _saved == null ||
-            !ReferenceEquals(node, LobbySession.NetRef) || node is { IsAlive: false }) return;
+        // The main thread can still read this user's own totals after the
+        // transport stops. Do not apply loans, merge or send during teardown.
+        var node = localOnly ? null : _session;
+        if (StoryView.Projecting || _applying || _profile == null || _saved == null) return;
+        if (!localOnly && (!ReferenceEquals(node, LobbySession.NetRef) || node is { IsAlive: false })) return;
         var now = Environment.TickCount64;
         _scanAt = now + 500;
         try
@@ -290,6 +329,8 @@ internal static class SharedProgress
                 _log?.Information("[Seamless] Slot {Slot} baseline, {Count} entries", _slot + 1, current.Count);
             }
             var before = _book.Outgoing.Count;
+            try { _profile.Records.Observe(_profile.User, _book, now, checkpoint); }
+            catch (Exception ex) { Report(ex); }
             _book.Observe(current, node?.HasRemote == true, GameProfile.SharePermanent);
             if (node == null) return;
             var launch = node.IsHost ? RunLaunchCoordinator.GetCurrentHostDescriptor()

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SeamlessCoop;
 
 public sealed partial class NetNode
 {
@@ -253,6 +254,7 @@ public sealed partial class NetNode
         bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
         internal HitContact Contact { get; init; }
+        internal int WeaponStrike { get; init; }
         internal bool Valid => Tier is >= 0 and <= 255 &&
             Bonus is >= -1 and <= 1000 && Extra is > 0 and <= 1000 && Add is >= 0 and <= 100000000;
     }
@@ -275,6 +277,7 @@ public sealed partial class NetNode
     public readonly struct MobHit
     {
         internal long HealthOrder { get; init; }
+        internal int HostMaxLife { get; init; }
         public readonly int UserId;
         public readonly int MobIndex;
         public readonly int Generation;
@@ -313,9 +316,11 @@ public sealed partial class NetNode
 
         public readonly bool Despawn;
         public readonly int PromotedTo;
+        public readonly int KillerSeat;
+        public readonly int WeaponStrike;
 
         public MobDie(int userId, int mobIndex, double x, double y, int generation = 0, string type = "",
-            bool despawn = false, int promotedTo = 0)
+            bool despawn = false, int promotedTo = 0, int killerSeat = 0, int weaponStrike = 0)
         {
             UserId = userId;
             MobIndex = mobIndex;
@@ -325,6 +330,8 @@ public sealed partial class NetNode
             Type = type ?? string.Empty;
             Despawn = despawn;
             PromotedTo = despawn && promotedTo > 0 && promotedTo != mobIndex ? promotedTo : 0;
+            KillerSeat = !despawn && weaponStrike > 0 && CoopParty.IsGuest(killerSeat) ? killerSeat : 0;
+            WeaponStrike = KillerSeat != 0 ? weaponStrike : 0;
         }
     }
 

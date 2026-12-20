@@ -1845,6 +1845,9 @@ namespace SeamlessCoop
             if (_netRole == NetRole.None) return;
             var net = _net;
             if (net == null || string.IsNullOrWhiteSpace(anim)) return;
+            // UseZDoor sets the playback speed after play(). Sample it once
+            // in OnFrameUpdate instead of looping walkOut at walking speed.
+            if (anim == "walkOut" && IsDoorInteraction(game?.curCine)) return;
             // A tap queues raise, idle and parry in a single native frame.
             // Publish just the final pose, so a retry cannot invent a long hold.
             if (!force && (SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(anim) ||
@@ -2221,7 +2224,6 @@ namespace SeamlessCoop
         {
             ClearRichterReturn();
             FinishRemoteKingLevelTransition();
-            GameDataSync.RestoreOrigHpMultipliers();
             MainThreadPump.ClearPendingNetworkMainThreadActions();
             GameDataSync.ResetTransientNetworkState();
             global::SeamlessCoop.SharedProgress.ResetSessionState();

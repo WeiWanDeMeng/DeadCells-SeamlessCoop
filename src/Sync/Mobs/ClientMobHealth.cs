@@ -29,16 +29,19 @@ internal readonly record struct MobBarPreview(int From, int To, int Max, long Un
 // the newest HP, and a later phase transition can legitimately restore life.
 internal readonly record struct ClientMobHealth(int Life, int MaxLife, long Order)
 {
+    // Hits and states are consumed in separate batches. Keep life and its
+    // denominator together even when the older batch is processed last.
     internal ClientMobHealth WithState(in NetNode.MobStateSnapshot state) =>
         state.HealthOrder < Order
-            ? this with { MaxLife = state.MaxLife }
+            ? this
             : new(state.Life, state.MaxLife, state.HealthOrder);
 
     internal bool TryHit(in NetNode.MobHit hit, int fallbackMax, out ClientMobHealth result)
     {
         result = this;
         if (hit.HealthOrder < Order) return false;
-        result = new(Math.Max(0, hit.Hp), MaxLife > 0 ? MaxLife : fallbackMax, hit.HealthOrder);
+        int max = hit.HostMaxLife > 0 ? hit.HostMaxLife : MaxLife > 0 ? MaxLife : fallbackMax;
+        result = new(Math.Max(0, hit.Hp), Math.Max(hit.Hp, max), hit.HealthOrder);
         return true;
     }
 }

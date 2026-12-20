@@ -325,27 +325,33 @@ public sealed partial class NetNode
         // _log.Information("[NetNode] Sent boss rune {BossRune}", bossRune);
     }
 
-    public void SendHpMultipliers()
+    // One immutable pair per connection. Joining another player's room never
+    // touches the host preferences stored on this machine.
+    private EnemyHealthRules _enemyHealth = EnemyHealthRules.Default;
+    internal EnemyHealthRules EnemyHealth => Volatile.Read(ref _enemyHealth);
+
+    internal void PublishEnemyHealth(EnemyHealthRules rules)
     {
-        var mobsMult = MultiplayerSettingsStorage.MobsHpMultiplier;
-        var bossesMult = MultiplayerSettingsStorage.BossesHpMultiplier;
-        if (_role == NetRole.Host)
-        {
-            lock (_hostCacheSync)
-            {
-                _cachedHostMobsHpMult = mobsMult;
-                _cachedHostBossesHpMult = bossesMult;
-            }
-        }
+        if (!IsHost || !rules.Valid || _disposed) return;
+        var next = rules with { Revision = EnemyHealth.Revision + 1 };
+        Volatile.Write(ref _enemyHealth, next);
+        _log.Information("[Health] host revision={Rev} regular={Regular}% boss={Boss}%",
+            next.Revision, next.Regular, next.Boss);
+        if (HasAnyConnection()) SendRaw("HPMULT|" + next.Payload);
+    }
 
-        if (!HasAnyConnection())
+    internal void ReceiveEnemyHealth(EnemyHealthRules rules)
+    {
+        if (_role != NetRole.Client || _disposed || !rules.Valid) return;
+        while (true)
         {
-            _log.Information("[NetNode] Skip sending HP multipliers: no connected client");
-            return;
+            var current = EnemyHealth;
+            if (rules.Revision <= current.Revision) return;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _enemyHealth, rules, current), current)) break;
         }
-
-        var payload = $"{mobsMult.ToString(CultureInfo.InvariantCulture)}|{bossesMult.ToString(CultureInfo.InvariantCulture)}";
-        SendRaw("HPMULT|" + payload);
+        _log.Information("[Health] received revision={Rev} regular={Regular}% boss={Boss}%",
+            rules.Revision, rules.Regular, rules.Boss);
+        LobbySession.RequestLobbyMenuRefresh();
     }
 
     public void SendLevelDesc(string json)
@@ -908,7 +914,7 @@ public sealed partial class NetNode
     }
 
     public void SendMobDie(int mobIndex, double x, double y, int generation = 0, string type = "",
-        bool despawn = false, int promotedTo = 0)
+        bool despawn = false, int promotedTo = 0, int killerSeat = 0, int weaponStrike = 0)
     {
         if (_role != NetRole.Client && _role != NetRole.Host)
             return;
@@ -917,7 +923,8 @@ public sealed partial class NetNode
         if (ID <= 0)
             return;
 
-        var line = MobWireCodec.BuildMobDieLine(new MobDie(ID, mobIndex, x, y, generation, type, despawn, promotedTo));
+        var line = MobWireCodec.BuildMobDieLine(new MobDie(ID, mobIndex, x, y, generation, type, despawn,
+            promotedTo, killerSeat, weaponStrike));
         _ = SendLineSafe(line);
     }
 

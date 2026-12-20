@@ -241,7 +241,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     }
 
                     // Authoritative death: one reliable MOBDIE path (no dual MOBEVENT|die).
-                    dieNet.SendMobDie(dieSyncId, dieX, dieY, identityToken, dieType);
+                    var hit = _guestImpact;
+                    bool credited = hit.Source.WeaponStrike > 0 &&
+                        WorldSync.SameRuntimeObject(hit.Target, self);
+                    dieNet.SendMobDie(dieSyncId, dieX, dieY, identityToken, dieType,
+                        killerSeat: credited ? hit.AttackerId : 0, weaponStrike: credited ? hit.Source.WeaponStrike : 0);
                     Tools.GameTrace.Event("mob", "host sent MOBDIE syncId={SyncId} x={X:F0} y={Y:F0} gen={Gen} type={Type}", dieSyncId, dieX, dieY, identityToken, dieType);
                 }
             }

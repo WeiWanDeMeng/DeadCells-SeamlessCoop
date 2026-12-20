@@ -129,6 +129,8 @@ public partial class MobsSynchronization
 
     private static void RunEnemyFixedUpdate(Hook_Mob.orig_fixedUpdate orig, Mob self)
     {
+        if (StoryActorProtected(self) && IsHost(LobbySession.NetRef)) self.lockAiS(0.12);
+        using var scene = new CombatSceneScope(self);
         if (self.elite && self.eSpecialAtkUpdate != null && self.eliteSkillId?.ToString() is string power &&
             power is "horizontalWall" or "cage" &&
             LobbySession.NetRef is { IsAlive: true, HasRemote: true } netForWall &&

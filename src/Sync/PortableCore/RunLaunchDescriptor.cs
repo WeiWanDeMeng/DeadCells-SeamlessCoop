@@ -45,6 +45,8 @@ internal sealed record RunLaunchDescriptor(
     ulong Modifiers,    // RESERVED: derives from the seed; not independently transmitted
     string TargetArena) // real: concrete entry arena id
 {
+    public EnemyHealthRules EnemyHealth { get; init; } = EnemyHealthRules.Default;
+
     public bool TryValidate(out string error)
     {
         if (SessionId == Guid.Empty)
@@ -68,6 +70,8 @@ internal sealed record RunLaunchDescriptor(
         }
         if (Difficulty < 0)
             return Fail("Difficulty cannot be negative.", out error);
+        if (EnemyHealth is not { Valid: true })
+            return Fail("Invalid enemy health rules.", out error);
         if (BossCells < 0)
             return Fail("BossCells cannot be negative.", out error);
         if (SaveSlot < 0)

@@ -65,6 +65,9 @@ public partial class MobsSynchronization
         dc.tool.Hook_Weapon._executeImpl += (orig, weapon, charge) =>
         {
             using var swing = new WeaponContact(weapon);
+            using var read = new KillRead(weapon is dc.tool.weap.dual.TickScythe ? weapon : null);
+            if (weapon is dc.tool.weap.WreckingBall && weapon.get_cycle() == 2 &&
+                WorldSync.SameRuntimeObject(weapon.owner, WorldSync.me)) _ballSwing++;
             orig(weapon, charge);
         };
         Hook_Bullet.onTouchValidTarget += OnProjectileContact;
@@ -149,7 +152,10 @@ public partial class MobsSynchronization
                 MarkSkippedImpact(hit, victim);
                 return;
             }
-            orig(hit, victim);
+            if (victim is Mob && hit.source is Hero && WorldSession is { IsHost: false } &&
+                !KingWeaponSupport.IsInKingContext && WorldSync.SameRuntimeObject(hit.source, WorldSync.me))
+                ReadWeaponResult(orig, hit, victim);
+            else orig(hit, victim);
         };
     }
 
@@ -195,7 +201,16 @@ public partial class MobsSynchronization
         if (bullet.atk?.sourceWeapon is not { } weapon || !KingWeaponSupport.IsKingWeapon(weapon))
         {
             using var contact = new WeaponContact(bullet.atk?.sourceWeapon);
-            orig(bullet, victim);
+            using var read = new KillRead(bullet.atk?.sourceWeapon is dc.tool.weap.MoneyShooter ||
+                bullet is dc.en.bu.Shark ? bullet.atk?.sourceWeapon : null);
+            if (bullet is dc.en.bu.WreckingBallHero)
+            {
+                var previous = _ballImpact;
+                _ballImpact = bullet.atk;
+                try { orig(bullet, victim); }
+                finally { _ballImpact = previous; }
+            }
+            else orig(bullet, victim);
             return;
         }
 

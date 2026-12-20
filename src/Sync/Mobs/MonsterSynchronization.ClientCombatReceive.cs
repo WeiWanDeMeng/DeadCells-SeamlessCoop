@@ -24,14 +24,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (IsSyncQuiescedForTransition() || !net.HasPendingMobHits)
                 return;
 
-            // AttackTargetImpl.shouldMissEarly rejects every attack while the
-            // host has a cinematic, even when the other player is free to fight.
-            // Leave the intents in the bounded per-session queue. Retry, leave
-            // and level changes still invalidate them. The normal native hit
-            // path rechecks shields, invulnerability and phase limits on resume.
-            if (net.IsHost && dc.pr.Game.Class.ME?.hasCinematic() == true)
-                return;
-
+            // A story, scroll or map is personal. Decide whether the target
+            // belongs to a protected encounter after resolving each hit.
             s_mobHitMergeScratch.Clear();
             if (net.TryConsumeMobHits(out var incoming) && incoming != null && incoming.Count > 0)
             {
@@ -87,6 +81,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (dies == null || dies.Count == 0)
                 return;
 
+            ConfirmWeaponKills(dies);
             s_dieVictimsScratch.Clear();
             s_dieVictimDedupScratch.Clear();
             var rejectedGeneration = 0;
@@ -269,6 +264,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (!TryGetMobLifeAndMaxSafe(mob, out var prevLife, out var maxLife))
                         continue;
 
+                    if (isHost && StoryActorProtected(mob)) continue;
                     if (isHost && LobbySession.NetRef?.WaitingForBossScene == true &&
                         (BossSyncHelpers.IsBossMob(mob) || mob is dc.en.mob.AmazonBase || GiantOwner(mob) != null)) continue;
                     var targetLife = System.Math.Clamp(hit.Hp, 0, maxLife);
@@ -439,7 +435,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         var sx = GetWorldX(mob);
                         var sy = GetWorldY(mob);
                         var dir = NormalizeDir(mob.dir);
-                        var hitEv = $"hit|{appliedLife.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                        var hitEv = MobWireCodec.HostHit(appliedLife, mob.maxLife);
                         var mobType = BuildMobStateTypeSignature(mob);
                         var evUpdate = new NetNode.MobEventUpdate(update.SyncId, sx, sy, dir, SingleEvent(hitEv), mobType, identityToken);
                         MobSyncTrace.LogSendMobEvents(MobSyncNetRoleForTrace(net), SingleUpdate(evUpdate));

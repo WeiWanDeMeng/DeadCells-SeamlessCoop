@@ -233,8 +233,6 @@ public sealed partial class NetNode : IDisposable
     private string? _cachedHostRuneProgressPayload;
     private string? _cachedHostCoopId;
     private bool _cachedHostHasContinueSave;
-    private double? _cachedHostMobsHpMult;
-    private double? _cachedHostBossesHpMult;
 
     public bool HasRemote
     {

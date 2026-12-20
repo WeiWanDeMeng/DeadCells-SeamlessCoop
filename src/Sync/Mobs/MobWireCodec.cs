@@ -85,6 +85,14 @@ internal static class MobWireCodec
             $"MOBATK|{attack.Index},{encodedSkill},{(attack.RequiresTargetInArea ? 1 : 0)},{hasData},{data},{attack.X},{attack.Y},{attack.TargetUserId},{attack.Dir},{attack.Generation}\n");
     }
 
+    // A host hit may be the first reliable HP sample after a spawn or
+    // promotion. Mark the maximum explicitly to distinguish it from damage.
+    internal static string HostHit(int life, int maxLife)
+    {
+        int max = Math.Max(1, maxLife);
+        return string.Create(CultureInfo.InvariantCulture, $"hit|{Math.Clamp(life, 0, max)}|m{max}");
+    }
+
     public static string BuildMobEventsLine(IReadOnlyList<NetNode.MobEventUpdate> updates)
     {
         var sb = MobLineBuilder.Value!;
@@ -233,10 +241,12 @@ internal static class MobWireCodec
         var encodedType = string.IsNullOrWhiteSpace(die.Type)
             ? string.Empty
             : Convert.ToBase64String(Encoding.UTF8.GetBytes(die.Type));
-        var promotion = die.PromotedTo > 0 ? "|" + die.PromotedTo.ToString(CultureInfo.InvariantCulture) : "";
+        var tail = die.Despawn
+            ? die.PromotedTo > 0 ? "|remove|" + die.PromotedTo.ToString(CultureInfo.InvariantCulture) : "|remove"
+            : die.WeaponStrike > 0 ? FormattableString.Invariant($"|kill|{die.KillerSeat}|{die.WeaponStrike}") : "";
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"MOBDIE|{die.UserId}|{die.MobIndex}|{die.X}|{die.Y}|{die.Generation}|{encodedType}{(die.Despawn ? "|remove" : "")}{promotion}\n");
+            $"MOBDIE|{die.UserId}|{die.MobIndex}|{die.X}|{die.Y}|{die.Generation}|{encodedType}{tail}\n");
     }
 
     private static void AppendJoinedStates(StringBuilder sb, IReadOnlyList<NetNode.MobStateSnapshot>? states)

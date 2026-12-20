@@ -156,7 +156,12 @@ public partial class MobsSynchronization
             orig(m);
             SendContactEnd(m, ContactSignal.StopSpin);
         };
-        Hook_CastleKnight.fixedUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
+        Hook_CastleKnight.fixedUpdate += (orig, m) =>
+        {
+            // Spin contact has its own cinematic test after Mob.fixedUpdate.
+            using var scene = new CombatSceneScope(m);
+            if (CanUpdateCharge(m)) orig(m);
+        };
         Hook_CastleKnight.postUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
         Hook_CastleKnight.stopSpin += (orig, m) =>
         {

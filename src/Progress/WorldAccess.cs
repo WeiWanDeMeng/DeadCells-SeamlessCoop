@@ -14,7 +14,8 @@ internal enum WorldGate : byte
     Shipwreck = 16,
     Richter = 32,
     FisherTeleport = 64,
-    All = GardenBridge | GiantDoor | Cavern | Cliff | Shipwreck | Richter | FisherTeleport
+    SpireKeys = 128,
+    All = GardenBridge | GiantDoor | Cavern | Cliff | Shipwreck | Richter | FisherTeleport | SpireKeys
 }
 
 // A host's existing progress grants access to this run. This message is

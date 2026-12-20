@@ -39,6 +39,7 @@ namespace SeamlessCoop
             // Only run on a host commit, never on approach / ready / a sub-room change.
             bool carry = sync._localFakeDead;
             if (!carry && sync._remoteDowned.Count == 0) return;
+            if (carry) sync.LeaveBankChallenge(me);
             sync.ResetFakeDeathState(unlockLocalHero: carry, sendNetworkUpState: false);
             if (!carry) return;
             if (me._level is { } from && door._level is { } destination && !SameRuntimeObject(from, destination) &&

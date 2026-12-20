@@ -17,7 +17,7 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
         var origin = Source.ExtraDamage ? "x" : Source.Direct ? (Source.HeroScaling ? "d1" : "d0") : Source.HeroScaling ? "1" : "0";
         if (Source.ScissorSwing != 0) origin = NetNode.ScissorOrigin(Source);
         else if (Source.WeaponStrike > 0 && !Source.ExtraDamage)
-            origin += "k" + Source.WeaponStrike.ToString(culture);
+            origin += (Source.BatStun ? "b" : "k") + Source.WeaponStrike.ToString(culture);
         var payload = !GuardOnly && Source.Valid ? string.Create(culture,
             $"hit|{Life}|{Damage:R}|{Room}|{tag ?? "strike"}|{Source.Tier}|{origin}|{Source.Bonus:R}|{Source.Extra:R}|{Source.Add:R}")
             : tag != null ? string.Create(culture, $"hit|{Life}|{Damage:R}|{Room}|{tag}")

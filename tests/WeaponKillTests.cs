@@ -6,6 +6,61 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(6)]
+    public void PersonalKillCreditSurvivesAZeroSnapshotAndDoesNotPayAWeapon(int killer)
+    {
+        using var guest = Peer(3);
+        var line = MobWireCodec.BuildMobDieLine(new(1, 28, 60, 120, 31, "Zombie", killerSeat: killer));
+        Receive(guest, line);
+        Assert.True(guest.TryConsumeMobDies(out var deaths));
+        var death = Assert.Single(deaths);
+        NetNode.ReleaseConsumedList(deaths);
+        Assert.Equal(0, death.WeaponStrike);
+        var observation = new DeathObservation(7, true).WithConfirmation(death);
+        Assert.Equal(killer, observation.KillerSeat);
+        Assert.Equal(DeathCredit.Personal, observation.ForRoom(7));
+        Assert.Equal(DeathCredit.WorldOnly, observation.ForRoom(9));
+        Assert.Equal(killer, observation.WithConfirmation(new(1, 28, 60, 120, 31, "Zombie")).KillerSeat);
+        Assert.Equal(0, new NetNode.MobDie(1, 28, 0, 0, 31, "Zombie", despawn: true, killerSeat: killer).KillerSeat);
+    }
+
+    [Fact]
+    public void OnlyAnUnconfirmedSnapshotWaitsForAHitReceipt()
+    {
+        var death = new ReplicaDeath<string>(16, "mob", (a, b) => a == b) { CreditDeadline = 1250 };
+        Assert.True(death.WaitingForCredit(1249));
+        Assert.False(death.WaitingForCredit(1250));
+        death.Observation = death.Observation.WithConfirmation(new(1, 16, 0, 0, 7, "Zombie"));
+        Assert.False(death.WaitingForCredit(1130));
+    }
+
+    [Fact]
+    public void BatFinisherOnlyTravelsWithItsOwnWeaponStrike()
+    {
+        using var host = Peer(1);
+        var source = new NetNode.HitSource(3, true, 0, 1, 0) { WeaponStrike = 77, BatStun = true };
+        var bat = new ClientHitIntent(0, 12, 41, 60, "Zombie", 0, Source: source);
+        var ordinary = bat with { Source = source with { WeaponStrike = 78, BatStun = false } };
+        Receive(host, MobWireCodec.BuildMobEventsLine([bat.ToEvent(21, 30), ordinary.ToEvent(22, 30)]), 3);
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        Assert.Equal(2, hits.Count);
+        Assert.Equal(source, hits[0].Source);
+        Assert.Equal(ordinary.Source, hits[1].Source);
+        NetNode.ReleaseConsumedList(hits);
+    }
+
+    [Fact]
+    public void InvalidKillerCannotClaimADeath()
+    {
+        using var guest = Peer(2);
+        foreach (var id in new[] { "0", "-1", "7", "junk", "2|1" })
+            Receive(guest, $"MOBDIE|1|28|60|120|31|Wm9tYmll|by|{id}\n");
+        Assert.False(guest.TryConsumeMobDies(out _));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

@@ -48,6 +48,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var lifecycleNetId = -1;
             var authoritativeClientDeath = false;
             var credit = DeathCredit.Personal;
+            int killer = 0;
             if (self != null && IsClient(LobbySession.NetRef) &&
                 System.Threading.Volatile.Read(ref authoritativeClientMobDieDepth) > 0 &&
                 TryGetMobSyncId(self, out lifecycleNetId) &&
@@ -62,6 +63,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         if (!s_pendingReplicaDeaths.TryGetValue(lifecycleNetId, out var death) ||
                             !death.TryEnterNative(self)) return;
                         credit = death.Observation.ForRoom(MobRoom(self._level));
+                        killer = death.Observation.KillerSeat;
                     }
                 }
 
@@ -116,6 +118,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     TryGetMobSyncId(self, out dieSyncId))
                 {
                     shouldSendDie = true;
+                    if (WorldSync.SameRuntimeObject(_guestImpact.Target, self))
+                        killer = _guestImpact.AttackerId;
+                    else if (WorldSync.SameRuntimeObject(_hostHeroImpact, self))
+                        killer = dieNet.id;
                     if (!isBossDeathCandidate && !IsInHeroRoom(self))
                         credit = DeathCredit.WorldOnly;
                     // Ordinary deaths resolve solely by host ID. Send the centre
@@ -172,9 +178,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             var previous = _deathCredit;
+            var previousOtherKill = _otherPlayersKill;
             _deathCredit = credit;
+            _otherPlayersKill = killer > 0 && LobbySession.NetRef is { } session && session.id != killer;
             try { orig(self); }
-            finally { _deathCredit = previous; }
+            finally
+            {
+                _otherPlayersKill = previousOtherKill;
+                _deathCredit = previous;
+            }
 
             if (self == null)
                 return;
@@ -229,9 +241,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             {
                 if (TryGetCurrentLevelIdentityToken(out var identityToken))
                 {
+                    int strike = WorldSync.SameRuntimeObject(_guestImpact.Target, self)
+                        ? _guestImpact.Source.WeaponStrike : 0;
+                    if (strike > 0 && _guestImpact.Source.BatStun)
+                        ConfirmGuestBatStun(self, _guestImpact.Attack?.source);
                     lock (Sync)
                     {
-                        RememberHostDeathTombstoneLocked(self, dieSyncId, dieX, dieY, identityToken);
+                        RememberHostDeathTombstoneLocked(self, dieSyncId, dieX, dieY, identityToken, killer, strike);
                     }
 
                     if (deathRegistration is { } entry && entry.Generation == identityToken)
@@ -241,11 +257,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     }
 
                     // Authoritative death: one reliable MOBDIE path (no dual MOBEVENT|die).
-                    var hit = _guestImpact;
-                    bool credited = hit.Source.WeaponStrike > 0 &&
-                        WorldSync.SameRuntimeObject(hit.Target, self);
                     dieNet.SendMobDie(dieSyncId, dieX, dieY, identityToken, dieType,
-                        killerSeat: credited ? hit.AttackerId : 0, weaponStrike: credited ? hit.Source.WeaponStrike : 0);
+                        killerSeat: killer, weaponStrike: strike);
                     Tools.GameTrace.Event("mob", "host sent MOBDIE syncId={SyncId} x={X:F0} y={Y:F0} gen={Gen} type={Type}", dieSyncId, dieX, dieY, identityToken, dieType);
                 }
             }

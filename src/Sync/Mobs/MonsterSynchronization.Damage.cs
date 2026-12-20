@@ -84,7 +84,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             bool preview = false;
             try
             {
-                orig(self, attack);
+                var previous = _hostHeroImpact;
+                _hostHeroImpact = !client && local && attack.source is Hero ? self : null;
+                try { orig(self, attack); }
+                finally { _hostHeroImpact = previous; }
                 // onDie has its own reliable path. Never inspect a disposed mob
                 // for coordinates or send a second zero after a boss phase swap.
                 if (self.destroyed || !ReferenceEquals(net, LobbySession.NetRef) ||

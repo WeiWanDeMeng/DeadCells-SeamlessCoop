@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using dc;
 using MobSync = SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization;
 using dc.en;
@@ -6,26 +5,22 @@ using dc.en.inter;
 using dc.en.inter.exit;
 using HaxeProxy.Runtime;
 using ModCore.Utilities;
+using NextLevel = Hashlink.Virtuals.virtual_gates_level_;
 using LevelRow = Hashlink.Virtuals.virtual_baseLootLevel_biome_bonusTripleScrollAfterBC_cellBonus_dlc_doubleUps_eliteRoomChance_eliteWanderChance_flagsProps_group_icon_id_index_loreDescriptions_mapDepth_minGold_mobDensity_mobs_name_nextLevels_parallax_props_quarterUpsBC3_quarterUpsBC4_specificLoots_specificSubBiome_transitionTo_tripleUps_worldDepth_;
 
 namespace SeamlessCoop.MultiplayerModUI.LevelExit;
 
 public partial class LevelExitSync
 {
-    // The chest jumps sideways when opened. A downed teammate may still have
-    // a closed chest. Votes always use its original cell, proximity its live one.
-    private sealed record BankSite(int X, int Y);
-    private static readonly ConditionalWeakTable<BankEntrance, BankSite> BankSites = new();
-
     private static (int X, int Y) ExitCell(Entity entity)
     {
         // The boat bobs across a tile boundary independently on each peer.
         // Keep its vote, lookup and commit at the mooring, even before boarding.
         if (entity is FisherBarqueExit boat)
             return (boat.cx, (int)System.Math.Floor(boat.baseY / 24.0));
-        if (entity is not BankEntrance bank) return (entity.cx, entity.cy);
-        var site = BankSites.GetValue(bank, static e => new(e.cx, e.cy));
-        return (site.X, site.Y);
+        // A new proxy can first see the chest after its opening jump. Only
+        // votes use this key. Proximity and markers track the actual chest.
+        return entity is BankEntrance ? NetNode.ExitReadyState.BankVoteCell : (entity.cx, entity.cy);
     }
 
     private static string ExitKey(Entity entity)
@@ -49,7 +44,6 @@ public partial class LevelExitSync
         {
             // Opening is a local animation. Vanilla also scans this player's
             // visited biomes here and throws if none qualify. Defer that part.
-            _ = ExitCell(chest);
             _ = new dc.cine.BankEntering(by, chest, false);
             return;
         }
@@ -81,11 +75,29 @@ public partial class LevelExitSync
         var data = Data.Class.level;
         var from = Row((object?)data.byId.get(source));
         if (from == null || data.all is not { } rows) return null;
+
+        // Transition.checkForBank uses the destination's depth. Some DLC
+        // transition rows have a placeholder depth. Keep a real onward route
+        // in case the world has a chest but no matching personal visit yet.
+        LevelRow? onward = null;
+        if (from.nextLevels is { } routes)
+        {
+            for (int i = 0; i < routes.length; i++)
+            {
+                var value = (object?)routes.getDyn(i);
+                var route = value as NextLevel ?? (value as HaxeDynObj)?.ToVirtual<NextLevel>();
+                if (route?.level is not { } id || Row((object?)data.byId.get(id)) is not { group: 0 } destination ||
+                    destination.id?.ToString() == "Bank") continue;
+                onward = destination;
+                break;
+            }
+        }
+        var depth = onward?.worldDepth ?? from.worldDepth + 1;
         LevelRow? best = null;
         for (int i = 0; i < rows.get_length(); ++i)
         {
             var row = Row((object?)rows.getDyn(i));
-            if (row == null || row.group != 0 || row.worldDepth != from.worldDepth + 1) continue;
+            if (row == null || row.group != 0 || row.worldDepth != depth || row.id?.ToString() == "Bank") continue;
             if (required != null)
             {
                 if (required == row.id?.ToString()) return row.id;
@@ -95,7 +107,7 @@ public partial class LevelExitSync
             if (best == null || row.tripleUps > best.tripleUps ||
                 row.tripleUps == best.tripleUps && row.baseLootLevel > best.baseLootLevel) best = row;
         }
-        return best?.id;
+        return required == null ? best?.id ?? onward?.id : null;
     }
 
     private static bool PrepareBank(BankEntrance chest, string? required)
@@ -103,6 +115,7 @@ public partial class LevelExitSync
         if (chest.isLock || (!chest.isOpen && !WorldSync.IsLocalPlayerDowned()) ||
             BankRoute(chest, required) is not { } replacement) return false;
         var level = chest._level;
+        level.game.data.hasBankAppeared = true;
         level.game.data.bankEntranceLevel = level.map.id;
         level.game.data.bankReplacedLevel = replacement;
         return true;

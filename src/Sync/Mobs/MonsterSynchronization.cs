@@ -200,6 +200,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private sealed class HostDeathTombstone
         {
+            public int KillerSeat;
+            public int WeaponStrike;
             public int SyncId;
             public int Generation;
             public double X;

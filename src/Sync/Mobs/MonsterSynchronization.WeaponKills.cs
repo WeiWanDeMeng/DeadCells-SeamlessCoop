@@ -1,4 +1,5 @@
 using dc.en;
+using dc.pow;
 using dc.tool;
 using dc.tool.atk;
 using dc.tool.weap;
@@ -40,8 +41,25 @@ internal sealed class WeaponKillReceipts<T> where T : class
 
 public partial class MobsSynchronization
 {
-    private sealed record PendingWeaponKill(Weapon Weapon, double Frame = 0, int Sequence = 0,
-        Mob? BallTarget = null, AttackData? BallAttack = null);
+    // Both listeners may be equipped together, or alongside a weapon with
+    // its own kill counter. They share the receipt for the original impact.
+    private sealed record KillListeners(Mob Target, AttackData Hit)
+    {
+        internal ThrowableStuff? Throwables;
+        internal AdeleScythe? Scythe;
+        internal VampireKiller? Whip;
+        internal DiverseDeckWatcher? Watcher;
+        internal LeechBuff? Leech;
+        internal SmokeStrike? Smoke;
+        internal dc.en.bu.GardenerSickleBullet? Sickle;
+        internal Weapon? Finisher;
+        internal int Damage;
+        internal TombstoneStrike? Stone;
+        internal dc.tool._Cooldown.CdInst? Timer;
+    }
+    private sealed record PendingWeaponKill(Weapon? Weapon, double Frame = 0, int Sequence = 0,
+        Mob? BallTarget = null, AttackData? BallAttack = null, KillListeners? Listeners = null);
+    [ThreadStatic] private static KillListeners? _killListeners;
     private static readonly WeaponKillReceipts<PendingWeaponKill> WeaponKills = new();
     [ThreadStatic] private static Weapon? _countingWeapon;
     [ThreadStatic] private static AttackData? _ballImpact;
@@ -75,22 +93,38 @@ public partial class MobsSynchronization
         // result to the individual subscriber, not the whole damage pipeline.
         Hook_ThrowableStuff.onOwnerAttackResultDealt += (orig, w, hit, target) =>
         {
+            if (PendingListener(w, hit, target) is { } listeners)
+            {
+                listeners.Throwables = w;
+                return;
+            }
             using var scope = new KillRead(null);
             ShowWeaponResult(w, hit, target);
             orig(w, hit, target);
         };
         Hook_AdeleScythe.onOwnerAttackDealt += (orig, w, hit, target) =>
         {
+            if (PendingListener(w, hit, target) is { } listeners)
+            {
+                listeners.Scythe = w;
+                return;
+            }
             using var scope = new KillRead(null);
             ShowWeaponResult(w, hit, target);
             orig(w, hit, target);
         };
         Hook_VampireKiller.onOwnerAttackDealt += (orig, w, hit, target) =>
         {
+            if (PendingListener(w, hit, target) is { } listeners)
+            {
+                listeners.Whip = w;
+                return;
+            }
             using var scope = new KillRead(null);
             ShowWeaponResult(w, hit, target);
             orig(w, hit, target);
         };
+        InstallPowerKillHooks();
         // Some weapons also hit outside _executeImpl (wall contacts,
         // delayed attacks). End the preview as soon as the weapon has read it.
         Hook_PerfectHalberd.hitFromWeapon += (orig, w, target, cycle) =>
@@ -112,6 +146,10 @@ public partial class MobsSynchronization
         {
             using var scope = new KillRead(w);
             orig(w, target, cycle);
+            // A boss hit can already have fired the native effect this frame.
+            if (_tombstoneStrike is { Triggered: false } stone && target is Mob mob &&
+                stone.Frame == GetCurrentFrame(mob) && WorldSync.SameRuntimeObject(w.owner, WorldSync.me) &&
+                w.owner.cd.fastCheck.exists(1423966208)) stone.Triggered = true;
         };
         Hook_CupidityDagger.hitFromWeapon += (orig, w, target, cycle) =>
         {
@@ -130,14 +168,19 @@ public partial class MobsSynchronization
         };
         Hook_LanternMelee.hitFromWeapon += (orig, w, target, cycle) =>
         {
+            // The native delayed soul path appends a marker on every hit.
+            // A replica survives even a lethal hit until MOBDIE, so refresh
+            // the previous marker instead of queuing a soul for every swing.
+            if (WorldSession is { IsHost: false } && target is Mob &&
+                WorldSync.SameRuntimeObject(w.owner, WorldSync.me) && !KingWeaponSupport.IsKingWeapon(w))
+                w.markedEnemies?.remove(target);
             using var scope = new KillRead(w);
             orig(w, target, cycle);
         };
     }
 
-    // Several vanilla weapons read target.life immediately after AttackUtils.hit.
-    // Keep their synchronous effects (e.g. the claw's death wave) in that call.
-    // No native death, loot, lifecycle transition or extra attack is replayed.
+    // A projectile may have to decide immediately whether to pierce. Keep
+    // that decision and untracked hits scoped to the original native call.
     private sealed record Preview(Mob Target, int Life, Preview? Previous);
     [ThreadStatic] private static Preview? _previews;
     [ThreadStatic] private static Weapon? _reader;
@@ -173,18 +216,21 @@ public partial class MobsSynchronization
     {
         var previous = _readingAttack;
         var previousTarget = _lethalTarget;
+        var previousListeners = _killListeners;
         _readingAttack = hit;
         _lethalTarget = null;
+        _killListeners = null;
         try
         {
             orig(hit, target);
-            if (_reader != null && WorldSync.SameRuntimeObject(_reader, hit.sourceWeapon))
+            if (_reader != null && _killListeners?.Finisher == null && WorldSync.SameRuntimeObject(_reader, hit.sourceWeapon))
                 ShowWeaponResult(_reader, hit, target);
         }
         finally
         {
             _readingAttack = previous;
             _lethalTarget = previousTarget;
+            _killListeners = previousListeners;
         }
     }
 
@@ -213,15 +259,37 @@ public partial class MobsSynchronization
         mob.life = 0;
     }
 
+    private static KillListeners? PendingListener(Weapon w, AttackData hit, dc.Entity target) =>
+        _killListeners is { } listeners && WorldSync.SameRuntimeObject(listeners.Hit, hit) &&
+        WorldSync.SameRuntimeObject(listeners.Target, target) && WorldSync.SameRuntimeObject(w.owner, WorldSync.me) &&
+        !KingWeaponSupport.IsKingWeapon(w) ? listeners : null;
+
+    private static bool HasKillListener(Hero hero, Weapon? weapon, AttackData hit)
+    {
+        if (weapon is AdeleScythe or ThrowableStuff or VampireKiller) return true;
+        // Throwable Stuff also earns ammo for kills made by the other weapon.
+        if (hero.weaponsManager?.mainWeapons is not { } weapons) return false;
+        for (int i = 0; i < weapons.length; ++i)
+        {
+            var equipped = weapons.getDyn(i);
+            if (equipped is ThrowableStuff) return true;
+            // The native scythe listener also accepts an item-only source.
+            if (equipped is Weapon w and (AdeleScythe or VampireKiller) && WorldSync.SameRuntimeObject(w.item, hit.sourceItem))
+                return true;
+        }
+        return false;
+    }
+
     private static NetNode.HitSource TrackWeaponKill(Mob mob, AttackData attack, NetNode.HitSource source,
         int generation, int id)
     {
         // A nonlethal prediction may be the killing blow by the time it reaches
         // the host. Only a real death, never a despawn or phase change, pays it.
-        if (!source.Valid || source.ScissorSwing != 0 || attack.sourceWeapon is not { } weapon ||
-            weapon is not (KingsSpear or Katana or WreckingBall) ||
-            attack.source is not Hero || attack.isBlocked() || KingWeaponSupport.IsKingWeapon(weapon) ||
-            !WorldSync.SameRuntimeObject(weapon.owner, WorldSync.me)) return source;
+        if (!source.Valid || source.ScissorSwing != 0 || attack.source is not Hero hero ||
+            attack.isBlocked() || !WorldSync.SameRuntimeObject(hero, WorldSync.me)) return source;
+        var weapon = attack.sourceWeapon;
+        if (weapon != null && (KingWeaponSupport.IsKingWeapon(weapon) ||
+            !WorldSync.SameRuntimeObject(weapon.owner, hero))) return source;
         PendingWeaponKill? pending = weapon switch
         {
             KingsSpear when WorldSync.SameRuntimeObject(_countingWeapon, weapon) =>
@@ -232,9 +300,44 @@ public partial class MobsSynchronization
                 new(weapon, Sequence: _ballSwing, BallTarget: mob, BallAttack: attack),
             _ => null
         };
+        if (WorldSync.SameRuntimeObject(_readingAttack, attack) &&
+            TrackKillEffects(hero, weapon, attack, mob) is { } listeners)
+        {
+            _killListeners = listeners;
+            pending = pending == null ? new(null, Listeners: listeners) : pending with { Listeners = listeners };
+        }
         if (pending == null) return source;
         var strike = WeaponKills.Record(generation, id, Environment.TickCount64, pending);
-        return source with { WeaponStrike = strike };
+        return source with { WeaponStrike = strike, BatStun = pending.Listeners?.Finisher is BaseballBat };
+    }
+
+    private static void ConfirmKillListeners(KillListeners listeners)
+    {
+        if (WorldSync.GetLiveLocalHero() is not { life: > 0 } hero || WorldSync.IsLocalPlayerDowned() ||
+            listeners.Target is not { destroyed: false, onDieDone: false } mob ||
+            !WorldSync.SameRuntimeObject(hero._level, mob._level)) return;
+        bool Equipped(Weapon w) => !w.destroyed && WorldSync.SameRuntimeObject(w.owner, hero) &&
+            hero.inventory.isEquiped(w.item) && !KingWeaponSupport.IsKingWeapon(w);
+        // MOBDIE is consumed just before the replica dies. Expose that result
+        // only to the original subscribers, preserving their target/tag rules.
+        int life = mob.life;
+        try
+        {
+            if (life > 0) mob.life = 0;
+            if (listeners.Scythe is { } scythe && Equipped(scythe))
+                scythe.onOwnerAttackDealt(listeners.Hit, mob);
+            if (listeners.Throwables is { } knife && Equipped(knife))
+                knife.onOwnerAttackResultDealt(listeners.Hit, mob);
+            if (listeners.Whip is { } whip && Equipped(whip))
+                whip.onOwnerAttackDealt(listeners.Hit, mob);
+            ConfirmPowerKills(listeners, hero);
+            if (listeners.Finisher is { } finisher && Equipped(finisher))
+                ConfirmFinisher(listeners, hero, finisher);
+        }
+        finally
+        {
+            if (life > 0 && !mob.destroyed && !mob.onDieDone && mob.life == 0) mob.life = life;
+        }
     }
 
     private static void ConfirmWeaponKills(IReadOnlyList<NetNode.MobDie> dies)
@@ -246,8 +349,8 @@ public partial class MobsSynchronization
             if (WeaponKills.Take(die, net.id, generation, Environment.TickCount64) is not { } hit) continue;
             try
             {
-                var w = hit.Weapon;
-                if (w.destroyed || w.owner is not { destroyed: false, life: > 0 } hero ||
+                if (hit.Listeners != null) ConfirmKillListeners(hit.Listeners);
+                if (hit.Weapon is not { destroyed: false } w || w.owner is not { destroyed: false, life: > 0 } hero ||
                     !WorldSync.SameRuntimeObject(hero, WorldSync.me) || !hero.inventory.isEquiped(w.item) ||
                     KingWeaponSupport.IsKingWeapon(w) || WorldSync.IsLocalPlayerDowned()) continue;
                 if (w is KingsSpear spear) CreditSpearKill(spear, hero, hit.Frame);

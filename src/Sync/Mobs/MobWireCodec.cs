@@ -243,7 +243,8 @@ internal static class MobWireCodec
             : Convert.ToBase64String(Encoding.UTF8.GetBytes(die.Type));
         var tail = die.Despawn
             ? die.PromotedTo > 0 ? "|remove|" + die.PromotedTo.ToString(CultureInfo.InvariantCulture) : "|remove"
-            : die.WeaponStrike > 0 ? FormattableString.Invariant($"|kill|{die.KillerSeat}|{die.WeaponStrike}") : "";
+            : die.WeaponStrike > 0 ? FormattableString.Invariant($"|kill|{die.KillerSeat}|{die.WeaponStrike}")
+            : die.KillerSeat > 0 ? FormattableString.Invariant($"|by|{die.KillerSeat}") : "";
         return string.Create(
             CultureInfo.InvariantCulture,
             $"MOBDIE|{die.UserId}|{die.MobIndex}|{die.X}|{die.Y}|{die.Generation}|{encodedType}{tail}\n");

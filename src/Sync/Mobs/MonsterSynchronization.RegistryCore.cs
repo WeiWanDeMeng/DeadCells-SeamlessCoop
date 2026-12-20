@@ -583,6 +583,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             HostScissors.Clear();
             ClientCuts.Clear();
             WeaponKills.Clear();
+            _tombstoneStrike = null;
+            _pendingSmoke = null;
             Array.Clear(PredictedKills);
             _lastSpear = null;
             PendingPromotionLoot.Clear();

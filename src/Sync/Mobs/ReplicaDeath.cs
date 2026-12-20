@@ -8,6 +8,11 @@ internal enum DeathCredit { Personal, NoCurse, WorldOnly }
 // yet. A later packet may supply the loot cell but cannot change who was there.
 internal readonly record struct DeathObservation(int HeroRoom, bool Cursed, (int X, int Y)? Loot = null)
 {
+    internal int KillerSeat { get; init; }
+    internal bool HasConfirmation { get; init; }
+    internal DeathObservation WithConfirmation(NetNode.MobDie die) =>
+        WithLoot(die.X, die.Y) with { HasConfirmation = true, KillerSeat = KillerSeat > 0 ? KillerSeat : die.KillerSeat };
+
     internal DeathCredit ForRoom(int room) =>
         room < 0 || HeroRoom != room ? DeathCredit.WorldOnly :
         Cursed ? DeathCredit.Personal : DeathCredit.NoCurse;
@@ -28,6 +33,8 @@ internal sealed class ReplicaDeath<T>(int id, T actor, Func<T, T, bool> sameActo
     internal double? AttemptedAt { get; set; }
     internal DeathObservation Observation { get; set; } = new(-1, false);
     internal bool LootPlaced { get; set; }
+    internal long CreditDeadline { get; init; }
+    internal bool WaitingForCredit(long now) => !Observation.HasConfirmation && now < CreditDeadline;
     private bool _entered;
 
     internal bool Matches(T candidate) => ReferenceEquals(Actor, candidate) || sameActor(Actor, candidate);

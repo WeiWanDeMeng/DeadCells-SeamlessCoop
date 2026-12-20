@@ -41,7 +41,14 @@ public partial class NetworkReplayTests
     {
         using var host = Peer(1);
         using var guest = Peer(2);
-        var line = host.BuildExitCommitLine(new(2, 40, 24, "T_Castle", "Bank", 0, "Shipwreck"));
+        var cell = NetNode.ExitReadyState.BankVoteCell;
+        var vote = guest.BuildExitReadyLine(new(2, cell.X, cell.Y, true, true, false, true, "T_Castle"));
+        Receive(host, vote, 2);
+        Assert.True(host.TryConsumeExitReadyStates(out var votes));
+        var ready = Assert.Single(votes);
+        Assert.Equal(cell, (ready.DoorCx, ready.DoorCy));
+        NetNode.ReleaseConsumedList(votes);
+        var line = host.BuildExitCommitLine(new(2, cell.X, cell.Y, "T_Castle", "Bank", 0, "Shipwreck"));
         Receive(host, line, 2);
         Assert.False(host.TryConsumeExitTransitionCommits(out _));
         Receive(guest, line.Replace("|Bank|", "|Castle|"));
@@ -50,6 +57,7 @@ public partial class NetworkReplayTests
         Receive(guest, line);
         Assert.True(guest.TryConsumeExitTransitionCommits(out var batch));
         var bank = Assert.Single(batch);
+        Assert.Equal(cell, (bank.DoorCx, bank.DoorCy));
         Assert.Equal("Bank", bank.DestinationLevelId);
         Assert.Equal("Shipwreck", bank.BankReplacedLevel);
         NetNode.ReleaseConsumedList(batch);

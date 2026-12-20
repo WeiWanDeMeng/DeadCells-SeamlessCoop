@@ -102,7 +102,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         // same frame. Complete only the missing drop location.
                         if (!die.Despawn && s_pendingReplicaDeaths.TryGetValue(die.MobIndex, out var pending) &&
                             pending.AttemptedAt == null)
-                            pending.Observation = pending.Observation.WithLoot(die.X, die.Y);
+                            pending.Observation = pending.Observation.WithConfirmation(die);
                         continue;
                     }
 
@@ -129,7 +129,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                             s_clientMobLifecycle.MarkDead(die.Generation, die.MobIndex);
                             if (!dormant)
                             {
-                                UnboundDeathObservations[die.MobIndex] = ObserveDeath().WithLoot(die.X, die.Y);
+                                UnboundDeathObservations[die.MobIndex] = ObserveDeath().WithConfirmation(die);
                                 CaptureEarlyMobDeathLocked(die);
                             }
                         }
@@ -145,7 +145,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                     if (!BossSyncHelpers.IsBossMob(mob))
                     {
-                        UnboundDeathObservations[die.MobIndex] = ObserveDeath().WithLoot(die.X, die.Y);
+                        UnboundDeathObservations[die.MobIndex] = ObserveDeath().WithConfirmation(die);
                         QueueReplicaDeath(mob, die.MobIndex);
                         continue;
                     }

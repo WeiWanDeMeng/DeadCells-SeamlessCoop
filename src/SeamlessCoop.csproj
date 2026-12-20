@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>1.9.5</Version>
+    <Version>1.9.7</Version>
     <ModType>mod</ModType>
     <ModMain>SeamlessCoop.CoopMod</ModMain>
     <GenerateSinglePakFile>true</GenerateSinglePakFile>

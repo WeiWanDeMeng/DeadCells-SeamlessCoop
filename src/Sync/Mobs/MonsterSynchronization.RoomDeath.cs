@@ -9,6 +9,8 @@ public partial class MobsSynchronization
     // Only scoped to the original Mob.onDie. Scripts may chain a second
     // death, so each invocation saves and restores its caller's credit.
     [ThreadStatic] private static DeathCredit _deathCredit;
+    [ThreadStatic] private static Mob? _hostHeroImpact;
+    [ThreadStatic] private static bool _otherPlayersKill;
 
     private static void InstallRoomDeathHooks()
     {
@@ -39,6 +41,11 @@ public partial class MobsSynchronization
         // notifyHeroOfDeath even if the host is simulating another room.
         Hook_Inventory.hasItem += (orig, inventory, key) =>
         {
+            // Local hit timers and lastAtkData can describe a losing hit made
+            // after another player had already killed this mob on the host.
+            if (_otherPlayersKill && key?.ToString() is
+                "P_DeathShield" or "P_CDR_Kill" or "P_CDR_Distance" or "P_DeathBomb")
+                return false;
             if (_deathCredit == DeathCredit.WorldOnly && key?.ToString() is
                 "P_U28_PerkGoldSpeed" or "P_DeathShield" or "P_HealOnKill" or
                 "P_CDR_Kill" or "P_CDR_Distance" or "ASP_Grenadier" or "P_DeathBomb")
@@ -46,7 +53,7 @@ public partial class MobsSynchronization
             return orig(inventory, key!);
         };
         Hook_Inventory.countItemKind += (orig, inventory, key) =>
-            _deathCredit == DeathCredit.WorldOnly && key?.ToString() == "P_InvisibilityOnKill"
+            (_deathCredit == DeathCredit.WorldOnly || _otherPlayersKill) && key?.ToString() == "P_InvisibilityOnKill"
                 ? 0 : orig(inventory, key!);
         Hook_Entity.hasReceivedAffix += (orig, entity, key) =>
             _deathCredit == DeathCredit.WorldOnly && key?.ToString() is "RunSpeedOnKill" or "GlobalShieldOnKill"

@@ -392,6 +392,13 @@ public sealed partial class NetNode
             }
         }
 
+        if (parts.Length == 8 && parts[6] == "by" && generation > 0 && mobIndex > 0 &&
+            int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out var killer) &&
+            CoopParty.IsPlayer(killer))
+        {
+            die = new MobDie(parsedUserId, mobIndex, x, y, generation, type, killerSeat: killer);
+            return true;
+        }
         if (parts.Length == 9 && parts[6] == "kill" && generation > 0 && mobIndex > 0 &&
             int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out var seat) &&
             CoopParty.IsGuest(seat) &&
@@ -575,7 +582,8 @@ public sealed partial class NetNode
         {
             var culture = CultureInfo.InvariantCulture;
             int weaponStrike = 0;
-            int marker = parts[6].IndexOf('k');
+            int marker = parts[6].AsSpan().IndexOfAny('k', 'b');
+            bool batStun = marker >= 0 && parts[6][marker] == 'b';
             if (marker >= 0)
             {
                 if (marker is not (1 or 2) || parts[6][0] == 'x' ||
@@ -591,7 +599,7 @@ public sealed partial class NetNode
                 !double.TryParse(parts[9], NumberStyles.Float, culture, out var add)) return false;
             source = new(tier, parts[6] is "1" or "d1" or "x", bonus, extra, add,
                 ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1", ScissorSwing: scissorSwing)
-                { WeaponStrike = weaponStrike };
+                { WeaponStrike = weaponStrike, BatStun = batStun };
             if (!source.Valid) return false;
         }
         if (hasPush)

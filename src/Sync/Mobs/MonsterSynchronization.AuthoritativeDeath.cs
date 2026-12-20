@@ -32,7 +32,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             return true;
         }
 
-        private static void RememberHostDeathTombstoneLocked(Mob mob, int syncId, double x, double y, int generation)
+        private static void RememberHostDeathTombstoneLocked(Mob mob, int syncId, double x, double y, int generation,
+            int killerSeat, int weaponStrike)
         {
             if (mob == null || syncId < 0 || generation <= 0)
                 return;
@@ -48,6 +49,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             var tombstone = new HostDeathTombstone
             {
+                KillerSeat = killerSeat,
+                WeaponStrike = weaponStrike,
                 SyncId = syncId,
                 Generation = generation,
                 X = x,
@@ -135,7 +138,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 try
                 {
-                    net.SendMobDie(t.SyncId, t.X, t.Y, t.Generation, t.Type);
+                    net.SendMobDie(t.SyncId, t.X, t.Y, t.Generation, t.Type,
+                        killerSeat: t.KillerSeat, weaponStrike: t.WeaponStrike);
                 }
                 catch (Exception ex)
                 {
@@ -205,7 +209,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 var observation = UnboundDeathObservations.Remove(syncId, out var early) ? early : ObserveDeath();
                 s_pendingReplicaDeaths.Add(syncId, new(syncId, mob, WorldSync.SameRuntimeObject)
                 {
-                    Observation = observation
+                    Observation = observation,
+                    // An unreliable zero-life sample can beat the reliable
+                    // death by a retransmission. Only recent local attacks
+                    // need attribution. The replica becomes inert immediately.
+                    CreditDeadline = !observation.HasConfirmation && mob.lastAtkData?.source is Hero
+                        ? Environment.TickCount64 + 250 : 0
                 });
                 s_clientMobLifecycle.MarkDead(s_levelIdentityToken, syncId);
                 RemoveClientMobTombstoneLocked(syncId, "confirmed_death");
@@ -251,6 +260,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     }
                     // The local cinematic still walks the pair and runs both end callbacks.
                     if (PlayingMushroomIntro(mob)) continue;
+                    if (death.WaitingForCredit(Environment.TickCount64)) continue;
                     if (death.AttemptedAt == null && !death.LootPlaced && death.Observation.Loot is { } loot &&
                         mob._level.map is { } map && loot.X < map.wid && loot.Y < map.hei)
                     {

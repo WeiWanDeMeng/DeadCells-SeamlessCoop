@@ -255,6 +255,7 @@ public sealed partial class NetNode
     {
         internal HitContact Contact { get; init; }
         internal int WeaponStrike { get; init; }
+        internal bool BatStun { get; init; }
         internal bool Valid => Tier is >= 0 and <= 255 &&
             Bonus is >= -1 and <= 1000 && Extra is > 0 and <= 1000 && Add is >= 0 and <= 100000000;
     }
@@ -330,8 +331,8 @@ public sealed partial class NetNode
             Type = type ?? string.Empty;
             Despawn = despawn;
             PromotedTo = despawn && promotedTo > 0 && promotedTo != mobIndex ? promotedTo : 0;
-            KillerSeat = !despawn && weaponStrike > 0 && CoopParty.IsGuest(killerSeat) ? killerSeat : 0;
-            WeaponStrike = KillerSeat != 0 ? weaponStrike : 0;
+            KillerSeat = !despawn && CoopParty.IsPlayer(killerSeat) ? killerSeat : 0;
+            WeaponStrike = CoopParty.IsGuest(KillerSeat) && weaponStrike > 0 ? weaponStrike : 0;
         }
     }
 
@@ -447,6 +448,10 @@ public sealed partial class NetNode
 
     public readonly struct ExitReadyState
     {
+        // The Bank is unique per transition. Its moving chest is addressed by
+        // this out-of-map cell for both readiness and the host's commit.
+        internal static readonly (int X, int Y) BankVoteCell = (-2, -2);
+
         public readonly int UserId;
         public readonly long Sequence;
         public readonly int DoorCx;

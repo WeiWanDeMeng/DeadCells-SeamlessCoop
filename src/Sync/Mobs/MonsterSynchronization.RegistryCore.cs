@@ -560,8 +560,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             s_lastHostActiveReliableKeyframeToken = 0;
             s_lastHostBossReliableKeyframeFrame = -99999.0;
             s_lastHostBossReliableKeyframeToken = 0;
-            s_ghostHitMissBySyncId.Clear();
-            s_ghostHitMissGeneration = 0;
+            IssuedHostMobs.Clear();
+            IssuedHostIds.Clear();
             // Sync ids are re-issued per level, so a retained rate-limit entry would suppress the
             // first reconcile for an unrelated mob in the new level.
             s_lastHitReconcileTicksBySyncId.Clear();
@@ -626,7 +626,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             s_dieVictimDedupScratch.Clear();
             s_usedTrackedMobsScratch.Clear();
             s_latestPacketSyncIdsScratch.Clear();
-            s_ghostDespawnEchoScratch.Clear();
             s_hostDeathTombstoneScratch.Clear();
             s_hostDeathTombstoneStateScratch.Clear();
             s_hostDeathTombstoneRemoveScratch.Clear();
@@ -1407,16 +1406,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (LobbySession.NetRef?.IsHost != true)
                     return false;
 
-                if (nextRuntimeSyncId < 1)
-                    nextRuntimeSyncId = 1;
-                syncId = nextRuntimeSyncId++;
+                // An onDie effect or a late dirty notification can still run
+                // after unregister. Never give a finished actor a second ID.
+                if (mob.onDieDone && !BossSyncHelpers.IsBossMob(mob))
+                    return false;
+
+                syncId = IdForHostRegistrationLocked(mob);
                 // First contact or visibility can allocate an ID before registerEntity
                 // sees the fully initialized mob. Always publish that ID to the party.
                 MarkHostMobRegistryDirtyForRuntimeSpawnLocked(syncId);
                 RememberUnboundSpawnLocked(mob);
                 MobToId[mob] = syncId;
                 IdToMob[syncId] = mob;
-                StampHostBossNetIdLocked(mob, syncId);
+                RememberHostMobIdentityLocked(mob, syncId);
                 s_pendingSpawnHealth.Enqueue((syncId, mob));
                 // Dynamic/runtime-spawned mobs must be in the canonical tracked list immediately;
                 // otherwise the first dirty packet creates an IdToMob entry that is rejected as

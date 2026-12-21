@@ -323,7 +323,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                             previousTarget,
                             state.X,
                             state.Y,
-                            state.AnimPayload);
+                            state.AnimPayload,
+                            state.Time,
+                            state.Dx);
                     var forceVerticalPositionSnap =
                         (hasPreviousTarget && previousTarget.ForceVerticalPositionSnap && !previousTarget.ForcePositionSnap) ||
                         ShouldForceClientMobVerticalPositionSnap(
@@ -434,7 +436,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                                 previousTarget,
                                 move.X,
                                 move.Y,
-                                snapAnimation);
+                                snapAnimation,
+                                move.Time,
+                                move.Dx);
                         var forceVerticalPositionSnap =
                             (previousTarget.ForceVerticalPositionSnap && !previousTarget.ForcePositionSnap) ||
                             ShouldForceClientMobVerticalPositionSnap(
@@ -472,7 +476,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             ClientMobState previousTarget,
             double targetX,
             double targetY,
-            string? animPayload)
+            string? animPayload,
+            double frame,
+            double hostDx)
         {
             if (!TryGetClientMobSnapSource(
                     mob,
@@ -486,7 +492,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return false;
             }
 
-            return ShouldTreatMobMoveAsTeleport(sourceX, sourceY, targetX, targetY, animPayload);
+            if (!ShouldTreatMobMoveAsTeleport(sourceX, sourceY, targetX, targetY, animPayload)) return false;
+            var gapX = targetX - sourceX;
+            var gapY = targetY - sourceY;
+            if (!hasPreviousTarget || IsTeleportLikeAnimPayload(animPayload) || BossSyncHelpers.IsBossMob(mob) ||
+                gapX * gapX + gapY * gapY >= ClientTeleportUnlabelledMagnitudeSnapDistancePx * ClientTeleportUnlabelledMagnitudeSnapDistancePx)
+                return true;
+
+            // A replica still catching up can be four tiles behind even if
+            // the host only walked a few pixels since its previous sample.
+            // Compare host positions and clocks, never accumulated render lag.
+            return ShouldTreatMobMoveAsTeleport(previousTarget.X, previousTarget.Y, targetX, targetY, animPayload) &&
+                !MobPlacement.MatchesTravel(targetX - previousTarget.X, frame - previousTarget.Time,
+                    previousTarget.Dx, hostDx);
         }
 
         private static bool ShouldForceClientMobVerticalPositionSnap(
@@ -699,6 +717,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (sameMob &&
                     clientLastAppliedHostAffectPayloadBySyncId.TryGetValue(mobSyncId, out var lastApplied) &&
                     string.Equals(lastApplied, safePayload, StringComparison.Ordinal) &&
+                    !ControlPreviews.TryGetValue(mob, out _) &&
+                    !NetNode.MobControl.HasTimer(safePayload) &&
                     // A delayed flight callback can finish after the return snapshot.
                     !(mob is dc.en.mob.boss.DookuBeast { isOnBg: true } &&
                       safePayload.Contains(BeastForeground, StringComparison.Ordinal)))
@@ -716,6 +736,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (BossSyncHelpers.IsBossMob(mob))
                 {
                     BossStateSync.ApplyBossStateFromPayload(mob, safePayload);
+                    ApplyBossCombatMarkers(mob, safePayload);
                     // A hidden but already active boss may not get preUpdate
                     // until it reaches the player's camera again.
                     if (mob is dc.en.mob.Boss replica && mob.isOutOfGame && IsInitializedArenaActor(mob))
@@ -751,13 +772,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
 
             var desired = ParseAffectStatePayload(payload);
-            PruneMissingSyncedAffects(mob, desired);
+            int pending = PendingControl(mob, desired);
+            PruneMissingSyncedAffects(mob, desired, pending);
 
             foreach (var affectId in desired)
-                ApplySyncedAffectPresence(mob, affectId);
+                if (affectId != pending && !ApplyControlTime(mob, affectId, payload))
+                    ApplySyncedAffectPresence(mob, affectId);
         }
 
-        private static void PruneMissingSyncedAffects(Mob mob, HashSet<int> desired)
+        private static void PruneMissingSyncedAffects(Mob mob, HashSet<int> desired, int pending)
         {
             if (mob == null || mob.destroyed)
                 return;
@@ -771,7 +794,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 for (int i = 0; i < affects.length; i++)
                 {
-                    if (i == HuntMark || desired.Contains(i))
+                    if (i == HuntMark || i == pending || desired.Contains(i))
                         continue;
                     if (TryGetDynLength(affects.getDyn(i)) <= 0)
                         continue;
@@ -793,11 +816,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 try
                 {
                     var id = staleAffectIds[i];
-                    // Fire, poison and bleeding stack per application. A guest's
+                    // Preserve guest fire, bleeding, poison and shock. A guest's
                     // timed stacks report their own ticks via MOBHIT. The host's
                     // presence snapshot only describes the zero-damage marker
                     // created below, even if the two players hit the same mob.
-                    if (id is 88 or 89 or 90 && mob.getHighestAffectValue(id) > 0)
+                    if (NetNode.ElementalHit.Supports(id) && mob.getHighestAffectValue(id) > 0)
                     {
                         if (mob.getAffect(id, 0.0) is { } marker)
                             mob.removeAffects(marker);
@@ -950,11 +973,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (!ShouldAcceptPacketGenerationLocked(attack.Generation, ref rejectedCount, ref rejectedGeneration))
                         continue;
                     if (s_clientMobLifecycle.IsDead(attack.Generation, attack.Index)) continue;
-                    mob = ResolveTrackedMobForIncomingAttackLocked(attack);
+                    mob = ResolveCueTargetLocked(attack);
                     // Dormant client tombstone: the host is pushing an attack for a sync id whose
                     // local replica was removed without a confirmed death. Recreate it so the attack
                     // has a target to apply to instead of being buffered/dropped.
-                    if (mob == null &&
+                    if (mob == null && attack.SkillId != EnemyWarning.Cue &&
                         TryRecoverTombstonedSyncIdLocked(attack.Index, attack.Type, attack.X, attack.Y, out var attackRecovered) &&
                         attackRecovered != null)
                     {
@@ -1006,9 +1029,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (clientPendingBossAttacks.Count >= ClientPendingBossAttackLimit)
                     clientPendingBossAttacks.RemoveAt(0);
 
-                clientPendingBossAttacks.Add(new PendingClientBossAttack(
-                    attack,
-                    GetCurrentFrame(null) + ClientPendingBossAttackRetryFrames));
+                var lifetime = attack.SkillId == EnemyWarning.Cue ? EnemyWarning.RetryFrames : ClientPendingBossAttackRetryFrames;
+                clientPendingBossAttacks.Add(new PendingClientBossAttack(attack, GetCurrentFrame(null) + lifetime));
             }
         }
 
@@ -1030,7 +1052,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         continue;
                     }
 
-                    var mob = ResolveTrackedMobForIncomingAttackLocked(pending.Attack);
+                    var mob = ResolveCueTargetLocked(pending.Attack);
                     if (mob == null)
                         continue;
 
@@ -1095,6 +1117,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                     if (!draw.IsOutOfGame && RequestRetiredMobDeathLocked(draw.MobIndex, draw.Generation)) continue;
                     var mob = ResolveTrackedMobBySyncIdLocked(draw.MobIndex);
+                    if (!draw.IsOutOfGame && mob is not { destroyed: false })
+                        mob = RecoverMissingHostMobLocked(draw.MobIndex, draw.Generation);
                     if (mob == null)
                         continue;
 
@@ -1135,6 +1159,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 OwnsOutro(mob) || clientCompletedAuthoritativeBossDeaths.Contains(mob) || string.IsNullOrWhiteSpace(skillId))
                 return;
 
+            if (skillId == EnemyWarning.Cue)
+            {
+                ReceiveAttackWarning(mob, attack);
+                return;
+            }
             if (skillId == ContactChange)
             {
                 ReceiveContactChange(mob, attack);
@@ -2292,6 +2321,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static Mob? ResolveMobFromHitLocked(NetNode.MobHit hit, bool isHost)
         {
             var registryMob = ResolveMobBySyncIdLocked(hit.MobIndex);
+            if (registryMob == null && isHost)
+                registryMob = RecoverMissingHostMobLocked(hit.MobIndex, hit.Generation, hit.Room);
             if (isHost && registryMob != null && hit.Room != MobRoom(registryMob._level))
                 return null;
             // A reliable HP result can arrive after an unreliable teleport. On a
@@ -2359,56 +2390,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 registryMob != null ? BuildMobStateTypeSignature(registryMob) : string.Empty,
                 missReason);
 
-            // Host-side recovery: if the sync-id dictionary was pruned but the actual mob is
-            // still alive in the current level, rebind by type + nearby position. This keeps
-            // client kills authoritative without reviving a host-only ghost mob later.
-            if (registryMob == null &&
-                TryResolveHostMissingHitMobLocked(hit, out var fallbackMob, out var candidateCount) &&
-                fallbackMob != null)
-            {
-                TryRebindTrackedMobSyncIdLocked(fallbackMob, hit.MobIndex);
-                MobSyncTrace.LogFallbackMatchResolved(
-                    "hit_missing_sync_id",
-                    hit.MobIndex,
-                    hit.Type ?? string.Empty,
-                    hit.X,
-                    hit.Y,
-                    candidateCount,
-                    rebound: true);
-                return fallbackMob;
-            }
-
-            // Only unresolved missing_sync_id feeds the ghost despawn echo: the host tracks NO mob
-            // and cannot find a live local candidate, so the client's same-generation mob at this
-            // syncId can only be stale. (type_mismatch means the host DOES have a mob there —
-            // echoing a death then could kill a legitimate mob.)
-            if (registryMob == null)
-            {
-                // A dormant client tombstone means the host still owns this sync id and is pushing
-                // hits for it. Recreate the replica from the hit's own identity instead of letting
-                // missing_sync_id silently drop the damage forever.
-                if (TryRecoverTombstonedSyncIdLocked(
-                        hit.MobIndex,
-                        hit.Type,
-                        hit.X,
-                        hit.Y,
-                        out var tombstoneHitMob) &&
-                    tombstoneHitMob != null)
-                {
-                    // The replica is bound to the sync id, so the incoming hit now resolves to it.
-                    return tombstoneHitMob;
-                }
-
-                // The id is tombstoned (recovery still cooling down or creation pending). It is NOT
-                // a ghost the host has abandoned — skip the death echo or the client would spook
-                // itself into despawning the very mob the host is still fighting.
-                if (HasClientMobTombstoneLocked(hit.MobIndex))
-                    return null;
-
-                RecordGhostHitMissLocked(hit);
-            }
-            else
+            if (registryMob != null)
                 RequestAuthoritativeHitReconcileLocked(registryMob, hit.MobIndex, "type_and_position_mismatch");
+            else if (!isHost && TryRecoverTombstonedSyncIdLocked(
+                         hit.MobIndex, hit.Type, hit.X, hit.Y, out var recovered))
+                return recovered;
 
             return null;
         }
@@ -2418,14 +2404,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         /// Republish that mob's authoritative state so the client's mapping (position, type
         /// signature, HP) is repaired and its next hit resolves.
         /// </summary>
-        /// <remarks>
-        /// This is the missing half of the ghost-despawn echo. That echo covers "the host has
-        /// nothing at this id, kill the client's ghost"; this covers "the host DOES have something,
-        /// but the client's picture of it is stale". Without it, an unresolvable hit was a pure
-        /// dead end and the mismatch persisted for the lifetime of the mob, which is what turns a
-        /// transient desync into a permanently unkillable enemy. Rate-limited per sync id so a
-        /// client spamming hits on a genuinely wrong id cannot amplify into a packet storm.
-        /// </remarks>
         private static void RequestAuthoritativeHitReconcileLocked(Mob? mob, int syncId, string reason)
         {
             if (mob == null || syncId < 0)
@@ -2448,218 +2426,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 "[MobSync] host hit reconcile syncId={SyncId} reason={Reason}: republishing authoritative state",
                 syncId,
                 reason);
-        }
-
-        private static bool TryResolveHostMissingHitMobLocked(NetNode.MobHit hit, out Mob? uniqueMob, out int candidateCount)
-        {
-            uniqueMob = null;
-            candidateCount = 0;
-
-            if (!IsHost(LobbySession.NetRef))
-                return false;
-            // Fence retired/sentinel ids. Rebinding onto 0 (or an id the host never issued) is what
-            // reintroduced Spinner/Worm/Hurler ownership under syncId=0 on PrisonCourtyard.
-            if (hit.MobIndex <= 0 || hit.MobIndex >= nextRuntimeSyncId)
-                return false;
-            if (string.IsNullOrWhiteSpace(hit.Type))
-                return false;
-            if (!double.IsFinite(hit.X) || !double.IsFinite(hit.Y))
-                return false;
-
-            var level = LevelForMobRoom(hit.Room);
-            var entities = level?.entities;
-            if (entities == null || entities.length <= 0)
-                return false;
-
-            var maxDistanceSq = MobHitMissingSyncIdRebindDistancePx * MobHitMissingSyncIdRebindDistancePx;
-            var bestDistanceSq = double.MaxValue;
-            var secondBestDistanceSq = double.MaxValue;
-            var bestCellExact = false;
-            var secondBestCellExact = false;
-            Mob? bestMob = null;
-            QuantizeWorldPositionToCells(hit.X, hit.Y, out var hitCx, out var hitCy);
-
-            for (int i = 0; i < entities.length; i++)
-            {
-                if (entities.getDyn(i) is not Mob mob)
-                    continue;
-                if (!IsStateRebindCandidateLocked(mob))
-                    continue;
-                if (!DoesMobMatchStateType(mob, hit.Type))
-                    continue;
-
-                // Do not steal a HEALTHY sync id bound to another living mob: that is a host
-                // wrapper duplicate of this enemy, still alive under its own id. This fallback
-                // only reclaims mobs that are alive locally but lost/unbound in the host registry —
-                // including a mob whose reverse mapping points at an id with no (or a stale)
-                // forward entry, which is orphaned garbage and safe to rebind.
-                if (MobToId.TryGetValue(mob, out var existingSyncId) && existingSyncId != hit.MobIndex)
-                {
-                    if (IdToMob.TryGetValue(existingSyncId, out var forwardMob) &&
-                        ReferenceEquals(forwardMob, mob))
-                        continue;
-                }
-
-                double dx;
-                double dy;
-                try
-                {
-                    dx = GetWorldX(mob) - hit.X;
-                    dy = GetWorldY(mob) - hit.Y;
-                }
-                catch
-                {
-                    continue;
-                }
-
-                if (!double.IsFinite(dx) || !double.IsFinite(dy))
-                    continue;
-
-                var distanceSq = dx * dx + dy * dy;
-                if (distanceSq > maxDistanceSq)
-                    continue;
-
-                GetMobWorldCells(mob, out var mobCx, out var mobCy);
-                var cellExact = mobCx == hitCx && mobCy == hitCy;
-
-                candidateCount++;
-                var prefer = bestMob == null ||
-                             (cellExact && !bestCellExact) ||
-                             (cellExact == bestCellExact && distanceSq < bestDistanceSq);
-                if (prefer)
-                {
-                    if (bestMob != null)
-                    {
-                        secondBestDistanceSq = bestDistanceSq;
-                        secondBestCellExact = bestCellExact;
-                    }
-                    bestDistanceSq = distanceSq;
-                    bestCellExact = cellExact;
-                    bestMob = mob;
-                }
-                else if (cellExact == bestCellExact && distanceSq < secondBestDistanceSq)
-                {
-                    secondBestDistanceSq = distanceSq;
-                    secondBestCellExact = cellExact;
-                }
-            }
-
-            if (bestMob == null || candidateCount <= 0)
-                return false;
-
-            if (candidateCount > 1 &&
-                secondBestDistanceSq < double.MaxValue &&
-                secondBestCellExact == bestCellExact &&
-                System.Math.Sqrt(secondBestDistanceSq) - System.Math.Sqrt(bestDistanceSq) < MobFallbackMinimumScoreGap)
-            {
-                lock (Sync)
-                {
-                    var currentFrame = (int)GetCurrentFrame(null);
-                    if (currentFrame - s_lastAmbiguousFallbackLogFrame >= AmbiguousFallbackLogCooldownFrames)
-                    {
-                        MobSyncTrace.LogAmbiguousMatchRejected(
-                            "hit_missing_sync_id",
-                            hit.MobIndex,
-                            hit.Type ?? string.Empty,
-                            hit.X,
-                            hit.Y,
-                            candidateCount);
-                        s_lastAmbiguousFallbackLogFrame = currentFrame;
-                    }
-                }
-                return false;
-            }
-
-            uniqueMob = bestMob;
-            return true;
-        }
-
-        /// <summary>
-        /// Called under <c>Sync</c>. Counts missing_sync_id hits per syncId; once the same syncId
-        /// has missed at least <see cref="GhostHitMissMinCount"/> times spanning at least
-        /// <see cref="GhostHitMissMinSeconds"/>, queues a life=0 state echo (rate-limited per
-        /// syncId). Late hits on freshly killed mobs produce only 1-2 misses and never trigger.
-        /// </summary>
-        private static void RecordGhostHitMissLocked(NetNode.MobHit hit)
-        {
-            // Never ghost-echo NetId 0 / negative: 0 is reserved and re-echoing it is what
-            // re-seeded the courtyard syncId=0 type thrash after the real owner was gone.
-            if (hit.MobIndex <= 0)
-                return;
-
-            if (s_ghostHitMissGeneration != hit.Generation)
-            {
-                s_ghostHitMissBySyncId.Clear();
-                s_ghostHitMissGeneration = hit.Generation;
-            }
-
-            var now = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (!s_ghostHitMissBySyncId.TryGetValue(hit.MobIndex, out var record))
-            {
-                record = new GhostHitMissRecord { FirstMissTicks = now };
-                s_ghostHitMissBySyncId[hit.MobIndex] = record;
-            }
-
-            record.Count++;
-            if (record.Count < GhostHitMissMinCount)
-                return;
-            if (now - record.FirstMissTicks < (long)(System.Diagnostics.Stopwatch.Frequency * GhostHitMissMinSeconds))
-                return;
-            if (record.LastEchoTicks != 0 &&
-                now - record.LastEchoTicks < (long)(System.Diagnostics.Stopwatch.Frequency * GhostHitEchoMinIntervalSeconds))
-                return;
-
-            record.LastEchoTicks = now;
-            s_ghostDespawnEchoScratch.Add(new NetNode.MobStateSnapshot(
-                hit.MobIndex,
-                hit.X,
-                hit.Y,
-                0,
-                0,
-                0,
-                string.Empty,
-                hit.Type ?? string.Empty,
-                string.Empty,
-                hit.Generation));
-        }
-
-        /// <summary>
-        /// Sends queued ghost despawn echoes. Host only; discards silently on client role.
-        /// </summary>
-        private static void FlushGhostDespawnEchoes(NetNode? net, bool isHost)
-        {
-            List<NetNode.MobStateSnapshot>? toSend = null;
-            lock (Sync)
-            {
-                if (s_ghostDespawnEchoScratch.Count == 0)
-                    return;
-
-                if (!isHost || net == null || !net.IsAlive)
-                {
-                    s_ghostDespawnEchoScratch.Clear();
-                    return;
-                }
-
-                toSend = new List<NetNode.MobStateSnapshot>(s_ghostDespawnEchoScratch);
-                s_ghostDespawnEchoScratch.Clear();
-            }
-
-            for (int i = 0; i < toSend.Count; i++)
-            {
-                Log.Warning(
-                    "[MobSync] ghost mob despawn echo syncId={SyncId} type={Type}",
-                    toSend[i].Index,
-                    toSend[i].Type);
-            }
-
-            try
-            {
-                net!.SendMobStates(toSend);
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "[MobsSync] Ghost despawn echo send failed");
-            }
         }
 
         private static bool MobHitRegistryTypeMatchesLocked(Mob? registryMob, NetNode.MobHit hit)

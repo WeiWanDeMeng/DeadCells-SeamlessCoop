@@ -99,7 +99,13 @@ public partial class MobsSynchronization
         Hook_Mob.onAffectChange += (orig, mob, affect, active) =>
         {
             using var scene = new CombatSceneScope(mob);
-            orig(mob, affect, active);
+            if (!active && affect == 23 && IsLocalControlAction() && IsSyncMob(mob))
+                PreviewControl(mob, affect, false);
+            // A thaw can itself stun or slow the mob. Do not report these
+            // automatic secondary effects as a second player attack.
+            _changingAffect++;
+            try { orig(mob, affect, active); }
+            finally { _changingAffect--; }
         };
         // Spikes test the global cinematic before constructing an attack.
         // Skull's wall directly applies stun and knockback even on a miss.

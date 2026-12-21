@@ -68,9 +68,15 @@ public partial class MobsSynchronization
     private static bool QueueWeaponHit(NetNode net, Mob target, int id, int generation,
         ClientHitIntent hit, AttackData attack)
     {
-        if (_strikingWeapon is not { } weapon || !WorldSync.SameRuntimeObject(weapon, attack.sourceWeapon) ||
+        if (_strikingWeapon is not { } weapon ||
             !attack.isSuccess() || !ReferenceEquals(net, WorldSession) ||
             !TryGetCurrentLevelIdentityToken(out var current) || generation != current) return false;
+        if (hit.Source.Element.Id == NetNode.ElementalHit.Burst)
+        {
+            (_weaponHits ??= []).Add(new(target, id, hit, default));
+            return true;
+        }
+        if (!WorldSync.SameRuntimeObject(weapon, attack.sourceWeapon)) return false;
         // A grounded follow-up still carries Comb's three-second affect,
         // even when vanilla deliberately doesn't launch the target again.
         var kind = weapon is Comb ? PushKind.Comb : PushKind.Normal;
@@ -82,7 +88,8 @@ public partial class MobsSynchronization
     {
         if (_weaponHits is not { } hits || suppressMobHitSendDepth != 0) return -1;
         for (int i = hits.Count - 1; i >= 0; --i)
-            if (WorldSync.SameRuntimeObject(target, hits[i].Target)) return i;
+            if (!hits[i].Intent.Control.Valid && hits[i].Intent.Source.Element.Id != NetNode.ElementalHit.Burst &&
+                WorldSync.SameRuntimeObject(target, hits[i].Target)) return i;
         return -1;
     }
 

@@ -16,17 +16,33 @@ internal sealed class MovementOrder
     private int _last;
     private NetNode.MobAttack? _pending;
     private long _deadline;
+    private NetNode.MobAttack? _arrival;
+    private long _arrivalUntil;
 
-    internal bool Accept(NetNode.MobAttack cue, long now, int waitMs)
+    internal bool Accept(NetNode.MobAttack cue, long now, int waitMs, bool teleport = false)
     {
         if (cue.AttackSeq > 0 && cue.AttackSeq <= _last) return false;
         if (cue.AttackSeq > 0) _last = cue.AttackSeq;
+        _arrival = teleport ? cue : null;
+        _arrivalUntil = now + 300;
         _pending = waitMs > 0 ? cue : null;
         _deadline = now + waitMs;
         return waitMs == 0;
     }
 
     internal bool Pending => _pending.HasValue;
+    internal bool HasArrival => _arrival.HasValue;
+
+    // A short blink can lack a teleport animation. Wait for its actual
+    // destination sample rather than snapping back to a pre-blink position.
+    internal bool TakeArrival(double x, double y, long now, int id, int generation)
+    {
+        if (_arrival is not { } cue) return false;
+        bool current = now <= _arrivalUntil && id == cue.Index && generation == cue.Generation;
+        if (current && (Math.Abs(cue.X - x) > MobFoot.Cell || Math.Abs(cue.Y - y) > MobFoot.Cell)) return false;
+        _arrival = null;
+        return current;
+    }
 
     internal NetNode.MobAttack? Take(long now, int id, int generation)
     {
@@ -198,7 +214,9 @@ public partial class MobsSynchronization
                 if (mob is not OrbLauncher && packet.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal))
                     wait = 220;
             }
-            if (!order.Accept(cue, Environment.TickCount64, wait)) return true;
+            bool teleport = action != "teleportJump" && mob is not Golem && IsHostMovement(mob, action) &&
+                !packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal);
+            if (!order.Accept(cue, Environment.TickCount64, wait, teleport)) return true;
         }
         if (mob is dc.en.mob.boss.giant.HandBase fist && IsGiantImpact(packet))
         {

@@ -40,6 +40,9 @@ internal static class RemoteWeaponReplay
         // The native controllers place persistent or ticking areas directly
         // on the level, even when every individual strike misses.
         "Burner", "FlameThrower", "OilSword", "Freeze", "LightningWhip",
+        // A detached cloud or patch of fire later attributes its ticks to
+        // Game.hero on each machine, after the visual replay has ended.
+        "AlchemicGun", "ThrowingTorch",
         "GoldDigger", "GoldDiggerEvolved", // fixedUpdate replaces the item in the owner's inventory
         "BehemothHammer" // Flint's item id, before the powered-feedback check
     };

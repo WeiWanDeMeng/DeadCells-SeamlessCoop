@@ -253,6 +253,7 @@ public sealed partial class NetNode
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
         bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
+        internal ElementalHit Element { get; init; }
         internal HitContact Contact { get; init; }
         internal int WeaponStrike { get; init; }
         internal bool BatStun { get; init; }
@@ -277,6 +278,7 @@ public sealed partial class NetNode
 
     public readonly struct MobHit
     {
+        internal MobControl Control { get; init; }
         internal long HealthOrder { get; init; }
         internal int HostMaxLife { get; init; }
         public readonly int UserId;

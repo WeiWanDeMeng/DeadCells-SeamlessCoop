@@ -435,6 +435,18 @@ public partial class MobsSynchronization
         TryResolveClientDirectPlayerCombatTarget(mob, attackerId, out var sender);
         var hit = AttackUtils.Class.createFromHero(source.ExtraDamage ? null : sender, damage, null);
         if (source.ExtraDamage) hit.dmgType = new dc.DamageType.ExtraDamage();
+        else if (source.Element.Valid)
+        {
+            hit.dmgType = source.Element.Id switch
+            {
+                NetNode.ElementalHit.Fire => new dc.DamageType.Fire(),
+                NetNode.ElementalHit.Bleed => new dc.DamageType.Bleed(),
+                NetNode.ElementalHit.Burst => new dc.DamageType.BleedExplosion(),
+                NetNode.ElementalHit.Poison => new dc.DamageType.Poison(),
+                NetNode.ElementalHit.Shock => new dc.DamageType.Electricity(),
+                _ => hit.dmgType
+            };
+        }
         if (HasDirectionalReaction(mob)) hit.addTag(ignoreBlock);
         if (source.Valid)
         {
@@ -444,6 +456,8 @@ public partial class MobsSynchronization
             hit.useHeroScaling = source.HeroScaling;
         }
         ResolveGuestImpact(hit, mob, perks, source, attackerId);
+        if (source.Element.Id == NetNode.ElementalHit.Burst || source.Element.Frames > 0 && hit.isSuccess())
+            ShowGuestElement(mob, source.Element, attackerId);
         ApplyWeaponPush(mob, hit, source.Push);
     }
 

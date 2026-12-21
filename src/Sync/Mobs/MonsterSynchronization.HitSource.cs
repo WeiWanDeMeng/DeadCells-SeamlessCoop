@@ -3,6 +3,7 @@ using dc.tool.atk;
 using dc.tool.atk.atkSources;
 using dc.tool.atk.atkTargets;
 using SeamlessCoop.Ghost;
+using Element = NetNode.ElementalHit;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
@@ -21,6 +22,11 @@ public partial class MobsSynchronization
 
     [ThreadStatic] private static Roll _roll;
     [ThreadStatic] private static Mob? _extraTarget;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mob, NetNode.GuestBleeds> Bleeds = new();
+
+    private static bool IsLocalBleedBurst(AttackData attack, Mob mob) =>
+        _applyingBleed != null && attack.dmgType is dc.DamageType.BleedExplosion &&
+        attack.source == null && WorldSync.SameRuntimeObject(_applyingBleed, mob);
 
     // Initiative, Scheme and similar effects create a separate, source-less
     // ExtraDamage hit inside the wielding hero's callback. Do not attribute
@@ -49,8 +55,53 @@ public partial class MobsSynchronization
         var rolled = attack.rawFinalDmg / divisor;
         if (rolled <= 0 || !double.IsFinite(rolled)) return false;
         power = rolled;
-        source = stats;
+        source = stats with { Element = ReadElement(attack, mob) };
         return true;
+    }
+
+    private static Element ReadElement(AttackData attack, Mob mob)
+    {
+        int id = attack.dmgType switch
+        {
+            dc.DamageType.Fire => Element.Fire,
+            dc.DamageType.Bleed => Element.Bleed,
+            dc.DamageType.Poison => Element.Poison,
+            dc.DamageType.Electricity => Element.Shock,
+            _ => 0
+        };
+        if (id == 0) return IsLocalBleedBurst(attack, mob) ? new(Element.Burst, 0) : default;
+        double time = mob.hasAffect(id) && mob.getHighestAffectValue(id) > 0
+            ? mob.getHighestAffectDurationS(id) : 0;
+        return new(id, time is > 0 and <= 20 ? (int)System.Math.Ceiling(60 * time) : 0);
+    }
+
+    // The real stack continues ticking on the originating player. Expose
+    // its remaining time for teammates' conditional bonuses and FX without
+    // stacking damage or extending another player's real stack.
+    private static void ShowGuestElement(Mob mob, Element element, int attacker)
+    {
+        if (!element.Valid || mob.destroyed || mob.onDieDone || mob.life <= 0 ||
+            mob._level?.fx == null || mob.cd?.fastCheck == null || !IsSyncMob(mob) ||
+            IsBossOwnedTransientPart(mob) || StoryActorProtected(mob) || KeeperChangingPhase(mob)) return;
+        if (element.Id is Element.Burst or Element.Bleed)
+        {
+            int remaining = Bleeds.GetOrCreateValue(mob).Update(attacker, GetCurrentFrame(mob), element.Frames);
+            if (remaining == 0)
+            {
+                if (mob.hasAffect(Element.Bleed) && mob.getHighestAffectValue(Element.Bleed) <= 0 &&
+                    mob.getAffect(Element.Bleed, null) is { } display) mob.removeAffects(display);
+                return;
+            }
+            element = new(Element.Bleed, remaining);
+        }
+        if (mob.hasAffect(element.Id))
+        {
+            if (mob.getHighestAffectValue(element.Id) <= 0 && mob.getAffect(element.Id, null) is { } marker)
+                marker.t = element.Id == Element.Bleed ? element.Frames : System.Math.Max(marker.t, element.Frames);
+            return;
+        }
+        double zero = 0;
+        mob.setAffectS(element.Id, element.Frames / 60.0, ref zero, true);
     }
 
     private static void InstallHitSourceHooks()
@@ -59,7 +110,8 @@ public partial class MobsSynchronization
         {
             var reduction = orig(target, attack);
             if (WorldSession is { IsHost: false } && target.parent is Mob mob &&
-                (attack.source is Hero || IsCompanion(attack.source)))
+                (attack.source is Hero || IsCompanion(attack.source) || IsPlayerDevice(attack.source) ||
+                 IsLocalBleedBurst(attack, mob)))
                 _roll = new() { Attack = attack, Target = mob, Reduction = reduction, Extra = 1 };
             return reduction;
         };

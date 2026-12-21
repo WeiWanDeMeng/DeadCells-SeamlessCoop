@@ -98,6 +98,7 @@ internal static class WeaponCamera
         Hook_MedusaHeadBullet.trigger += (orig, head) =>
         {
             using var impact = new Impact(KingWeaponSupport.IsKingWeapon(head.weapon));
+            using var contact = new WeaponContact(head.weapon);
             orig(head);
         };
 

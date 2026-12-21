@@ -385,7 +385,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 maxLife,
                 snapshotAnimPayload,
                 snapshotMobType,
-                snapshotStatePayload,
+                WithControlTimes(mob, snapshotStatePayload),
                 identityToken,
                 ft,
                 dx,

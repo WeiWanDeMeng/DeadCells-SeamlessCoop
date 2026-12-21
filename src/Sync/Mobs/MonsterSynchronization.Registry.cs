@@ -55,11 +55,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 s_unannouncedHostMobIds.Add(netId);
                 MobToId[mob] = netId;
                 IdToMob[netId] = mob;
-                StampHostBossNetIdLocked(mob, netId);
+                RememberHostMobIdentityLocked(mob, netId);
             }
         }
 
-        private static void StampHostBossNetIdLocked(Mob mob, int netId)
+        private static void RememberHostMobIdentityLocked(Mob mob, int netId)
         {
             if (mob == null || netId < 0)
                 return;
@@ -67,7 +67,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             try
             {
                 if (!BossSyncHelpers.IsBossMob(mob))
+                {
+                    if (!IsBossOwnedTransientPart(mob))
+                    {
+                        IssuedHostMobs[netId] = new(mob);
+                        IssuedHostIds.AddOrUpdate(mob, new(netId));
+                    }
                     return;
+                }
             }
             catch
             {

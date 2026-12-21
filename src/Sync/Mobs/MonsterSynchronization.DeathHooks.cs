@@ -31,6 +31,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
     {
         private static void Hook_Mob_onDie(Hook_Mob.orig_onDie orig, Mob self)
         {
+            // Native Mob.onDie increments UserStats before it inspects
+            // onDieDone. A completed actor may already be destroyed, so
+            // check before IsSyncMob excludes it from the live registry.
+            if (self is { onDieDone: true } && WorldSession != null &&
+                MultiplayerSettingsStorage.EnableMobsSync && IsSyncMobByType(self) &&
+                !IsLocalEncounter(self) && !BossSyncHelpers.IsBossMob(self)) return;
+
             if (OwnsOutro(self) && IsClient(LobbySession.NetRef) && authoritativeClientMobDieDepth == 0)
             {
                 // Called from the local script's last keyframe, including a delayed dialogue.
@@ -49,8 +56,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var authoritativeClientDeath = false;
             var credit = DeathCredit.Personal;
             int killer = 0;
-            if (self != null && IsClient(LobbySession.NetRef) &&
-                System.Threading.Volatile.Read(ref authoritativeClientMobDieDepth) > 0 &&
+            if (self != null && IsClient(LobbySession.NetRef) && IsClientDeathOwner(self) &&
                 TryGetMobSyncId(self, out lifecycleNetId) &&
                 TryGetCurrentLevelIdentityToken(out lifecycleGeneration))
             {
@@ -77,6 +83,18 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
+            if (self != null && LobbySession.NetRef is { IsAlive: true } sessionNet && IsSyncMob(self))
+            {
+                if (IsClient(sessionNet) && !IsClientDeathOwner(self))
+                {
+                    if (IsPendingReplicaDeath(self)) return;
+                    MarkSuppressedClientMobDie(self);
+                    if (self.life <= 0)
+                        self.life = GetClientAuthoritativeLifeFallback(self, 1);
+                    return;
+                }
+            }
+
             var shouldSendDie = false;
             var dieSyncId = -1;
             var dieX = 0.0;
@@ -84,33 +102,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var dieType = string.Empty;
             NetNode? dieNet = null;
             NetNode.MobRegistryEntry? deathRegistration = null;
-            var isClient = false;
             var isBossDeathCandidate = false;
             if (self != null && suppressMobDieSendDepth <= 0)
             {
                 dieNet = LobbySession.NetRef;
-                isClient = IsClient(dieNet);
                 isBossDeathCandidate = BossSyncHelpers.IsBossMob(self);
-
-                // Client is not authoritative for mob death; wait for host confirmation. The
-                // authoritative depth is set only while applying a host-confirmed death, allowing
-                // vanilla onDie to run exactly once for normal mobs, elites and bosses.
-                if (isClient && IsSyncMob(self) &&
-                    System.Threading.Volatile.Read(ref authoritativeClientMobDieDepth) <= 0)
-                {
-                    if (IsPendingReplicaDeath(self)) return;
-                    MarkSuppressedClientMobDie(self);
-                    try
-                    {
-                        if (self.life <= 0)
-                            self.life = GetClientAuthoritativeLifeFallback(self, 1);
-                    }
-                    catch
-                    {
-                    }
-
-                    return;
-                }
 
                 if (dieNet != null &&
                     dieNet.IsAlive &&

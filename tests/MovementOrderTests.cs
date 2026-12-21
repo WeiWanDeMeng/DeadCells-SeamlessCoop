@@ -24,6 +24,23 @@ public class MovementOrderTests
     }
 
     [Fact]
+    public void ShortTeleportConsumesOnlyItsArrivalOnce()
+    {
+        var order = new MovementOrder();
+        Assert.True(order.Accept(Cue(10, "@oldcc:teleport"), 100, 0, teleport: true));
+        Assert.False(order.TakeArrival(745, 504, 110, 12, 7));
+        Assert.True(order.TakeArrival(803, 504, 215, 12, 7));
+        Assert.False(order.TakeArrival(803, 504, 225, 12, 7));
+        Assert.True(order.Accept(Cue(11, "@oldcc:teleport"), 250, 0, teleport: true));
+        Assert.False(order.TakeArrival(803, 504, 551, 12, 7));
+        Assert.True(order.Accept(Cue(12, "@oldcc:teleport"), 600, 0, teleport: true));
+        Assert.True(order.Accept(Cue(13, "@oldprep:anchorThrow"), 610, 0));
+        Assert.False(order.TakeArrival(803, 504, 620, 12, 7));
+        Assert.True(order.Accept(Cue(14, "@oldcc:teleport"), 630, 0, teleport: true));
+        Assert.False(order.TakeArrival(803, 504, 640, 12, 8));
+    }
+
+    [Fact]
     public void ReleaseSupersedesWindupAndCannotReplayAfterLanding()
     {
         var order = new MovementOrder();

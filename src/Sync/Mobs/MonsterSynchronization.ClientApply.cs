@@ -49,7 +49,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
-            var forcePositionSnap = target.ForcePositionSnap;
+            bool arrival = MovementOrders.TryGetValue(self, out var order) && order.HasArrival &&
+                           TryGetMobSyncId(self, out int id) && TryGetCurrentLevelIdentityToken(out int generation) &&
+                           order.TakeArrival(target.X, target.Y, Environment.TickCount64, id, generation);
+            var forcePositionSnap = target.ForcePositionSnap || arrival;
             var forceVerticalPositionSnap = target.ForceVerticalPositionSnap;
 
             bool hasGravity;
@@ -181,7 +184,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 {
                     if (hasGravity)
                     {
-                        if (!PlaceGravityReplica(self, target, lerpedX, lerpedY, out landed)) return;
+                        if (!PlaceGravityReplica(self, target, lerpedX, lerpedY, out landed,
+                            followMotion: !forcePositionSnap && self is not dc.en.mob.Imp)) return;
                     }
                     else self.setPosPixel(lerpedX, lerpedY);
                 }

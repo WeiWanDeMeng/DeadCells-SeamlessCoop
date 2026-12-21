@@ -6,8 +6,10 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
     bool GuardOnly = false, NetNode.ExecutionPerks Perks = NetNode.ExecutionPerks.None,
     NetNode.HitSource Source = default)
 {
+    internal NetNode.MobControl Control { get; init; }
     internal NetNode.MobEventUpdate ToEvent(int id, int generation)
     {
+        if (Control.Valid) return new(id, X, Y, 0, [Control.Payload(Room)], Type, generation);
         var culture = System.Globalization.CultureInfo.InvariantCulture;
         var tag = GuardOnly ? "guard" : Perks == NetNode.ExecutionPerks.None
             ? null : "p" + ((byte)Perks).ToString(culture);
@@ -18,6 +20,7 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
         if (Source.ScissorSwing != 0) origin = NetNode.ScissorOrigin(Source);
         else if (Source.WeaponStrike > 0 && !Source.ExtraDamage)
             origin += (Source.BatStun ? "b" : "k") + Source.WeaponStrike.ToString(culture);
+        if (!Source.ExtraDamage) origin = Source.Element.Encode(origin);
         var payload = !GuardOnly && Source.Valid ? string.Create(culture,
             $"hit|{Life}|{Damage:R}|{Room}|{tag ?? "strike"}|{Source.Tier}|{origin}|{Source.Bonus:R}|{Source.Extra:R}|{Source.Add:R}")
             : tag != null ? string.Create(culture, $"hit|{Life}|{Damage:R}|{Room}|{tag}")
@@ -39,7 +42,7 @@ internal sealed class UnboundMobHits<T> where T : class
 
     internal void Add(T target, int generation, long now, ClientHitIntent hit)
     {
-        if (generation <= 0 || !double.IsFinite(hit.Damage) || hit.Damage <= 0) return;
+        if (generation <= 0 || !double.IsFinite(hit.Damage) || hit.Damage <= 0 && !hit.Control.Valid) return;
         if (_pending.Count == Capacity) _pending.Dequeue();
         _pending.Enqueue((target, generation, now, hit));
     }

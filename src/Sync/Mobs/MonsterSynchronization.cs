@@ -178,21 +178,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static int suppressMobDieSendDepth;
         private static int suppressMobHitSendDepth;
 
-        // Ghost-mob despawn echo (host only). Tracks repeated missing_sync_id hits per syncId —
-        // a client persistently hitting a mob the host no longer tracks means the client has an
-        // unkillable ghost. After enough misses over enough time the host echoes an authoritative
-        // life=0 state for that syncId so the client's existing forced-death path cleans it up.
-        // All access guarded by Sync.
-        private sealed class GhostHitMissRecord
-        {
-            public int Count;
-            public long FirstMissTicks;
-            public long LastEchoTicks;
-        }
-
-        private static readonly Dictionary<int, GhostHitMissRecord> s_ghostHitMissBySyncId = new();
-        private static readonly List<NetNode.MobStateSnapshot> s_ghostDespawnEchoScratch = new();
-
         // Host-side rate limit for republishing authoritative state after an unresolvable client
         // hit (see RequestAuthoritativeHitReconcileLocked). Guarded by Sync.
         private static readonly Dictionary<int, long> s_lastHitReconcileTicksBySyncId = new();
@@ -248,16 +233,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static int s_diagMissingSyncPackets;
         private static long s_nextDiagPerfMs;
         private static long s_nextResolveFailDetailMs;
-        private static int s_ghostHitMissGeneration;
-        private const int GhostHitMissMinCount = 3;
-        private const double GhostHitMissMinSeconds = 2.0;
-        private const double GhostHitEchoMinIntervalSeconds = 2.0;
 
         private static Level? currentLevel;
         private static bool s_levelIdentityReady;
         private static int s_levelIdentityGeneration;
         private static int s_levelIdentityToken;
-        private static int s_lastAmbiguousFallbackLogFrame = -99999;
         private static WeakReference<Level>? s_lastResetLevelRef;
         private static string s_lastResetLevelId = string.Empty;
         private static int s_lastResetIdentityToken;
@@ -471,6 +451,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private readonly struct PendingMobHitApply
         {
+            public NetNode.MobControl Control { get; init; }
             public readonly Mob Mob;
             public readonly int SourceUserId;
             public readonly int PreviousLife;
@@ -586,6 +567,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_Mob.applyAttackResult += Hook_Mob_applyAttackResult;
             InstallImpactHooks();
             InstallExecutionHooks();
+            InstallAttackWarningHooks();
+            InstallControlHooks();
             InstallBossOutros();
             dc.en.mob.Hook_S_Fly.tryToFlee += (orig, fly) =>
             {
@@ -1573,13 +1556,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             source is dc.en.Pet or dc.en.pet.PetMob or dc.en.pet.AdeleScytheGhost or
                 dc.en.mob.S_HeroWorm or dc.en.mob.S_HeroChicken or dc.en.mob.Decoy;
 
+        // Grenades and deployed traps can be the source themselves, with
+        // neither a weapon nor a hero carrier. Never infer ownership from
+        // a generic grenade: enemy projectiles share that base class.
+        private static bool IsPlayerDevice(Entity? source) =>
+            source is dc.en.gr.GrenadeSkill or dc.en.Active or dc.en.CaltropBase;
+
         private static bool IsLocalPlayerDamageSource(Entity? source, Entity? localHero, Entity? gameHero)
         {
             if (source == null)
                 return false;
 
-            if (IsCompanion(source))
-                return source.parent is Hero { destroyed: false } owner &&
+            if (IsCompanion(source) || IsPlayerDevice(source))
+                return (source is dc.en.CaltropBase trap ? trap.hero : source.parent) is Hero { destroyed: false } owner &&
                        (WorldSync.SameRuntimeObject(owner, localHero) || WorldSync.SameRuntimeObject(owner, gameHero)) &&
                        WorldSync.SameRuntimeObject(source._level, owner._level);
 

@@ -101,6 +101,63 @@ public sealed class PlacementTests
         Assert.Equal(1200, pos.Y);
     }
 
+    [Theory]
+    [InlineData(-72)]
+    [InlineData(-24)]
+    [InlineData(48)]
+    [InlineData(96)]
+    public void ActiveEnemyClosesAMissedMoveInBoundedSteps(double offset)
+    {
+        const double goal = 260;
+        double x = goal + offset;
+        for (int i = 0; i < 14; i++)
+        {
+            var requested = x + Math.Clamp((goal - x) * .35, -2.25, 2.25);
+            Assert.True(MobPlacement.TryResolve(new Grid(50), x, 1200, goal, 1200, 0,
+                requested, 1200, false, out var step, out var landed, followMotion: true));
+            Assert.True(landed);
+            Assert.Equal(1200, step.Y);
+            Assert.InRange(Math.Abs(step.X - x), 0, 16.00001);
+            Assert.True(Math.Abs(step.X - goal) < Math.Abs(x - goal));
+            x = step.X;
+        }
+        Assert.InRange(Math.Abs(x - goal), 0, 1);
+    }
+
+    [Fact]
+    public void LeapWithMissingSamplesDoesNotSkipStraightToTheVictim()
+    {
+        Assert.True(MobPlacement.TryResolve(new Grid(50), 180, 1140, 243, 1170, .45,
+            183, 1146, false, out var step, out var landed, followMotion: true));
+        Assert.False(landed);
+        Assert.InRange(step.X, 181, 196.00001);
+        Assert.InRange(step.Y, 1141, 1156.00001);
+    }
+
+    [Theory]
+    [InlineData(true, -1)]
+    [InlineData(false, 10)]
+    public void ActiveEnemyUsesTheWholeLandingForBlinkOrWall(bool blink, int wall)
+    {
+        Assert.True(MobPlacement.TryResolve(new Grid(50, Wall: wall), 220, 1200, 280, 1200, 0,
+            225, 1200, blink, out var step, out var landed, followMotion: true));
+        Assert.True(landed);
+        Assert.Equal(280, step.X, 4);
+        Assert.Equal(1200, step.Y);
+    }
+
+    [Theory]
+    [InlineData(96, 8, .5, 0, true)]
+    [InlineData(-96, 8, 0, -.5, true)]
+    [InlineData(96, 2, .5, .5, false)]
+    [InlineData(96, 8, -.5, 0, false)]
+    [InlineData(96, 8, 0, 0, false)]
+    [InlineData(96, 90, .5, .5, false)]
+    [InlineData(240, 10, 1, 1, false)]
+    public void OnlyRecentTravelInTheSameDirectionCanExplainADash(
+        double dx, double elapsed, double before, double after, bool matches) =>
+        Assert.Equal(matches, MobPlacement.MatchesTravel(dx, elapsed, before, after));
+
     [Fact]
     public void JournalAloneStillAllowsCopyButAnExplicitDeletionDoesNot()
     {

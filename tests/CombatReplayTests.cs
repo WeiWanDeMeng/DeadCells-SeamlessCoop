@@ -91,6 +91,8 @@ public partial class NetworkReplayTests
     [InlineData("FrostCrossBowOffHand")]
     [InlineData("HardLightSword")]
     [InlineData("HardLightGun")]
+    [InlineData("AlchemicGun")]
+    [InlineData("ThrowingTorch")]
     [InlineData("Lantern")]
     [InlineData("LanternOffHand")]
     [InlineData("EvilSword")]

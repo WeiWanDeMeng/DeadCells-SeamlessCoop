@@ -325,6 +325,12 @@ public sealed partial class NetNode
                                     null, u.X, u.Y, effectiveUserId, generation: u.Generation, attackSeq: shot),
                                     PendingMobAttackLimit);
                             }
+                            else if (_role == NetRole.Host && ev.StartsWith("control|", StringComparison.Ordinal))
+                            {
+                                // Preserve order with damage. A later attack can shatter a freeze.
+                                if (MobControl.TryRead(ev, effectiveUserId, u, out var applied))
+                                    AddBoundedLocked(_pendingMobHits, applied, PendingMobHitLimit);
+                            }
                             else if (ev.StartsWith("hit|", StringComparison.Ordinal))
                             {
                                 if (TryParseMobHitEvent(ev, u.Index, u.X, u.Y, effectiveUserId, u.Type, u.Generation, out var hit))

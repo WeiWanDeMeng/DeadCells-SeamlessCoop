@@ -15,17 +15,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private const double MobStatePositionEpsilon = 0.25;
         private const double HostMobStateMidPositionEpsilon = 1.20;
         private const double HostMobStateDormantPositionEpsilon = 6.00;
-        private const double MobFallbackMinimumScoreGap = 4.0;
         /// <summary>Client-side recovery radius for an authoritative snapshot whose sync-id mapping was lost.</summary>
         private const double ClientStateRebindMaxDistancePx = 24.0 * 48.0;
         /// <summary>Nearest same-type candidate must beat the next candidate by this many pixels before rebinding.</summary>
         private const double ClientStateRebindMinimumGapPx = 12.0;
-        /// <summary>Cooldown in frames between logging ambiguous fallback rejections to prevent log spam.</summary>
-        private const int AmbiguousFallbackLogCooldownFrames = 60;
         /// <summary>Client/host mobs can drift while fighting. Direct sync-id hits are allowed within this many pixels instead of requiring exact coordinates.</summary>
         private const double MobHitTrustedSyncIdDistancePx = 24.0 * 64.0;
-        /// <summary>Host-side fallback radius for client kill reports whose sync id was pruned locally while the mob is still alive.</summary>
-        private const double MobHitMissingSyncIdRebindDistancePx = 24.0 * 48.0;
         /// <summary>How often the host catch-up pass covers remaining tracked mobs.</summary>
         private const double HostAuthoritativeFullResyncIntervalFrames = 45.0;
         // A visible mob's affect/boss metadata is refreshed at a bounded cadence when no

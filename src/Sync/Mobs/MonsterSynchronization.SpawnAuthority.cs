@@ -72,6 +72,60 @@ public partial class MobsSynchronization
     // Wait until the next flush so a real death in the same call wins.
     private static readonly Dictionary<int, (int Generation, int PromotedTo)> s_hostRemovals = new();
 
+    // A peer may still know the original ID after a native unregister.
+    // Remember its exact owner for this floor, without keeping dead actors
+    // alive. Repeated hits at a missing ID are never evidence of a kill.
+    private static readonly Dictionary<int, WeakReference<Mob>> IssuedHostMobs = new();
+    private sealed record IssuedMobId(int Id);
+    private static readonly ConditionalWeakTable<Mob, IssuedMobId> IssuedHostIds = new();
+
+    // A live actor can register again before the guest's in-flight hit
+    // arrives. Keep the original number only for that exact instance.
+    private static int IdForHostRegistrationLocked(Mob mob)
+    {
+        if (IssuedHostIds.TryGetValue(mob, out var previous) &&
+            !IdToMob.ContainsKey(previous.Id) && !RetiredHostMobs.ContainsKey(previous.Id) &&
+            !s_hostRemovals.ContainsKey(previous.Id) && !mob.destroyed && !mob.onDieDone && mob.life > 0 &&
+            IssuedHostMobs.TryGetValue(previous.Id, out var issued) &&
+            issued.TryGetTarget(out var owner) && ReferenceEquals(owner, mob))
+            return previous.Id;
+
+        if (nextRuntimeSyncId < 1) nextRuntimeSyncId = 1;
+        return nextRuntimeSyncId++;
+    }
+
+    private static Mob? RecoverMissingHostMobLocked(int id, int generation, int? room = null)
+    {
+        if (generation != s_levelIdentityToken || !IsHostAuthorityForNetIds() ||
+            !IssuedHostMobs.TryGetValue(id, out var issued) || RetiredHostMobs.ContainsKey(id))
+            return null;
+
+        if (issued.TryGetTarget(out var owner) && !owner.destroyed)
+        {
+            // A temporary unregister can precede the next tick of a living
+            // actor. A different same-type neighbour must never inherit it.
+            if (owner.onDieDone || owner.life <= 0 || !IsStateRebindCandidateLocked(owner) ||
+                room.HasValue && room.Value != MobRoom(owner._level)) return null;
+            var canonical = CanonicalSpawnLocked(owner);
+            if (!MobToId.TryGetValue(canonical, out var current) || current == id)
+            {
+                TryRebindTrackedMobSyncIdLocked(canonical, id);
+                if (!MappingOwnsSyncIdLocked(canonical, id)) return null;
+                EnqueueHostMobDirtyLocked(id, HostMobDirtyFlags.State | HostMobDirtyFlags.ForceState);
+                return canonical;
+            }
+            // The same native enemy now has a new ID. Retire only the old
+            // replica and leave the living one under its actual ID.
+            EnqueueHostMobDirtyLocked(current, HostMobDirtyFlags.State | HostMobDirtyFlags.ForceState);
+        }
+
+        // FlushHostRemovals rechecks both the live owner and genuine death
+        // evidence before sending the reliable no-reward removal message.
+        // Preserve any more specific elite promotion recorded this frame.
+        s_hostRemovals.TryAdd(id, (generation, 0));
+        return null;
+    }
+
     // The malaise rule destroys the old actor and creates a new one on the
     // same tile. Keep each player's own item rolls, regardless of whether
     // the removal or the new elite's registry is consumed first.
@@ -147,6 +201,16 @@ public partial class MobsSynchronization
         }
         if (!MappingOwnsSyncIdLocked(actor, removal.MobIndex) || BossSyncHelpers.IsBossMob(actor) ||
             IsLocalEncounter(actor) || OwnsOutro(actor)) return;
+        // Registry repair can keep a forward alias so in-flight hits still
+        // resolve. Removing that alias must not destroy the live owner of
+        // the newer, bidirectionally confirmed ID.
+        if (MobToId.TryGetValue(actor, out var current) && current > 0 && current != removal.MobIndex &&
+            IdToMob.TryGetValue(current, out var canonical) && WorldSync.SameRuntimeObject(actor, canonical))
+        {
+            ClearPerSyncIdCachesLocked(removal.MobIndex);
+            s_clientMobLifecycle.MarkDead(removal.Generation, removal.MobIndex);
+            return;
+        }
         if (removal.PromotedTo > 0 && !s_clientMobLifecycle.IsDead(removal.Generation, removal.PromotedTo) &&
             actor.loots is { length: > 0 } items && actor.type?.ToString() is { Length: > 0 } type)
         {

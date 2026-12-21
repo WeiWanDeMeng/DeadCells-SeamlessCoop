@@ -39,9 +39,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             if (OwnsOutro(self) || KeeperChangingPhase(self) || KingWeaponHooks.IsKingWeaponAttack(attack) ||
                 StoryActorProtected(self)) return;
+            bool burst = IsLocalBleedBurst(attack, self);
             if (net.WaitingForBossScene &&
                 (Bosses.BossSyncHelpers.IsBossMob(self) || self is dc.en.mob.AmazonBase || GiantOwner(self) != null) &&
-                (IsDamageFromLocalPlayer(attack) || IsLocalExtraHit(attack, self))) return;
+                (burst || IsDamageFromLocalPlayer(attack) || IsLocalExtraHit(attack, self))) return;
             var before = GetMobLifeOrFallback(self, 0);
             if (before <= 0 || attack.finalDmg <= 0 || !TryGetCurrentLevelIdentityToken(out var generation))
             {
@@ -51,7 +52,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             bool client = !net.IsHost;
             bool extra = client && IsLocalExtraHit(attack, self);
-            bool local = extra || IsDamageFromLocalPlayer(attack);
+            bool local = extra || burst || IsDamageFromLocalPlayer(attack);
             // The sender's room must be captured at impact, before another frame
             // (or an unbound-hit retry) can move the player through a doorway.
             if (local && WorldSync.me?._level != null && !IsInHeroRoom(self)) return;
@@ -62,6 +63,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (client && !(local && TryReadSourceRoll(attack, self, out intent, out source)))
                 intent = ReadAttackIntentDamage(attack);
             if (extra) source = new(attack.sourceTier, true, 0, 1, 0, ExtraDamage: true);
+            if (client && burst && !source.Valid)
+            {
+                intent = attack.rawFinalDmg > 0 ? attack.rawFinalDmg : attack.finalDmg;
+                source = new NetNode.HitSource(System.Math.Clamp(attack.sourceTier, 0, 255), attack.useHeroScaling, 0, 1, 0)
+                    { Element = new(NetNode.ElementalHit.Burst, 0) };
+            }
             // Capture before knockback, a roll or a delayed avatar update can
             // put the attacker on the opposite side of this particular target.
             if (client && local && attack.source is { destroyed: false } actor &&

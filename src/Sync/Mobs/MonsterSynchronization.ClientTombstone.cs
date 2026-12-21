@@ -30,7 +30,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 LogTombstoneCreateSkippedLocked(syncId, "not_client");
                 return;
             }
-            if (authoritativeClientMobDieDepth > 0)
+            if (IsClientDeathOwner(mob))
             {
                 LogTombstoneCreateSkippedLocked(syncId, "authoritative_mobdie");
                 return;

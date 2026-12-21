@@ -29,6 +29,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 {
     public partial class MobsSynchronization
     {
+        // An onDie callback can synchronously damage other enemies. Only
+        // the native actor named in this confirmation may run its death.
+        [ThreadStatic] private static Mob? _clientDeathOwner;
+        private static bool IsClientDeathOwner(Mob mob) =>
+            authoritativeClientMobDieDepth > 0 && WorldSync.SameRuntimeObject(_clientDeathOwner, mob);
+
         private static void MarkSuppressedClientMobDie(Mob? mob)
         {
             if (mob == null)
@@ -190,6 +196,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             var isBoss = BossSyncHelpers.IsBossMob(mob);
+            var previous = _clientDeathOwner;
+            _clientDeathOwner = mob;
             authoritativeClientMobDieDepth++;
             if (isBoss)
                 authoritativeClientBossDieDepth++;
@@ -202,6 +210,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (isBoss)
                     authoritativeClientBossDieDepth--;
                 authoritativeClientMobDieDepth--;
+                _clientDeathOwner = previous;
             }
         }
 

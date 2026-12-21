@@ -267,6 +267,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (isHost && StoryActorProtected(mob)) continue;
                     if (isHost && LobbySession.NetRef?.WaitingForBossScene == true &&
                         (BossSyncHelpers.IsBossMob(mob) || mob is dc.en.mob.AmazonBase || GiantOwner(mob) != null)) continue;
+                    if (hit.Control.Valid)
+                    {
+                        if (isHost && prevLife > 0 && MobHitRegistryTypeMatchesLocked(mob, hit) &&
+                            MappingOwnsSyncIdLocked(mob, hit.MobIndex))
+                            s_pendingMobHitAppliesScratch.Add(new PendingMobHitApply(mob, hit.UserId,
+                                prevLife, prevLife, maxLife, false, hit.MobIndex, false, false, 0)
+                                { Control = hit.Control });
+                        continue;
+                    }
                     var targetLife = System.Math.Clamp(hit.Hp, 0, maxLife);
                     if (!isHost)
                     {
@@ -318,8 +327,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             LogRejectedPacketGeneration(isHost ? "mobHitOnHost" : "mobHitOnClient", rejectedCount, rejectedGeneration);
 
-            FlushGhostDespawnEchoes(net, isHost);
-
             for (int i = 0; i < s_pendingMobHitAppliesScratch.Count; i++)
             {
                 var update = s_pendingMobHitAppliesScratch[i];
@@ -344,6 +351,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 var lifeBeforeApply = GetMobLifeOrFallback(mob, update.PreviousLife);
                 if (isHost && lifeBeforeApply <= 0) continue;
+                if (update.Control.Valid)
+                {
+                    if (isHost) ApplyGuestControl(mob, update.Control);
+                    continue;
+                }
                 // A delayed block can arrive after a second player broke the shield.
                 // It must never fall through to body damage, even on a stale binding.
                 if (update.GuardOnly)

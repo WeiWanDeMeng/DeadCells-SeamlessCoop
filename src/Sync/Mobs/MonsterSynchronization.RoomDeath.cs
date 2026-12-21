@@ -11,6 +11,7 @@ public partial class MobsSynchronization
     [ThreadStatic] private static DeathCredit _deathCredit;
     [ThreadStatic] private static Mob? _hostHeroImpact;
     [ThreadStatic] private static bool _otherPlayersKill;
+    [ThreadStatic] private static (Mob? Mob, bool Paid) _heroNotification;
 
     private static void InstallRoomDeathHooks()
     {
@@ -22,7 +23,25 @@ public partial class MobsSynchronization
         };
         Hook_Mob.notifyHeroOfDeath += (orig, mob) =>
         {
-            if (_deathCredit != DeathCredit.WorldOnly) orig(mob);
+            if (_deathCredit == DeathCredit.WorldOnly) return;
+            var previous = _heroNotification;
+            _heroNotification = (mob, false);
+            try { orig(mob); }
+            finally { _heroNotification = previous; }
+        };
+        Hook_Hero.onMobDeath += (orig, hero, mob) =>
+        {
+            // Vanilla notifies every live Hero in the level, but all those
+            // entries increment the same GameData.killCount. Credit the
+            // local hero once. Explicit bonus addKillCount(null) calls from
+            // legendary scissors are deliberately outside this path.
+            if (WorldSession is { HasRemote: true } && WorldSync.me is { } local &&
+                WorldSync.SameRuntimeObject(mob, _heroNotification.Mob))
+            {
+                if (_heroNotification.Paid || !WorldSync.SameRuntimeObject(hero, local)) return;
+                _heroNotification.Paid = true;
+            }
+            orig(hero, mob);
         };
         Hook_Hero.reduceCurse += (orig, hero, amount) =>
         {

@@ -36,13 +36,13 @@ public partial class MobsSynchronization
     }
 
     private static bool PlaceGravityReplica(Mob mob, ClientMobState target, double x, double y,
-        out bool landed)
+        out bool landed, bool followMotion = false)
     {
         landed = false;
         var map = mob._level?.map;
         if (map == null || !MobPlacement.TryResolve(new LevelTerrain(map), GetWorldX(mob), GetWorldY(mob),
             target.X, target.Y, target.Dy, x, y, target.ForcePositionSnap || target.ForceVerticalPositionSnap,
-            out var feet, out landed))
+            out var feet, out landed, followMotion))
             return false;
 
         mob.setPosCase(feet.Cx, feet.Cy, feet.Xr, feet.Yr);

@@ -90,6 +90,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 var velocityYPx = ToPredictionPixelsPerFrame(target.Dy);
                 var receiveFrame = target.ReceivedFrame > 0.0 ? target.ReceivedFrame : GetCurrentFrame(self);
                 var elapsed = GetCurrentFrame(self) - receiveFrame;
+                // Knock-ups often keep the idle animation. Follow the reported
+                // height through the usual terrain checks, without extrapolating.
+                const double maxRiseAgeFrames = 6;
+                var freshRise = hasGravity && !jumpLikeMotion && !preserveLocalMotion &&
+                    !forcePositionSnap && !forceVerticalPositionSnap && self is not dc.en.mob.Imp &&
+                    target.ReceivedFrame > 0 && elapsed is >= 0 and <= maxRiseAgeFrames &&
+                    target.Dy < -ClientJumpVelocityEpsilon && target.Y < currentY;
                 if (!forcePositionSnap &&
                     elapsed > 0.0 &&
                     (System.Math.Abs(velocityXPx) > 0.001 || System.Math.Abs(velocityYPx) > 0.001))
@@ -174,7 +181,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 }
 
                 var lerpedY = currentY;
-                if (syncY)
+                if (syncY || freshRise)
                 {
                     lerpedY = hardSnapY ? predictedY : currentY + deltaY * interpolationAlpha;
                 }
@@ -197,6 +204,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 }
                 else
                 {
+                    // A weapon launch is simulated only by the host. Local gravity
+                    // otherwise builds up through the ascent and shortens it by a
+                    // tile. Cancel the opposing fall, never add a second impulse.
+                    if (freshRise && !landed && self.dy > 0)
+                        self.dy = 0;
+
                     ApplyClientReplicaVelocityHints(
                         self,
                         target,

@@ -571,6 +571,13 @@ namespace SeamlessCoop
 
         internal static bool ResolveCurrentRunIsCustom()
         {
+            // A restart reads the mode both before and after the old Game is
+            // disposed. At the second read a guest's mainGameData can already
+            // point at their personal save. Keep the mode committed at launch
+            // for both reads, including normal runs with a custom solo save.
+            if (_launch is LaunchMode.NewGame)
+                return _mode;
+
             try
             {
                 var currentCustomGame = dc.pr.Game.Class.ME?.data?.cgData;

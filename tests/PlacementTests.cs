@@ -46,6 +46,18 @@ public sealed class PlacementTests
     }
 
     [Fact]
+    public void FugitiveWindupUsesTheConfirmedPlatformWithoutSearchingBelowAnAirborneCue()
+    {
+        var platform = new Grid(102);
+        var cue = MobFoot.FromPixels(354.5 * 24, 102 * 24);
+        Assert.True(MobPlacement.Resting(platform, cue, out var feet));
+        Assert.Equal(new MobFoot(354, 101, .5, 1), feet);
+        Assert.False(MobPlacement.Resting(platform, cue with { Yr = .95 }, out _));
+        Assert.False(MobPlacement.Resting(new Grid(103), cue, out _));
+        Assert.False(MobPlacement.Resting(new Grid(102, Last: 353), cue, out _));
+    }
+
+    [Fact]
     public void RecoversFromMeasuredFallThroughWithoutAFrameOfHover()
     {
         Assert.True(MobPlacement.TryResolve(new Grid(50), 2885.1, 1262.4, 2854.8, 1200, 0,

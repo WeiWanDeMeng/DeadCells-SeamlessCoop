@@ -54,6 +54,7 @@ public partial class MobsSynchronization
                 if (!CanUpdateCharge(mob) || !CanUseAttack(skill, skill.owner, mob)) return;
                 if (WorldSession is { IsHost: false } && IsSyncMob(mob) &&
                     !WorldSync.SameRuntimeObject(_bossRelease, skill)) return;
+                if (mob is Fugitive lancer && WorldSession != null && !HasFugitiveCharge(lancer)) return;
                 begin.Invoke();
             };
         }
@@ -216,8 +217,16 @@ public partial class MobsSynchronization
         Hook_Minimoth.fixedUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
         Hook_Minimoth.postUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
         Hook_Minimoth.stopRoll += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
+        Hook_Fugitive.dropDown += DropFugitivePair;
         Hook_Fugitive.fixedUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
-        Hook_Fugitive.postUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
+        Hook_Fugitive.postUpdate += (orig, m) =>
+        {
+            if (!CanUpdateCharge(m)) return;
+            bool falling = m.hasGravity && m.sprYOffset > 0;
+            orig(m);
+            if (falling && !m.destroyed && m.sprYOffset <= 0 &&
+                WorldSession is { IsHost: true, HasRemote: true } && IsSyncMob(m)) ForceEnemyState(m);
+        };
         Hook_Fugitive.onChargeEnd += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
         Hook_Shield.fixedUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };
         Hook_KingsFinger.fixedUpdate += (orig, m) => { if (CanUpdateCharge(m)) orig(m); };

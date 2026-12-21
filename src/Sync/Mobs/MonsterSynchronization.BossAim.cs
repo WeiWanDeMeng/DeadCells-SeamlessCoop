@@ -57,6 +57,7 @@ public partial class MobsSynchronization
     {
         if (mob is TimeKeeper && id == "levelUpRadius") return false;
         if (mob is Pitcher && id == "throwHardy") return true;
+        if (mob is Fugitive && id == "charge") return true;
         if (IsLinkedWeapon(mob, id)) return true;
         // A local charge completion followed by the host release would
         // restart the rotation, its hit timer and the movement lock.

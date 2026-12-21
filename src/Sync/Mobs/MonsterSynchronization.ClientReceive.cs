@@ -1206,6 +1206,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
 
             if (ReceiveMovementOrAnchor(mob, attack, afterWake)) return;
+            if (mob is dc.en.mob.Fugitive lancer && !AlignFugitiveAttack(lancer, attack)) return;
             if (mob is dc.en.mob.boss.Dooku or dc.en.mob.boss.DookuBeast &&
                 !ApplyDraculaState(mob, skillId, ref data)) return;
             if (mob is dc.en.mob.boss.giant.HandBase hand && IsGiantVolley(skillId))

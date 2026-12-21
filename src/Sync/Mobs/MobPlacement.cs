@@ -66,7 +66,7 @@ internal static class MobPlacement
         return true;
     }
 
-    private static bool Resting<T>(T grid, MobFoot host, out MobFoot floor)
+    internal static bool Resting<T>(T grid, MobFoot host, out MobFoot floor)
         where T : struct, IMobTerrain
     {
         if (Surface(grid, host, out floor) && Math.Abs(floor.Y - host.Y) <= Tolerance)

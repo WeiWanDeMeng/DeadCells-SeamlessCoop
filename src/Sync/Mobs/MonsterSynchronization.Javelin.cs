@@ -244,37 +244,25 @@ public partial class MobsSynchronization
         WorldSync.SameRuntimeObject(snake._level, hero._level) &&
         System.Math.Abs(hero.cx - snake.cx) <= 32 && System.Math.Abs(hero.cy - snake.cy) <= 24;
 
-    private static void ConsumeJavelinStops(NetNode net)
+    private static void ApplyJavelinStop(NetNode.MobAttack stop)
     {
-        if (!net.TryConsumeMobAttacks(out var stops)) return;
-        try
-        {
-            if (!TryGetCurrentLevelIdentityToken(out int generation)) return;
-            foreach (var stop in stops)
-            {
-                if (stop.SkillId != "javelinStop" || stop.Generation != generation ||
-                    !CoopParty.IsGuest(stop.TargetUserId)) continue;
-                JavelinSnake? snake;
-                lock (Sync) snake = ResolveTrackedMobBySyncIdLocked(stop.Index) as JavelinSnake;
-                if (snake is not { destroyed: false, life: > 0 } ||
-                    !JavelinFlights.TryGetValue(snake, out var flight) || flight.Cell == 0 ||
-                    flight.Sequence != stop.AttackSeq)
-                    continue;
-                // A door position can arrive before the impact from the same
-                // frame. Accept that throw's original nearby seats briefly.
-                if (!NearJavelin(snake, stop.TargetUserId) &&
-                    ((flight.NearbySeats & (1 << stop.TargetUserId)) == 0 ||
-                     System.Environment.TickCount64 - flight.ReleasedAt > 1000)) continue;
-                // Remote avatars do not consume native bullets on the host.
-                // A stop only retires this throw. Damage stays on the victim.
-                flight.Cell = 0;
-                if (snake.getOldSkill("teleport".AsHaxeString()) is { chargeF: > 0 } warp)
-                    warp.interrupt();
-                RemoveJavelin(snake);
-                TrySendHostMobAttack(snake, JavelinLand, false, 0);
-            }
-        }
-        finally { NetNode.ReleaseConsumedList(stops); }
+        JavelinSnake? snake;
+        lock (Sync) snake = ResolveTrackedMobBySyncIdLocked(stop.Index) as JavelinSnake;
+        if (snake is not { destroyed: false, life: > 0 } ||
+            !JavelinFlights.TryGetValue(snake, out var flight) || flight.Cell == 0 ||
+            flight.Sequence != stop.AttackSeq) return;
+        // A door position can arrive before the impact from the same
+        // frame. Accept that throw's original nearby seats briefly.
+        if (!NearJavelin(snake, stop.TargetUserId) &&
+            ((flight.NearbySeats & (1 << stop.TargetUserId)) == 0 ||
+             System.Environment.TickCount64 - flight.ReleasedAt > 1000)) return;
+        // Remote avatars do not consume native bullets on the host.
+        // A stop only retires this throw. Damage stays on the victim.
+        flight.Cell = 0;
+        if (snake.getOldSkill("teleport".AsHaxeString()) is { chargeF: > 0 } warp)
+            warp.interrupt();
+        RemoveJavelin(snake);
+        TrySendHostMobAttack(snake, JavelinLand, false, 0);
     }
 
     private static void RemoveJavelin(JavelinSnake snake)

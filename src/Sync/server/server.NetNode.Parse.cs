@@ -581,6 +581,13 @@ public sealed partial class NetNode
         if (fields == 10)
         {
             var culture = CultureInfo.InvariantCulture;
+            QueenSource queenAttack = default;
+            if (parts[6].StartsWith('q'))
+            {
+                if (parts[6].Length < 3 || parts[6][1] is < '1' or > '6' || parts[6][2] == 'x') return false;
+                queenAttack = (QueenSource)(parts[6][1] - '0');
+                parts[6] = parts[6][2..];
+            }
             if (!ElementalHit.TryRead(ref parts[6], out var element)) return false;
             int weaponStrike = 0;
             int marker = parts[6].AsSpan().IndexOfAny('k', 'b');
@@ -600,7 +607,7 @@ public sealed partial class NetNode
                 !double.TryParse(parts[9], NumberStyles.Float, culture, out var add)) return false;
             source = new(tier, parts[6] is "1" or "d1" or "x", bonus, extra, add,
                 ExtraDamage: parts[6] == "x", Direct: parts[6] is "d0" or "d1", ScissorSwing: scissorSwing)
-                { WeaponStrike = weaponStrike, BatStun = batStun, Element = element };
+                { WeaponStrike = weaponStrike, BatStun = batStun, Element = element, QueenAttack = queenAttack };
             if (!source.Valid) return false;
         }
         if (hasPush)

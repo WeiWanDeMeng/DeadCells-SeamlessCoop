@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using dc.en;
 using dc.en.mob;
 using dc.en.mob.boss;
@@ -14,7 +13,7 @@ public partial class MobsSynchronization
         public int Requested;
     }
 
-    private static readonly ConditionalWeakTable<Boss, ReplicaLevel> ReplicaLevels = new();
+    private static readonly BossStateTable<Boss, ReplicaLevel> ReplicaLevels = new();
     private static WeakReference<dc.GameCinematic>? _keeperTransition;
 
     // The Time Keeper uses the base GameCinematic class for both the
@@ -39,6 +38,7 @@ public partial class MobsSynchronization
     private static void InstallBossLevels()
     {
         InstallArenaPhases();
+        InstallBossPulses();
         InstallCollectorSync();
         InstallQueenLevels();
         InstallGiantParts();
@@ -59,7 +59,14 @@ public partial class MobsSynchronization
             if (boss is Queen && WorldSession is { IsHost: false } &&
                 !WorldSync.SameRuntimeObject(_confirmedQueen, boss)) return;
             var previous = Game.Class.ME?.curCine;
-            orig(boss);
+            if (boss is Beholder eye && WorldSession is { IsHost: true })
+            {
+                var prior = _levellingEye;
+                _levellingEye = eye;
+                try { orig(boss); }
+                finally { _levellingEye = prior; }
+            }
+            else orig(boss);
             if (WorldSession is not { } net || boss.destroyed || boss.life <= 0) return;
             if (boss is TimeKeeper && Game.Class.ME?.curCine is { destroyed: false } scene &&
                 !WorldSync.SameRuntimeObject(previous, scene))

@@ -5,6 +5,17 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public class ServantStageTests
 {
+    [Theory]
+    [InlineData(123, 106, 27, false)]
+    [InlineData(98, 83, 27, false)]
+    [InlineData(47, 25, 27, true)]
+    [InlineData(80, 58, 58, true)]
+    [InlineData(58, 39, 58, false)]
+    public void OnlyTheLiftCrossingTheQueenExitTakesTheVote(int plateY, int topY, int exitY, bool expected)
+    {
+        Assert.Equal(expected, ServantStage.CrossesQueenExit(plateY, topY, exitY));
+    }
+
     [Fact]
     public void OnlyRecoverDistantServantsOutsideTheArena()
     {
@@ -23,6 +34,25 @@ public class ServantStageTests
         int stage = ServantStage.NextEntrance(0, ServantStage.First);
         Assert.Equal("entranceLighthouse", ServantStage.Trigger(stage));
         Assert.Equal(ServantStage.First, ServantStage.NextEntrance(stage, ServantStage.First));
+    }
+
+    [Fact]
+    public void FirstGuestBringsOtherGuestsInBeforeTheHostFinishesLanding()
+    {
+        Assert.False(ServantStage.BringsParty(ServantStage.Archer));
+        Assert.False(ServantStage.BringsParty(ServantStage.Blades));
+        foreach (int stage in new[] { ServantStage.Entrance, ServantStage.First, ServantStage.Second, ServantStage.Third })
+        {
+            Assert.True(ServantStage.BringsParty(stage));
+            int local = stage - 1;
+            int notice = ServantStage.ForPeers(true, local, stage);
+            Assert.Equal(stage, ServantStage.NextEntrance(local, notice));
+            Assert.Equal(local, ServantStage.ForPeers(false, local, stage));
+            Assert.Equal(stage, ServantStage.ForPeers(true, stage, local));
+            Assert.Equal(0, ServantStage.NextEntrance(stage, notice));
+        }
+        Assert.Equal(ServantStage.First, ServantStage.ForPeers(true, ServantStage.First, ServantStage.Third));
+        Assert.Equal(ServantStage.Second, ServantStage.ForPeers(true, ServantStage.First, ServantStage.Second));
     }
 
     [Fact]

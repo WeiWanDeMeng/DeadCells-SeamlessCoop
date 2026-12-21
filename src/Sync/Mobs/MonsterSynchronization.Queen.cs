@@ -19,6 +19,7 @@ public partial class MobsSynchronization
 
     private static void InstallQueenLevels()
     {
+        InstallQueenCombat();
         dc.cine.Hook_FakeHeroDeath.hitQueenFor += (orig, scene, amount) =>
         {
             // This script writes life directly. The ordinary player damage
@@ -32,6 +33,8 @@ public partial class MobsSynchronization
         Hook_Queen.fixedUpdate += (orig, queen) =>
         {
             orig(queen);
+            if (WorldSession is { IsHost: false } client && !queen.destroyed && queen.ready && queen.life > 0)
+                ObserveQueenThreat(client, queen);
             if (WorldSession is not { IsHost: true } net || queen.destroyed || queen.life <= 0 ||
                 !queen.ready || OwnsOutro(queen)) return;
             if (TryGetCurrentLevelIdentityToken(out int generation) && net.TakeQueenStrikes(generation) is > 0 and var strikes)

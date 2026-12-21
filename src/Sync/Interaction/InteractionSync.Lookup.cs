@@ -129,7 +129,9 @@ public partial class InteractionSync
                     case BreakableGround ground:
                         CachedInteractionLevelData.Grounds.Add(ground);
                         break;
-                    case PressurePlate pressurePlate:
+                    // Replaying a pulley at another player's coordinates pulls
+                    // that machine's hero. Never index one for replay or resend.
+                    case PressurePlate pressurePlate when pressurePlate is not PulleyAttachPoint:
                         CachedInteractionLevelData.PressurePlates.Add(pressurePlate);
                         break;
                     case dc.en.inter.button.Button button:

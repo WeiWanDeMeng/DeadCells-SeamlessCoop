@@ -161,9 +161,15 @@ public partial class MobsSynchronization
         // Both attacks require ground. A reliable wind-up can arrive before
         // the landing state. Use its foot position, never the next tile's
         // top edge (setPosPixel would leave get_pf() null for the charge).
-        const int recentGround = 39845888;
         bool justDropped = !mob.hasGravity || mob.sprYOffset > 0;
         ReleaseFugitive(mob, true);
+        RestoreChargeGround(mob, cue, justDropped);
+        return action != "charge" || mob.get_pf() != null;
+    }
+
+    private static void RestoreChargeGround(Mob mob, NetNode.MobAttack cue, bool justDropped = false)
+    {
+        const int recentGround = 39845888;
         var cd = mob.cd;
         bool grounded = cd.fastCheck.exists(recentGround);
         if ((justDropped || !grounded || mob.get_pf() == null) &&
@@ -182,7 +188,6 @@ public partial class MobsSynchronization
                 cd.cdList.push(timer);
             }
         }
-        return action != "charge" || mob.get_pf() != null;
     }
 
     // The one-shot charge schedules movement and chargeFx.set_visible

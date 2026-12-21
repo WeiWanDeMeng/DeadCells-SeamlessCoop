@@ -1169,6 +1169,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 ReceiveContactChange(mob, attack);
                 return;
             }
+            if (skillId == BossPulse)
+            {
+                ReceiveBossPulse(mob, attack);
+                return;
+            }
             if (skillId == GolemPull)
             {
                 if (mob is dc.en.mob.Golem golem) ReceiveGolemPull(golem, targetUserId, data);
@@ -1180,6 +1185,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
             if (mob is dc.en.mob.Pitcher thrower && !DecodeMushroomThrow(thrower, ref skillId)) return;
+            if (mob is dc.en.mob.boss.death.Death reaper && ReceiveDeathCue(reaper, attack)) return;
+            if (mob is dc.en.mob.boss.Dooku dracula && SkipDraculaGrip(dracula, attack)) return;
+            if (mob is dc.en.mob.boss.TimeKeeper clock && skillId == KeeperHookStart)
+                BeginKeeperHook(clock, attack.AttackSeq);
+            if (mob is dc.en.mob.boss.TimeKeeper clockSwing && skillId == KeeperStrike &&
+                DeferKeeperSwing(clockSwing, attack)) return;
             if (skillId == ShieldEvent)
             {
                 if (mob is dc.en.mob.Enforcer guard) ReceiveShieldState(guard, data);
@@ -1216,13 +1227,41 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 data = null;
             }
             if (mob is dc.en.mob.JavelinSnake snake && !AcceptJavelinCue(snake, attack)) return;
-            var intent = new ClientMobAttackIntent(skillId, attack.RequiresTargetInArea, data, targetUserId, attack.Dir);
+            if (mob is dc.en.mob.boss.Queen queen)
+            {
+                // Every local hit starts its own throw in the grab callback.
+                if (IsQueenThrow(skillId) || skillId == OldSkillChargeCompletePacketPrefix + "grabHero" &&
+                    WorldSync.IsLocalPlayerDowned()) return;
+                RecordQueenCue(queen, skillId, attack.AttackSeq);
+            }
+            var intent = new ClientMobAttackIntent(skillId, attack.RequiresTargetInArea, data, targetUserId, attack.Dir)
+                { ReleaseSequence = attack.AttackSeq };
             if (BossSyncHelpers.IsBossMob(mob))
             {
                 MarkClientBossSkillCallbackLease(mob);
                 // Force boss entity sync when attack starts to ensure projectiles/tentacles are in sync
                 if (TryGetMobSyncId(mob, out var mobSyncId))
                     EnqueueHostMobDirtyLocked(mobSyncId, HostMobDirtyFlags.State | HostMobDirtyFlags.ForceState);
+            }
+            if (mob is dc.en.mob.boss.MamaTick tick &&
+                skillId is OldSkillPreparePacketPrefix + "change side" or OldSkillChargeCompletePacketPrefix + "change side" or
+                    OldSkillPreparePacketPrefix + "change position" or OldSkillChargeCompletePacketPrefix + "change position")
+            {
+                // These are arena transitions. Their target can leave or go
+                // down between the dive and emergence.
+                if (!IsMobCulledLocally(tick) || IsInitializedArenaActor(tick))
+                    WithClientNetworkAttackReplayContext(tick, () => ReplayTickShift(tick, attack));
+                return;
+            }
+            if (mob is dc.en.mob.SewerTtcl or dc.en.mob.boss.BeholderTtcl &&
+                skillId is OldSkillPreparePacketPrefix + "stroke" or OldSkillChargeCompletePacketPrefix + "stroke" &&
+                CanReplayMovement(mob) && ValidSkillOrigin(mob, attack))
+            {
+                // A shortened interpolation step can skip the last cell
+                // of a dash. Anchor the dirt warning and strike to one spot.
+                EndTentacleSweep(mob);
+                var foot = MobFoot.FromPixels(attack.X, attack.Y);
+                mob.setPosCase(foot.Cx, foot.Cy, foot.Xr, foot.Yr);
             }
             WithClientNetworkAttackReplayContext(mob, () => ProcessClientMobAttackIntent(mob, intent));
             // A vanished target or room change can invalidate the release.
@@ -1264,6 +1303,16 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 skillId is OldSkillPreparePacketPrefix + "turnBack" or OldSkillExecutePacketPrefix + "turnBack")
             {
                 ReplaySatyrTurn(satyr, intent);
+                return;
+            }
+            if (mob is dc.en.mob.Spiker spiker && skillId is SpikeStart or SpikeRelease)
+            {
+                ReplaySpikes(spiker, intent);
+                return;
+            }
+            if (mob is dc.en.mob.U28_VacuumCleaner gorger && skillId is GorgerStart or GorgerRelease)
+            {
+                ReplayGorgerSpikes(gorger, intent);
                 return;
             }
             if (TryReplayContactSkill(mob, intent)) return;
@@ -1399,7 +1448,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (TryGetChargingOldSkillId(mob, out var chargingOldSkillId))
                 {
                     if (!string.Equals(chargingOldSkillId, normalizedSkillId, StringComparison.Ordinal))
-                        return;
+                    {
+                        // The host can interrupt its previous skill to grab.
+                        // A stale replica wind-up must not swallow that release.
+                        if (!(mob is dc.en.mob.boss.Queen && normalizedSkillId == "grabHero" ||
+                              mob is dc.en.mob.Medusa && normalizedSkillId == "gorgonLook" ||
+                              mob is dc.en.mob.boss.Dooku or dc.en.mob.boss.DookuBeast && normalizedSkillId == "grab")) return;
+                        mob.getChargingOldSkill()?.interrupt();
+                    }
                 }
 
                 RegisterClientNetworkAttackExecuted(mob);
@@ -1417,7 +1473,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     lock (Sync)
                         timerFinished = clientQueuedOldSkillMarkers.TryGetValue(mob, out var fired) && fired == normalizedSkillId;
                 }
-                int? nativeData = mob is dc.en.mob.boss.giant.HandBase && normalizedSkillId == "chargeSuper"
+                int? nativeData = mob is dc.en.mob.boss.giant.HandBase && normalizedSkillId == "chargeSuper" ||
+                                  mob is dc.en.mob.boss.death.Death && normalizedSkillId == "scytheThrow" ||
+                                  mob is dc.en.mob.AmazonSurvival && normalizedSkillId == "wreckingBallThrow"
                     ? null : intent.Data;
                 if (!timerFinished && !TryGetChargingOldSkillId(mob, out _))
                 {
@@ -1435,8 +1493,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 // An instant prepare can remove the attacker or replace its
                 // skills. Never forward the old callback to the replacement.
                 if (!CanUseAttack(oldSkill, oldSkill.owner, mob)) return;
+                if (mob is dc.en.mob.AmazonSurvival sister && normalizedSkillId == "wreckingBallThrow")
+                    SetFlailAim(sister, intent.Data, intent.AttackDir, false);
                 if (hostRelease)
-                    ReplayHostRelease(mob, normalizedSkillId, oldSkill, intent.Data, intent.AttackDir);
+                    ReplayHostRelease(mob, normalizedSkillId, oldSkill, intent.Data, intent.AttackDir, intent.ReleaseSequence);
                 else
                 {
                     TryInvokeOldSkillChargeComplete(oldSkill);
@@ -1495,6 +1555,18 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 RegisterClientNetworkAttackExecuted(mob);
                 TrySetClientMobAttackTarget(mob, intent.TargetUserId, intent.AttackDir, forceRetarget: true);
                 TryWakeMobForForcedSimulation(mob);
+                // A late previous release can leave the replica on cooldown
+                // when the host has already started the next windup.
+                if (mob is dc.en.mob.boss.TimeKeeper && normalizedSkillId is "hook" or "bigFront" ||
+                    mob is dc.en.mob.boss.MamaTick && normalizedSkillId == "harvest")
+                    oldSkill.resetCoolDown();
+                if (mob is dc.en.mob.AmazonSurvival sister && normalizedSkillId == "wreckingBallThrow")
+                {
+                    oldSkill.resetCoolDown();
+                    if (oldSkill.prepare(null))
+                        SetFlailAim(sister, intent.Data, intent.AttackDir, true);
+                    return;
+                }
                 if (mob is dc.en.mob.boss.TimeKeeper keeper && normalizedSkillId == "shuriken")
                 {
                     if (intent.Data is not (>= 1 and <= 7) || !HasShurikenTarget(keeper)) return;
@@ -1532,6 +1604,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     // Its trailing prepare packet is not another strike.
                     if (oldSkill.chargeMaxF <= 0 || oldSkill.chargeF > 0) return;
                     lock (Sync) clientQueuedOldSkillMarkers.Remove(mob);
+                    // Only a confirmed new windup can supersede a residual
+                    // local cooldown. Never restart a running charge.
+                    if (oldSkill.coolDownF > 0 && mob is not dc.en.mob.Boss)
+                        oldSkill.resetCoolDown();
+                    if (DirectWindup(mob, normalizedSkillId))
+                    {
+                        oldSkill.prepare(null);
+                        return;
+                    }
                     if (IsLinkedWeapon(mob, normalizedSkillId))
                     {
                         // A few frames of local cooldown can otherwise suppress
@@ -1820,7 +1901,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             lock (Sync)
             {
-                clientQueuedOldSkillMarkers[mob] = skillId;
+                // skill.owner can be a second proxy, including for ordinary
+                // enemies. Release packets look up the registered instance.
+                // A marker on the proxy would replay prepare (and its FX).
+                var actor = ClientReplicaLocked(mob);
+                if (MobToId.ContainsKey(actor))
+                    clientQueuedOldSkillMarkers[actor] = skillId;
             }
         }
 

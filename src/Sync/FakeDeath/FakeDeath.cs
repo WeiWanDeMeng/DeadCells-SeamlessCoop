@@ -603,7 +603,7 @@ namespace SeamlessCoop
 
             if (!_localDownedGravityCaptured)
             {
-                try { _localDownedOriginalHasGravity = hero.hasGravity; }
+                try { _localDownedOriginalHasGravity = hero.hasGravity || IsSuspendedByBoss(hero); }
                 catch { _localDownedOriginalHasGravity = true; }
                 _localDownedGravityCaptured = true;
             }
@@ -614,6 +614,22 @@ namespace SeamlessCoop
             try { hero.dy = 0; } catch { }
             try { hero.bdx = 0; } catch { }
             try { hero.bdy = 0; } catch { }
+        }
+
+        // A hold disables gravity until its release. A downed spectator may
+        // already be in another level by the time that callback runs.
+        private static bool IsSuspendedByBoss(Hero hero)
+        {
+            if (hero._level?.entities is not { } actors) return false;
+            for (int i = 0; i < actors.length; i++)
+            {
+                var actor = actors.getDyn(i);
+                if (actor is dc.en.mob.boss.death.Death { destroyed: false, isChokingHero: true } ||
+                    actor is dc.en.mob.boss.Queen { destroyed: false } queen && SameRuntimeObject(queen.grabbedHero, hero) ||
+                    actor is dc.en.mob.boss.Dooku { destroyed: false } dracula && SameRuntimeObject(dracula.grabbedHero, hero))
+                    return true;
+            }
+            return false;
         }
 
         private void RestoreLocalHeroAfterDown(Hero? hero)
@@ -869,8 +885,22 @@ namespace SeamlessCoop
             RescueFeedback(hero, "得救了！", 0x77F69B);
         }
 
+        // On a level change while downed, vanilla assigns _team but skips
+        // registration. Setting _targetable afterwards does not put the Hero
+        // back in TeamIterator, so area attacks never see their victim.
+        private static void EnsureHeroTeamMembership(Hero? hero)
+        {
+            if (IsLocalPlayerDowned() || hero is not { destroyed: false, life: > 0, _targetable: true } ||
+                hero._level is not { teamHero: { members: { } members } team } level ||
+                !SameRuntimeObject(hero._team, team) || !SameRuntimeObject(hero, level.game?.hero)) return;
+            for (int i = 0; i < members.length; i++)
+                if (members.getDyn(i) is dc.Entity member && SameRuntimeObject(member, hero)) return;
+            team.addMember(hero);
+        }
+
         private static void RestoreReviveHealth(Hero hero)
         {
+            EnsureHeroTeamMembership(hero);
             // Returning from spectating can bring the body back on screen while
             // the hero is still hidden. Vanilla hides the tip then and won't
             // revisit it when only the hero's visibility changes. A cursed

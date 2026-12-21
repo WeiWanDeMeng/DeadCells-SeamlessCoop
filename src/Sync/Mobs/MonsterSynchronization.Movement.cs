@@ -75,8 +75,22 @@ public partial class MobsSynchronization
         packet.StartsWith(NewSkillExecutePacketPrefix, StringComparison.Ordinal) ? packet[NewSkillExecutePacketPrefix.Length..] :
         OldSkillAction(packet);
 
+    // These AIs call prepare directly. The owner-target hook alone would
+    // only deliver the release, skipping the warning and windup animation.
+    private static bool DirectWindup(Mob owner, string action) => owner switch
+    {
+        HauntedArmor => action == "throw",
+        Rampager => action == "rampage",
+        U28_Steal => action == "run",
+        Mimic => action == "self-destroy",
+        _ => false
+    };
+
     private static bool SendsDirectCue(Mob owner, string action) =>
-        IsLinkedWeapon(owner, action) || IsHostMovement(owner, action) ||
+        IsLinkedWeapon(owner, action) || IsHostMovement(owner, action) || DirectWindup(owner, action) ||
+        owner is dc.en.mob.AmazonSurvival && action == "wreckingBallThrow" ||
+        owner is Spiker && action == "spikes" ||
+        owner is U28_VacuumCleaner && action == "groundSpikes" ||
         owner is Shocker && action == "shock"; // onDamage can prepare it directly
 
     private static bool CanPrepareMovement(Mob mob, string id) => id switch
@@ -180,6 +194,8 @@ public partial class MobsSynchronization
         packet is JumpLand or AnchorLand || IsHostMovement(mob, action) ||
         mob is dc.en.mob.boss.giant.HandBase && IsGiantImpact(packet) ||
         mob is AmazonTactic && action is "airShoot" or ServantArrow.Packet ||
+        mob is Spiker && packet is SpikeStart or SpikeRelease ||
+        mob is U28_VacuumCleaner && packet is GorgerStart or GorgerRelease ||
         mob is AnchorGuy or OrbLauncher or AxeThrower && IsLinkedWeapon(mob, action);
 
     private static int NextCueSequence(Mob mob, string packet)
@@ -202,7 +218,7 @@ public partial class MobsSynchronization
         var packet = cue.SkillId;
         var action = packet == JumpLand ? "teleportJump" : MovementAction(packet);
         if (!IsMovementCue(mob, packet, action)) return false;
-        bool weapon = action is "anchorThrow" or "launch" or "axe";
+        bool weapon = action is "anchorThrow" or "launch" or "axe" or "spikes" or "groundSpikes";
         if (!afterWake)
         {
             var order = MovementOrders.GetOrCreateValue(mob);
@@ -210,7 +226,8 @@ public partial class MobsSynchronization
             if (weapon && IsMobCulledLocally(mob) && IsInHeroRoom(mob) && WorldSync.me is { } hero &&
                 Math.Abs(hero.cx - mob.cx) <= 24 && Math.Abs(hero.cy - mob.cy) <= 16)
             {
-                if (packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal)) wait = 450;
+                if (packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal))
+                    wait = packet is SpikeStart or GorgerStart ? 900 : 450;
                 if (mob is not OrbLauncher && packet.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal))
                     wait = 220;
             }
@@ -218,6 +235,12 @@ public partial class MobsSynchronization
                 !packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal);
             if (!order.Accept(cue, Environment.TickCount64, wait, teleport)) return true;
         }
+        // A newly visible caster may not have received its first physics
+        // tick yet. Vanilla cancels the telegraph on the very next frame
+        // without the recent ground contact at the caster's feet.
+        if (packet is SpikeStart or GorgerStart && CanReplayMovement(mob) && CanUpdateCharge(mob) &&
+            ValidSkillOrigin(mob, cue))
+            RestoreChargeGround(mob, cue);
         if (mob is dc.en.mob.boss.giant.HandBase fist && IsGiantImpact(packet))
         {
             ReceiveGiantImpact(fist, cue);

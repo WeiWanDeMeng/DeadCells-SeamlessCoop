@@ -248,12 +248,15 @@ public sealed partial class NetNode
                                                 facing == 1 && Reaction == HitReaction.SatyrFacingRight;
     }
 
+    internal enum QueenSource : byte { None, Melee, Ranged, Other, Turret, Pet, Grenade }
+
     // The sender already rolled its weapon. These are just the attacker's
     // contributions to the native damage formula, before target mitigation.
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
         bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
         internal ElementalHit Element { get; init; }
+        internal QueenSource QueenAttack { get; init; }
         internal HitContact Contact { get; init; }
         internal int WeaponStrike { get; init; }
         internal bool BatStun { get; init; }

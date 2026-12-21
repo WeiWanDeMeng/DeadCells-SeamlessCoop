@@ -339,7 +339,7 @@ public partial class MobsSynchronization
         foreach (var range in payload.AsSpan().Split('.'))
         {
             if (!int.TryParse(payload.AsSpan()[range], NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-                || !Control.HasClock(id) || boss && !Control.BossMarkers.Contains(id)) continue;
+                || !Control.HasClock(id) || boss && !Control.BossMarkers.Contains(id) && Control.BossIcon(id) == null) continue;
             double remaining = mob.getHighestAffectDurationS(id);
             if (remaining is not (> 0 and <= 20)) continue;
             output ??= new StringBuilder(payload.Length + 16);
@@ -359,6 +359,7 @@ public partial class MobsSynchronization
         if (!IsInitializedArenaActor(mob) || mob.onDieDone || mob.cd?.fastCheck == null ||
             mob._level?.fx == null || IsBossOwnedTransientPart(mob) || KeeperChangingPhase(mob)) return;
         var desired = ParseAffectStatePayload(payload);
+        ReceiveBossVisuals(mob, payload);
         foreach (var id in Control.BossMarkers)
         {
             if (desired.Contains(id))

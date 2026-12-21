@@ -1255,6 +1255,7 @@ namespace SeamlessCoop
                 FinishRemoteKingLevelTransition();
             }
             if (_netRole == NetRole.None) return;
+            EnsureHeroTeamMembership(me);
             var net = _net;
             var localId = net?.id ?? 0;
             _ghost = new GhostHero(localId, game!, me, Logger, this);
@@ -1295,6 +1296,7 @@ namespace SeamlessCoop
             Tools.GameTrace.Event("hero", "wakeup cell={CX},{CY} level={Level}", cx, cy, SafeTrace(() => lvl?.map?.id?.ToString()));
 
             orig(self, lvl, cx, cy);
+            if (_netRole != NetRole.None) EnsureHeroTeamMembership(self);
             if (IsMainLevelTransitionActive)
             {
                 s_pendingMainLevelReady = true;

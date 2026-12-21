@@ -11,6 +11,11 @@ internal static class ServantStage
     // can be missed in flight. The following arena initializes that sister too.
     internal const int Entrance = 1, First = 2, Archer = 3, Second = 4, Blades = 5, Third = 6;
 
+    internal static bool BringsParty(int stage) => stage is Entrance or First or Second or Third;
+
+    internal static bool CrossesQueenExit(int plateY, int topY, int exitY) =>
+        topY <= exitY && exitY < plateY;
+
     internal static bool FarOutside(int cx, int cy, int x, int y, int width, int height) =>
         width > 0 && height > 0 &&
         (cx < x - 6 || cy < y - 6 || cx >= x + width + 6 || cy >= y + height + 6);
@@ -23,6 +28,11 @@ internal static class ServantStage
         if (local == 0 && announced == First) return Entrance;
         return (local, announced) is (First, Second) or (Second, Third) ? announced : 0;
     }
+
+    // Relay the accepted cue before the host finishes its own landing or
+    // cinematic. Guests only report the stage they have actually entered.
+    internal static int ForPeers(bool host, int local, int pending) =>
+        host && NextEntrance(local, pending) != 0 ? pending : local;
 
     internal static string? Trigger(int stage) => stage switch
     {

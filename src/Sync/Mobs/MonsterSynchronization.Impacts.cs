@@ -126,6 +126,7 @@ public partial class MobsSynchronization
         {
             // Native skill areas can bypass AttackUtils.hit entirely.
             if (victim is Ghost.GhostBase.GhostKing || _steppingRemoteRoom && victim is Hero ||
+                victim is dc.en.inter.PulleyAttachPoint && IsCosmeticStrike(hit) ||
                 victim is KingSkin && ForeignMimicTarget(hit?.source, victim))
             {
                 MarkSkippedImpact(hit, victim);
@@ -147,7 +148,7 @@ public partial class MobsSynchronization
                     !WorldSync.SameRuntimeObject(source._level, victim._level)) ||
                 victim is KingSkin && (hit.source is Mob { elite: true } or ShopMimic) &&
                     LobbySession.NetRef is { IsAlive: true, HasRemote: true } ||
-                victim is Mob or Hero && IsCosmeticStrike(hit))
+                victim is Mob or Hero or dc.en.inter.PulleyAttachPoint && IsCosmeticStrike(hit))
             {
                 MarkSkippedImpact(hit, victim);
                 return;

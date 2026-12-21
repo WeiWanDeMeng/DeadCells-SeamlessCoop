@@ -18,6 +18,7 @@ public partial class InteractionSync
 {
     private void Hook_PressurePlate_trigger(Hook_PressurePlate.orig_trigger orig, PressurePlate self, Entity by)
     {
+        if (self is PulleyAttachPoint && (_applyingRemotePressurePlateEvents || by is Ghost.GhostBase.GhostKing)) return;
         // An invisible spectator can briefly spawn on a plate when switching
         // layers. Still replay the living teammate's actual press.
         if (!_applyingRemotePressurePlateEvents && WorldSync.IsLocalPlayerDowned() &&
@@ -25,7 +26,7 @@ public partial class InteractionSync
         // The native callback toggles the door, even for a spent one-shot.
         if (!self.multiUse && !self.active && LobbySession.NetRef is { IsAlive: true }) return;
         orig(self, by);
-        TrySendPressurePlateEvent(self);
+        if (self is not PulleyAttachPoint) TrySendPressurePlateEvent(self);
     }
 
     /// <summary>

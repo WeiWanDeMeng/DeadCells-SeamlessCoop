@@ -86,12 +86,17 @@ public partial class MobsSynchronization
     private static Hand? GiantChargeHand(HandBase hand) =>
         hand.giant is { destroyed: false } giant ? (hand.right ? giant.rightHand : giant.leftHand) : null;
 
-    private static void ReplayHostRelease(Mob mob, string id, OldMobSkill skill, int? data, int direction)
+    private static void ReplayHostRelease(Mob mob, string id, OldMobSkill skill, int? data, int direction, int sequence = 0)
     {
         if (mob.destroyed || mob.life <= 0 || skill.destroyed || !WorldSync.SameRuntimeObject(skill.owner, mob))
             return;
         if (mob is Dooku d && id is "shootGrid" or "magmaBall" && direction is 1 or -1)
             d.lockedDir = direction;
+        if (mob is Death death && id is "bigScytheAtkDown" or "bigScytheAtkUp" or "scytheThrow")
+        {
+            if (direction is -1 or 1) death.dir = direction;
+            if (id == "scytheThrow") SoulFights.GetOrCreateValue(death).ThrowDestination = data ?? 0;
+        }
         if (mob is DookuBeast beast && id is "platformStomp" or "platformStompFromBg" &&
             beast.targetStpPf is not { destroyed: false, enabled: true }) return;
         if (mob is HandBase hand)
@@ -134,7 +139,36 @@ public partial class MobsSynchronization
                     AlignJavelinRelease(arrival, direction, skill);
             }
             if (mob.life > 0 && !mob.onDieDone && CanUseAttack(skill, skill.owner, mob))
-                skill.execute(null);
+            {
+                if (mob is Medusa medusa && id == "gorgonLook")
+                    Gazes.GetOrCreateValue(medusa).Sequence = sequence;
+                // The one-shot release permission is consumed before the native
+                // area iterator runs. Keep its reply id through the contacts.
+                if (mob is Queen && IsQueenBlade(id))
+                {
+                    var prior = _queenStrike;
+                    _queenStrike = (skill, sequence);
+                    try { skill.execute(null); }
+                    finally { _queenStrike = prior; }
+                }
+                else if (mob is Medusa snake && id is "frenzy" or "frenzyFollowUp")
+                    ReplayFrenzy(snake, skill, sequence);
+                else skill.execute(null);
+                if (mob is Dooku { destroyed: false, grabbedHero: { } held } dracula && id == "grab" &&
+                    WorldSync.SameRuntimeObject(held, WorldSync.me))
+                {
+                    BloodGrips.GetOrCreateValue(dracula).LocalDeadline = Environment.TickCount64 + 6000;
+                    ReportBossVictim(dracula, NetNode.BloodReport, sequence);
+                    if (dracula.forcedNextAttack?.Index == DookuAction.Indexes.SoulEater)
+                        dracula.forcedNextAttack = null;
+                }
+                if (mob is Queen queen && id == "grabHero" && HasQueenVictim(queen) &&
+                    WorldSync.SameRuntimeObject(queen.grabbedHero, WorldSync.me) &&
+                    queen.throwHeroSkill is { chargeF: > 0 } && WorldSession is { IsHost: false } net)
+                    SendQueenReaction(net, queen, NetNode.QueenReaction.Grabbed, sequence);
+                if (mob is AmazonSurvival { destroyed: false, ccTouched: true } sister && id == "cc" && sequence > 0)
+                    ReportFlailHit(sister, sequence);
+            }
         }
         finally { _bossRelease = previous; }
     }
@@ -146,7 +180,9 @@ public partial class MobsSynchronization
         Hook_OldMobSkill.prepare += PrepareScriptedSkill;
         Hook_OldSkill.interrupt += InterruptOldSkill;
         Hook_HandBase.updateStomp += AimGiantStomp;
+        Hook_Beholder.dashTo += KeepEyeFiringDistance;
         Hook_Medusa.tryStopFrenzyAttack += CheckMedusaFrenzy;
+        Hook_Medusa.fixedUpdate += FinishFrenzyDecision;
         Hook_AmazonTactic.getShootingTarget += (orig, archer) =>
         {
             var point = orig(archer);
@@ -209,8 +245,12 @@ public partial class MobsSynchronization
                 AimPillar(point.Owner, pillar, point.X, point.Y);
             orig(pillar);
         };
+        InstallDraculaGrip();
+        InstallKeeperHook();
+        InstallDeathChains();
         Hook_Death.hoverHero += AimDeathHover;
         Hook_Death.chooseNextAction += AimDeathMove;
+        Hook_DookuBeast.canPickANewAction += CheckBeastCounter;
         Hook_DookuBeast.startAction += (orig, beast, action, forced) =>
         {
             var started = orig(beast, action, forced);
@@ -224,6 +264,32 @@ public partial class MobsSynchronization
                 SendBeastLaser(beast, action);
             return started;
         };
+    }
+
+    // behaviourAi already tried the proximity counter against game.hero.
+    // During falling rocks it then declines a regular move. Offer the same
+    // counter to the other live players, at most once per decision.
+    private static bool CheckBeastCounter(Hook_DookuBeast.orig_canPickANewAction orig, DookuBeast beast)
+    {
+        if (orig(beast)) return true;
+        const int fallingRocks = 1635778560, laserCooldown = 195035136;
+        if (WorldSession is not { IsHost: true } || !beast.ready || beast.destroyed ||
+            beast.life <= 0 || beast.curAction is not DookuBeastAction.Idle || beast.forcedNextAttack != null ||
+            beast.nextAnticipatedAttack is DookuBeastAction.PhaseAttack ||
+            beast.bossLevel <= 1 && beast.currentBossCells != 5 ||
+            beast.cd?.fastCheck is not { } timers || !timers.exists(fallingRocks) || timers.exists(laserCooldown) ||
+            WorldSync.IsLocalBossIntroCineActive() || OwnsOutro(beast)) return false;
+
+        for (int seat = 2; seat <= CoopParty.Capacity; seat++)
+        {
+            var player = ResolveHostPlayerCombatEntity(seat);
+            if (player == null || !IsPreservablePlayerCombatTargetForMob(beast, player) ||
+                Math.Abs(beast.cx - player.cx) >= 6) continue;
+            beast.forcedNextAttack = new DookuBeastAction.TargetedHeadLaser();
+            beast.pickNextAction();
+            break;
+        }
+        return false;
     }
 
     private const string PillarEvent = "@dookuPillar";
@@ -394,9 +460,20 @@ public partial class MobsSynchronization
             if (UsesDirectPrepare(owner, action) || owner is Pitcher && action == "throwHardy" ||
                 SendsDirectCue(owner, action))
             {
-                if (owner is DookuBeast beast && beast.targetStpPf is not { destroyed: false, enabled: true })
-                    return false;
+                if (owner is DookuBeast beast)
+                {
+                    // Only the return from the background samples game.hero.cx.
+                    // Choose before the telegraph and retain the same platform
+                    // through impact, even if the boss changes focus.
+                    if (net.IsHost && action == "platformStompFromBg" &&
+                        (RemoteAim(beast) ?? (beast.aTarget == null ? ScriptTarget(beast) as KingSkin : null)) is { } victim)
+                        beast.targetStpPf = beast.getPfOnXPos(victim.cx, Ref<bool>.Null, Ref<bool>.Null, Ref<double>.Null);
+                    if (beast.targetStpPf is not { destroyed: false, enabled: true }) return false;
+                }
                 var prepared = orig(skill, data);
+                if (prepared && net.IsHost && owner is AmazonSurvival sister && action == "wreckingBallThrow" &&
+                    RemoteAim(sister) is { } aim)
+                    SetFlailAim(sister, FlailAim(sister, aim), sister.dir, true);
                 if (prepared && net.IsHost)
                     TrySendHostMobAttack(owner, OldSkillPreparePacketPrefix + action, false, null);
                 return prepared;
@@ -474,20 +551,44 @@ public partial class MobsSynchronization
 
     private static void CheckMedusaFrenzy(Hook_Medusa.orig_tryStopFrenzyAttack orig, Medusa boss)
     {
-        if (RemoteAim(boss) is not { } target || boss._level?.game?.hero is not { } local)
+        // An observer's empty hitbox cannot end the party's combo.
+        if (WorldSession is { IsHost: false } && IsSyncMob(boss)) return;
+        if (WorldSession is not { IsHost: true } || boss._level?.game?.hero is not { } local)
         {
             orig(boss);
             return;
         }
 
+        dc.Entity target = RemoteAim(boss) ?? (dc.Entity)local;
+        int side = GetWorldX(target) < GetWorldX(boss) ? -1 : 1;
+        if (Frenzies.TryGetValue(boss, out var strike))
+        {
+            if (strike.Hit)
+            {
+                boss.queueAttack(boss.frenzyFollowUpAtk, false, null);
+                return;
+            }
+            if (side == boss.frenzyDirToHero && strike.Awaiting(Environment.TickCount64))
+            {
+                // Non-final misses already lead into the next swing. Only the
+                // last miss would stop the animation and start recovery.
+                if (boss.frenzyMissed + 1 >= boss.frenzyMissedMax)
+                {
+                    strike.Deferred = true;
+                    return;
+                }
+                strike.ProvisionalMiss = boss.frenzyMissed + 1;
+            }
+        }
         // Vanilla tests whether the victim crossed sides since the last lunge.
         // Translate that one comparison into its local coordinate reference.
         int before = boss.frenzyDirToHero;
-        int side = GetWorldX(target) < GetWorldX(boss) ? -1 : 1;
         int localSide = GetWorldX(local) < GetWorldX(boss) ? -1 : 1;
         boss.frenzyDirToHero = before == side ? localSide : -localSide;
         try { orig(boss); }
         finally { if (!boss.destroyed) boss.frenzyDirToHero = before; }
+        if (!boss.destroyed && side == before && boss.frenzyMissed >= boss.frenzyMissedMax)
+            TrySendHostMobAttack(boss, ContactChange, false, (int)ContactSignal.StopFrenzy);
     }
 
     // TimeKeeper.startShuriken rolls the volley size once. Each release
@@ -522,6 +623,10 @@ public partial class MobsSynchronization
 
     private static void RunTimeKeeperAi(Hook_TimeKeeper.orig_behaviourAi orig, TimeKeeper boss)
     {
+        // The first confirmed pull or the last miss closes this window.
+        if (KeeperPulls.TryGetValue(boss, out var pull) && pull.Returned && pull.Pending.Any &&
+            pull.Sequence > 0 && Environment.TickCount64 < pull.Deadline &&
+            WorldSession is { IsHost: true }) return;
         if (boss.nemesisTarget is not KingSkin || boss.isInDanger || boss.isDashing)
         {
             orig(boss);

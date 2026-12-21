@@ -10,12 +10,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 {
     public partial class MobsSynchronization
     {
-        // The beast's native update callback can use a different proxy from
-        // the network registry. Match the live object, never just its type or position.
-        private static Mob GetClientVisualReplicaLocked(Mob self)
+        // Native updates and skill.owner can both wrap an already registered
+        // actor in a second proxy. Use one key for its movement, HP, AI and
+        // charge markers. Never identify a mob by its type or coordinates.
+        private static Mob ClientReplicaLocked(Mob self)
         {
-            if (self is dc.en.mob.Boss && !clientMobTargets.ContainsKey(self))
-                return GetClientBossReplica(self) ?? self;
+            if (!MobToId.ContainsKey(self) && TryGetMobSyncId(self, out int id) &&
+                IdToMob.TryGetValue(id, out var actor) && WorldSync.SameRuntimeObject(actor, self))
+                return actor;
             return self;
         }
 
@@ -26,7 +28,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             bool hasPosition;
             lock (Sync)
             {
-                self = GetClientVisualReplicaLocked(self);
+                self = ClientReplicaLocked(self);
                 if (!clientMobHealth.TryGetValue(self, out health)) return;
                 hasPosition = clientMobTargets.TryGetValue(self, out target);
             }
@@ -653,7 +655,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var shouldApplyAnimThisFrame = true;
             lock (Sync)
             {
-                self = GetClientVisualReplicaLocked(self);
+                self = ClientReplicaLocked(self);
                 if (!clientMobTargets.TryGetValue(self, out target) ||
                     !clientMobHealth.TryGetValue(self, out var health) || health.Life <= 0)
                     return;
@@ -671,6 +673,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             if (!ShouldProcessClientVisualState(self))
                 return;
+
+            // The host's missed grab has no hand track. Replacing a local
+            // catch with it makes vanilla release this Hero before the drain.
+            if (self is dc.en.mob.boss.Dooku { grabbedHero: not null } or
+                dc.en.mob.boss.Queen { grabbedHero: not null }) return;
 
             var responsiveDir = ComputeResponsiveFacingDir(self, target);
             if (responsiveDir != 0)

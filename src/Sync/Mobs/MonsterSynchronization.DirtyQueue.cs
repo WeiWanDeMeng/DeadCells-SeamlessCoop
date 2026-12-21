@@ -170,6 +170,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var moveChanged = false;
             if (hasPrevious)
             {
+                // Only crossings of the surface change the contact area.
+                // Observe them even when only a guest is near the tentacle.
+                if (mob is dc.en.mob.SewerTtcl or dc.en.mob.boss.BeholderTtcl &&
+                    EnemyStage.TryRead(previous.StatePayload, out var stage) && stage.Extra != TentacleRoute(mob))
+                    payloadDirty = true;
                 lifeChanged = life != previous.Life || maxLife != previous.MaxLife;
                 visibilityChanged = visibleForSync != previous.VisibleForSync;
                 moveChanged = visibleForSync && (

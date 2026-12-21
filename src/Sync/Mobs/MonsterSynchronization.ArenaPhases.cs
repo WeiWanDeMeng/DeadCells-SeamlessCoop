@@ -1,11 +1,11 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using dc.cine;
 using dc.en;
 using dc.en.mob;
 using dc.en.mob.boss;
 using dc.en.mob.boss.death;
 using dc.tool.atk;
+using dc.tool.skill;
 using HaxeProxy.Runtime;
 using SeamlessCoop.Ghost;
 
@@ -35,7 +35,7 @@ public partial class MobsSynchronization
         internal bool Opening;
     }
 
-    private static readonly ConditionalWeakTable<Boss, ArenaMemory> ArenaStates = new();
+    private static readonly BossStateTable<Boss, ArenaMemory> ArenaStates = new();
     private const int TickSubmergedProtection = 5;
 
     private static void InstallArenaPhases()
@@ -59,6 +59,12 @@ public partial class MobsSynchronization
         };
         Hook_MamaTick.postUpdate += (orig, tick) =>
         {
+            // postUpdate places the body, its eyes and arms using the
+            // *current* offset. Correct it before those sprites are drawn.
+            if (WorldSession is { IsHost: false } && tick is { destroyed: false, ready: true, life: > 0 } &&
+                ArenaStates.TryGetValue(tick, out var memory) && memory.Last is { } host &&
+                tick.bossLevel == host.Stage && host.Has(ArenaFlags.Ready) && !OwnsOutro(tick))
+                AlignTickBody(tick, host);
             orig(tick);
             ObserveArena(tick);
         };
@@ -118,6 +124,56 @@ public partial class MobsSynchronization
         state.Opening = true;
         _ = new EnterRoomBoss(hero);
         tick.isEmerged = false;
+    }
+
+    private static void AlignTickBody(MamaTick tick, ArenaSnapshot host)
+    {
+        // Once above water the two native tweens end at different depths.
+        // Leave the tween alone throughout the protected part of the move.
+        bool exposed = host.Has(ArenaFlags.Touch) && host.Has(ArenaFlags.Targetable) &&
+                       !host.Has(ArenaFlags.Protected);
+        if (host.Has(ArenaFlags.OnSide))
+        {
+            int dir = host.Has(ArenaFlags.FacingLeft) ? -1 : 1;
+            tick.dir = dir;
+            tick.sprOffsetX = -dir * 4 * PixelsPerCase;
+            tick.hei = 6 * PixelsPerCase;
+            tick.radius = 2 * PixelsPerCase;
+            if (exposed) tick.sprOffsetY = PixelsPerCase;
+        }
+        else if (host.Stage == 1 && exposed)
+        {
+            tick.sprOffsetX = 0;
+            tick.sprOffsetY = 410;
+        }
+    }
+
+    private static void ReplayTickShift(MamaTick tick, NetNode.MobAttack cue)
+    {
+        string action = OldSkillAction(cue.SkillId);
+        if (!CanUpdateCharge(tick) || !tick.ready || !ValidSkillOrigin(tick, cue) ||
+            (action == "change side" ? tick.bossLevel is not (3 or 5) : tick.bossLevel != 1) ||
+            !TryGetMobOldSkill(tick, action, out var raw) || raw is not OldMobSkill skill ||
+            !CanUseAttack(skill, skill.owner, tick)) return;
+
+        RegisterClientNetworkAttackExecuted(tick);
+        lock (Sync) clientQueuedOldSkillMarkers.Remove(tick);
+        if (cue.SkillId.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal))
+        {
+            skill.resetCoolDown();
+            skill.prepare(null);
+            return;
+        }
+
+        // goToSide flips its input direction. The release is sent AFTER that
+        // flip, and a state packet may have applied the new direction already.
+        if (action == "change side" && cue.Dir is 1 or -1) tick.dir = -cue.Dir;
+        ReplayHostRelease(tick, action, skill, null, cue.Dir, cue.AttackSeq);
+        // change position picks a random cell. Even goToSide randomizes the
+        // fraction within the cell. Use the exact outcome of the host's roll.
+        if (!tick.destroyed && tick.life > 0 && cue.X >= tick.leftSide * PixelsPerCase &&
+            cue.X < (tick.rightSide + 1) * PixelsPerCase)
+            tick.setPosPixel(cue.X, GetWorldY(tick));
     }
 
     private static bool AdvanceArenaLevel(Boss boss, int target)

@@ -589,9 +589,21 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 _bossRelease = null;
             }
 
-            orig(self, a);
-
             var skillId = self?.id?.ToString() ?? string.Empty;
+            if (WorldSession != null && (ownerMob is dc.en.mob.boss.Queen && skillId == "grabHero" ||
+                                        ownerMob is dc.en.mob.boss.Dooku && skillId == "grab"))
+            {
+                // Both callbacks test the current nemesis against the already
+                // oriented hitbox. Each machine has exactly one real Hero.
+                var aimed = ownerMob.nemesisTarget;
+                var local = WorldSync.me;
+                ownerMob.nemesisTarget = local is { destroyed: false, life: > 0 } &&
+                    !WorldSync.IsLocalPlayerDowned() && WorldSync.SameRuntimeObject(local._level, ownerMob._level)
+                    ? local : null;
+                try { orig(self, a); }
+                finally { if (!ownerMob.destroyed) ownerMob.nemesisTarget = aimed; }
+            }
+            else orig(self, a);
 
             if (ownerMob == null || string.IsNullOrWhiteSpace(skillId))
                 return;
@@ -605,6 +617,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!IsHost(net))
                 return;
 
+            // This instant skill only chooses a platform edge, randomly
+            // for the boss. Movement covers the approach. EnemyStage carries
+            // the actual emergence, crossing and retreat.
+            if (ownerMob is dc.en.mob.SewerTtcl or dc.en.mob.boss.BeholderTtcl && skillId == "sweep") return;
             // Replayed at the start of the telegraph, with the host's laser
             // target. Replaying execute again would hit the same platform twice.
             if (ownerMob is dc.en.mob.boss.DookuBeast && IsBeastLaser(skillId)) return;
@@ -634,14 +650,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 self?.id?.ToString() == "shuriken" && !HasShurikenTarget(keeper))
                 return false;
 
+            if (ownerMob is dc.en.mob.boss.Collector collector &&
+                WorldSync.SameRuntimeObject(collector.throwBombSkill, self) && !HasBombTarget(collector))
+                return false;
             if (WorldSession != null && ownerMob is dc.en.mob.Boss && self is not OldMobSkill &&
-                IsContactSkill(ownerMob, self?.id?.ToString()))
-            {
-                if (IsClient(net) && !IsClientNetworkAttackReplayAllowed(ownerMob)) return false;
-                if (ownerMob is dc.en.mob.boss.Collector collector &&
-                    WorldSync.SameRuntimeObject(collector.throwBombSkill, self) &&
-                    !HasBombTarget(collector)) return false;
-            }
+                IsContactSkill(ownerMob, self?.id?.ToString()) && IsClient(net) &&
+                !IsClientNetworkAttackReplayAllowed(ownerMob)) return false;
 
             // Avoid starting an independent volley while the replica's
             // behaviour tree wakes up during the arena opening.
@@ -652,7 +666,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var prepared = false;
             try
             {
-                prepared = orig(self, data);
+                prepared = self != null && ownerMob is dc.en.mob.boss.Beholder eye && WorldSession is { } party &&
+                           WorldSync.SameRuntimeObject(self, eye.dashAtk)
+                    ? PrepareEyeDash(orig, eye, self, data, party.IsHost)
+                    : orig(self, data);
             }
             catch
             {
@@ -765,6 +782,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             if (!CanUseAttack(self, self.owner)) return false;
             var net = LobbySession.NetRef;
+            if (ReportQueenCounter(self, net)) return false;
             var ownerMob = self?.owner as Mob;
             if (ShouldBlockAutonomousClientBossSkill(net, ownerMob))
                 return false;
@@ -811,6 +829,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             if (!CanUseAttack(a, a?.owner, self)) return;
             var net = LobbySession.NetRef;
+            if (_frenzyReplay != null && self is dc.en.mob.Medusa snake &&
+                WorldSync.SameRuntimeObject(_frenzyReplay, snake) &&
+                WorldSync.SameRuntimeObject(a, snake.frenzyFollowUpAtk))
+            {
+                _frenzyLanded = true;
+                return;
+            }
             if (IsClient(net) && IsSyncMob(self) && !IsClientNetworkQueuedAttackAllowed(self))
                 return;
 
@@ -841,7 +866,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             return clientNetworkQueuedAttackDepth > 0 &&
                    clientNetworkQueuedAttackMob != null &&
-                   ReferenceEquals(clientNetworkQueuedAttackMob, mob);
+                   WorldSync.SameRuntimeObject(clientNetworkQueuedAttackMob, mob);
         }
 
         private static void WithClientNetworkQueuedAttackContext(Mob mob, Action action)
@@ -870,7 +895,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             return clientNetworkAttackReplayDepth > 0 &&
                    clientNetworkAttackReplayMob != null &&
-                   ReferenceEquals(clientNetworkAttackReplayMob, mob);
+                   WorldSync.SameRuntimeObject(clientNetworkAttackReplayMob, mob);
         }
 
         private static void WithClientNetworkAttackReplayContext(Mob mob, Action action)

@@ -32,6 +32,12 @@ public sealed partial class NetNode
     internal int PendingServantStage(int generation) => generation == _cineGeneration
         ? ServantStage.NextEntrance(_servantStage, _requestedServantStage) : 0;
 
+    internal void EnterServantScene(int generation, int stage)
+    {
+        if (generation > 0 && generation == _cineGeneration && stage > _servantStage)
+            TickBossScene(generation, true, stage);
+    }
+
     internal void TickBossScene(int generation, bool active, int localStage = 0, bool medusaStarted = false)
     {
         if (generation != _cineGeneration)
@@ -68,12 +74,13 @@ public sealed partial class NetNode
     {
         // A slow-loading player may have rejected the first announcement
         // before their local generation was initialized.
-        _cineHeartbeat = Environment.TickCount64 + (state == 0 && (_medusaStarted || _servantStage > 0) ? 3000 : 750);
+        var stage = ServantStage.ForPeers(IsHost, _servantStage, _requestedServantStage);
+        _cineHeartbeat = Environment.TickCount64 + (state == 0 && (_medusaStarted || stage > 0) ? 3000 : 750);
         _hadScene = _announced != 0 || state != 0;
         _announced = state;
         var rescue = _localQueenStrikes == 0 ? "" : "|" + _localQueenStrikes.ToString(CultureInfo.InvariantCulture);
         _ = SendLineSafe(string.Create(CultureInfo.InvariantCulture,
-            $"WATCH|{Attempt}|{_cineGeneration}|{state}|{_servantStage}|{(_medusaStarted ? 1 : 0)}{rescue}\n"));
+            $"WATCH|{Attempt}|{_cineGeneration}|{state}|{stage}|{(_medusaStarted ? 1 : 0)}{rescue}\n"));
     }
 
     private void ReceiveBossScene(string line, int? sender)
@@ -104,17 +111,29 @@ public sealed partial class NetNode
             }
             // Only the next local trigger can be requested. A guest cannot
             // announce a victory or skip the host over an earlier arena.
-            if (stage > _requestedServantStage && ServantStage.NextEntrance(_servantStage, stage) != 0)
-                _requestedServantStage = stage;
+            bool entered = stage > _requestedServantStage && ServantStage.NextEntrance(_servantStage, stage) != 0;
+            if (entered) _requestedServantStage = stage;
             // A finished intro is monotonic for this map. Never let a later
             // heartbeat from an unentered seat reset the ongoing encounter.
             bool started = p[5] == "1" && !_medusaStarted;
             _medusaStarted |= started;
-            if (!IsHost) { _cineSeats = state; return; }
-            int mask = (state == 0 ? _cineSeats & ~seat : _cineSeats | seat) & RunSeats();
-            if (mask == _cineSeats && !started) return;
-            _cineSeats = mask;
-            AnnounceScene(mask);
+            if (IsHost)
+            {
+                int mask = (state == 0 ? _cineSeats & ~seat : _cineSeats | seat) & RunSeats();
+                if (mask == _cineSeats && !started && !entered) return;
+                _cineSeats = mask;
+                AnnounceScene(mask);
+            }
+            else _cineSeats = state;
+
+            // Already on the game thread. Stage the local hero now so the
+            // next native room update can start the same entrance. Leave
+            // the pending stage intact for a fall, pulley or earlier scene.
+            if (entered)
+            {
+                int next = PendingServantStage(generation);
+                if (ServantStage.BringsParty(next)) WorldSync.Instance?.SyncServantEntrance(next);
+            }
         });
     }
 }

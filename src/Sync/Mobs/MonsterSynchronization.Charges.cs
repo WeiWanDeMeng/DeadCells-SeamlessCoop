@@ -1,11 +1,37 @@
 using dc.en;
 using dc.en.mob;
+using dc.en.mob.boss;
 using dc.tool.skill;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
 public partial class MobsSynchronization
 {
+    // Plain OldSkill ticks independently of Mob AI. Reset pending wind-ups
+    // once on the game thread before the guest waits to return to the menu.
+    // interrupt() itself can read a departed player in dynOnInterrupt.
+    internal static void CancelDisconnectedGuestCharges()
+    {
+        static void CancelIn(dc.pr.Level? level)
+        {
+            if (level is not { destroyed: false, entities: { } entities }) return;
+            for (int i = 0; i < entities.length; ++i)
+            {
+                if (entities.getDyn(i) is not Mob { destroyed: false, oldSkills: { } skills }) continue;
+                for (int j = 0; j < skills.length; ++j)
+                    if (skills.getDyn(j) is OldSkill { destroyed: false, chargeF: > 0 } skill)
+                        skill.resetCharge();
+            }
+        }
+
+        var game = dc.pr.Game.Class.ME;
+        CancelIn(game?.curLevel);
+        if (game?.subLevels is not { } layers) return;
+        for (int i = 0; i < layers.length; ++i)
+            if (layers.getDyn(i) is dc.pr.Level layer && !WorldSync.SameRuntimeObject(layer, game.curLevel))
+                CancelIn(layer);
+    }
+
     // In these skills charge completion itself moves the attacker, arms
     // contact, or creates a hit. Suppressing execute alone is too late.
     // Match the owner and skill together: e.g. other "charge" skills only
@@ -24,6 +50,7 @@ public partial class MobsSynchronization
             Blobby => id == "bodySlam",
             Comboter => id is "slash0" or "slash1" or "slash2",
             Tick => id == "jumpOver",
+            MamaTick => id is "change position" or "change side" or "harvest",
             Pitcher => id == "throwRock",
             Spiker => id == "spikes",
             U28_Steal => id is "cc" or "ccWithoutRun" or "cc2" or "cc3",
@@ -33,10 +60,13 @@ public partial class MobsSynchronization
 
     private static bool IsPlainCharge(Mob mob, string? id) =>
         mob is BatDasher && id is "multiCharge2" or "multiCharge3" ||
+        mob is Beholder && id == "dash" ||
         mob is TimeKeeperBot && id is "dash" or "smokeBomb";
 
+    private static bool HasPlainCharge(Mob? mob) => mob is BatDasher or TimeKeeperBot or Beholder;
+
     private static bool IsReplicaPlainCharge(Mob? mob, OldSkill? skill) =>
-        mob is BatDasher or TimeKeeperBot && skill is not OldMobSkill &&
+        mob != null && HasPlainCharge(mob) && skill is not OldMobSkill &&
         IsPlainCharge(mob, skill?.id?.ToString()) && WorldSession is { IsHost: false } && IsSyncMob(mob);
 
     private static void GuardChargeImpacts(Mob mob)
@@ -45,7 +75,7 @@ public partial class MobsSynchronization
         for (int i = 0; i < skills.length; i++)
         {
             if (skills.getDyn(i) is not OldSkill { destroyed: false } skill ||
-                skill is not OldMobSkill && mob is not (BatDasher or TimeKeeperBot) ||
+                skill is not OldMobSkill && !HasPlainCharge(mob) ||
                 skill.id?.ToString() is not { } id ||
                 !DefersChargeImpact(mob, id, skill) && !IsPlainCharge(mob, id) ||
                 skill.dynOnChargeComplete is not { } begin) continue;
@@ -55,16 +85,21 @@ public partial class MobsSynchronization
                 if (WorldSession is { IsHost: false } && IsSyncMob(mob) &&
                     !WorldSync.SameRuntimeObject(_bossRelease, skill)) return;
                 if (mob is Fugitive lancer && WorldSession != null && !HasFugitiveCharge(lancer)) return;
+                // The gorger also checks its melee target after spawning the
+                // spikes. A target that left the room is no longer usable.
+                if (mob is U28_VacuumCleaner && id == "groundSpikes" && WorldSession is { } net &&
+                    (net.IsHost ? !RefreshWeaponTarget(mob) :
+                        mob.aTarget is not { destroyed: false } target ||
+                        !WorldSync.SameRuntimeObject(target._level, mob._level))) return;
                 begin.Invoke();
             };
         }
     }
 
-    // The bat's second and third legs and the mechanical keeper's dash use
-    // plain OldSkill, not OldMobSkill. Each leg has its own prepare/execute.
+    // Plain OldSkill has separate prepare and execute cues for each leg.
     private static bool TryReplayPlainCharge(Mob mob, ClientMobAttackIntent intent)
     {
-        if (mob is not (BatDasher or TimeKeeperBot)) return false;
+        if (!HasPlainCharge(mob)) return false;
         string packet = intent.SkillId, id = MovementAction(packet);
         if (!IsPlainCharge(mob, id)) return false;
         if (!CanUpdateCharge(mob) || !IsInHeroRoom(mob) || !DoesLevelMatchCurrentIdentityLocked(mob._level) ||
@@ -74,6 +109,11 @@ public partial class MobsSynchronization
         RegisterClientNetworkAttackExecuted(mob);
         TrySetClientMobAttackTarget(mob, intent.TargetUserId, intent.AttackDir, forceRetarget: true);
         bool needStart = prepare;
+        if (mob is Beholder eye)
+        {
+            if (!ReadSkillCell(eye, intent.Data, out _, out _)) return true;
+            needStart |= !EyeDashes.TryGetValue(eye, out var dash) || dash.Cell != intent.Data;
+        }
         if (mob is TimeKeeperBot bot)
         {
             if (bot.isDashing) bot.endDash(true);
@@ -98,8 +138,9 @@ public partial class MobsSynchronization
         if (needStart)
         {
             skill.resetCoolDown();
-            if (!skill.prepare(null) || prepare) return true;
+            if (!skill.prepare(mob is Beholder ? intent.Data : null) || prepare) return true;
         }
+        if (mob is Beholder released) EyeDashes.Remove(released);
         if (!CanUpdateCharge(mob) || !CanUseAttack(skill, skill.owner, mob)) return true;
         var previous = _bossRelease;
         _bossRelease = skill;
@@ -144,7 +185,20 @@ public partial class MobsSynchronization
         Hook_Mob.init += (orig, mob) =>
         {
             orig(mob);
-            GuardChargeImpacts(mob);
+            if (mob is not (MamaTick or U28_VacuumCleaner)) GuardChargeImpacts(mob);
+        };
+        // Mama Tick replaces its whole skill list on each phase change.
+        // In particular, change side does not exist during the eye phase.
+        Hook_MamaTick.initSkills += (orig, tick) =>
+        {
+            orig(tick);
+            GuardChargeImpacts(tick);
+        };
+        // Collecting gold replaces both the punch and the spike callbacks.
+        Hook_U28_VacuumCleaner.initSkills += (orig, gorger) =>
+        {
+            orig(gorger);
+            GuardChargeImpacts(gorger);
         };
 
         // Each override continues past Mob.fixedUpdate's pending-death check.

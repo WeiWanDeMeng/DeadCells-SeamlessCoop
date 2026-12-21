@@ -13,7 +13,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 // belongs to the current charge, never to a timer left by the preceding one.
 internal enum ContactStage { Idle, Shield, Pause, Dash, Spin, Combo }
 // Zero is reserved for a missing attack payload on the wire.
-internal enum ContactSignal { StopShield = 1, PauseShield, ResumeLast, ResumePair, StopDash, StopSpin, StopCombo }
+internal enum ContactSignal { StopShield = 1, PauseShield, ResumeLast, ResumePair, StopDash, StopSpin, StopCombo, StopGaze, StopFrenzy }
 
 internal sealed class ContactWindow
 {
@@ -60,15 +60,16 @@ public partial class MobsSynchronization
 
     private static void InstallBossContact()
     {
+        InstallMedusaGaze();
         Hook_Collector.initSkills += (orig, boss) =>
         {
             orig(boss);
             if (boss.throwBombSkill is not { dynOnCharging: { } aim } bomb) return;
-            // The target can disappear mid-wind-up. Keep the last point
-            // rather than reading aTarget.cx after death or a room change.
+            // A disconnect clears the target before the old level stops
+            // ticking. No active session does not imply a valid target.
             bomb.dynOnCharging = ratio =>
             {
-                if (WorldSession == null || HasBombTarget(boss)) aim.Invoke(ratio);
+                if (HasBombTarget(boss)) aim.Invoke(ratio);
             };
         };
         Hook_CollectorBomb.throwUsingFakePhysics += (orig, bomb, x, y) =>
@@ -117,7 +118,7 @@ public partial class MobsSynchronization
     [ThreadStatic] private static int? _bombCell;
 
     private static bool HasBombTarget(Collector boss) =>
-        boss.aTarget is { destroyed: false } target && boss._level?.map != null &&
+        !boss.destroyed && boss.aTarget is { destroyed: false } target && boss._level?.map != null &&
         WorldSync.SameRuntimeObject(boss._level, target._level);
 
     // v35 constructs both of the Collector's skills with the id "throwBomb".
@@ -126,9 +127,12 @@ public partial class MobsSynchronization
         mob is Collector boss && name == "throwBomb" && WorldSync.SameRuntimeObject(boss.spinSkill, skill)
             ? "collectorSpin" : name;
 
+    // These use plain OldSkill. Its local charge timer can finish before
+    // the host, or never start because the previous cooldown is still live.
+    // Run each damaging callback only on its confirmed @oldexec release.
     private static bool IsContactSkill(Mob mob, string? name) =>
         mob is TimeKeeper && name == "dash" ||
-        mob is Collector && name is "throwBomb" or "collectorSpin" or "smallDash";
+        mob is Collector && name is "throwBomb" or "collectorSpin" or "smallDash" or "bigStomp" or "laserBeam";
 
     private static bool TryReplayContactSkill(Mob mob, ClientMobAttackIntent intent)
     {
@@ -143,7 +147,9 @@ public partial class MobsSynchronization
             TimeKeeper keeper => keeper.dashAttk,
             Collector boss when name == "collectorSpin" => boss.spinSkill,
             Collector boss when name == "throwBomb" => boss.throwBombSkill,
-            Collector boss => boss.smallDashSkill,
+            Collector boss when name == "smallDash" => boss.smallDashSkill,
+            Collector boss when name == "bigStomp" => boss.bigStompSkill,
+            Collector { laserBeamArea: not null } boss when name == "laserBeam" => boss.laserBeamSkill,
             _ => null
         };
         if (skill == null || !CanUseAttack(skill, skill.owner, mob)) return true;
@@ -241,6 +247,14 @@ public partial class MobsSynchronization
 
         switch (mob)
         {
+            case Medusa snake when signal == ContactSignal.StopFrenzy && snake.getChargingOldSkill() == null:
+                snake.frenzyMissed = snake.frenzyMissedMax;
+                snake.spr?.get_anim()?.stopWithStateAnims();
+                break;
+            case Medusa medusa when signal == ContactSignal.StopGaze && HasWallTimer(medusa, GazeTimer):
+                ClearPowerTimer(medusa, GazeTimer);
+                medusa.medusaLookEnd();
+                break;
             case BatDasher { charging: true } bat when signal == ContactSignal.StopDash:
                 bat.stopCharge();
                 break;

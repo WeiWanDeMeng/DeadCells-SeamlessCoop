@@ -147,6 +147,14 @@ public partial class MobsSynchronization
                     foreach (var shot in preserved)
                         if (!shot.destroyed) shot.destroyOnCinematic = true;
             }
+            // Send the room cue from the native start, before its first
+            // keyframe. The regular scene tick also covers late joiners.
+            int stage = WorldSync.ServantEntrance(cine);
+            if (ServantStage.BringsParty(stage) && WorldSession is { } net &&
+                !WorldSync.IsMainLevelTransitionActive && !WorldSync.PartyDefeatActive &&
+                Game.Class.ME?.curLevel?.map?.id?.ToString() == "Lighthouse" &&
+                TryGetCurrentLevelIdentityToken(out int generation))
+                net.EnterServantScene(generation, stage);
         };
         Hook_Mob.interruptSkills += (orig, mob) =>
         {

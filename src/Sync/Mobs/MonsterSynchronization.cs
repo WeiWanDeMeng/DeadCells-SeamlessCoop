@@ -338,6 +338,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             public readonly int? Data;
             public readonly int TargetUserId;
             public readonly int AttackDir;
+            public int ReleaseSequence { get; init; }
 
             public ClientMobAttackIntent(string skillId, bool requiresTargetInArea, int? data, int targetUserId, int attackDir)
             {
@@ -644,11 +645,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return false;
             }
             // During initialization the cooldown may only become ready later.
-            return owner.cd?.fastCheck != null;
+            return owner.cd?.fastCheck != null && !(LobbySession._hostDisconnectCountdownActive && owner is Mob);
         }
 
         private static bool CanUseAttack(dc.libs.Process? skill, Entity? owner, Mob? expected = null) =>
             skill is { destroyed: false } && owner is { destroyed: false, cd.fastCheck: not null } &&
+            !(LobbySession._hostDisconnectCountdownActive && owner is Mob) &&
             (expected == null || WorldSync.SameRuntimeObject(owner, expected));
 
         void IOnFrameUpdate.OnFrameUpdate(double dt)
@@ -1299,22 +1301,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (isClient && net!.HasRemote && DiscardLocalSummon(self))
                 return;
             var isSyncMob = IsSyncMob(self);
-            if (isSyncMob)
-                EnsureMobTracked(self);
-
             if (isClient && isSyncMob)
             {
-                // The native update and the receive queue can wrap the same
-                // actor in different proxies, especially after a transformation.
-                // Phase requests and AI leases belong to the registered one.
-                var actor = self is dc.en.mob.Boss ? GetClientBossReplica(self) ?? self : self;
+                Mob actor;
+                lock (Sync) actor = ClientReplicaLocked(self);
+                EnsureMobTracked(actor);
                 if (actor is dc.en.mob.Boss replica) AdvanceReplicaLevel(replica);
                 UpdateClientMobAiAuthority(actor);
             }
-
-
-            if (isHost && isSyncMob)
+            else if (isHost && isSyncMob)
+            {
+                EnsureMobTracked(self);
                 TryApplyHostClientVisibilityInterest(self);
+            }
 
             orig(self);
 
@@ -1362,6 +1361,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 ApplyClientAnimationStateBeforeUpdate(self);
             orig(self);
             if (trackFacing) RecordSatyrView(satyr!);
+            if (!self.destroyed && BossVisuals.TryGetValue(self, out var visuals))
+                visuals.Update(self, IsClient(net) && self.life > 0 && !OwnsOutro(self));
 
             if (!isHost)
             {
@@ -1370,7 +1371,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (IsPendingReplicaDeath(self))
                         return;
 
-                    if (self is dc.en.mob.AnchorGuy or dc.en.mob.OrbLauncher or dc.en.mob.AxeThrower)
+                    lock (Sync) self = ClientReplicaLocked(self);
+                    if (self is dc.en.mob.AnchorGuy or dc.en.mob.OrbLauncher or dc.en.mob.AxeThrower or
+                        dc.en.mob.Spiker or dc.en.mob.U28_VacuumCleaner)
                         ReplayWeaponOnWake(self);
                     DrawPendingHit(self);
                     ObserveClientMobForDirtyQueue(self);

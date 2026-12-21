@@ -55,7 +55,11 @@ public partial class MobsSynchronization
         var rolled = attack.rawFinalDmg / divisor;
         if (rolled <= 0 || !double.IsFinite(rolled)) return false;
         power = rolled;
-        source = stats with { Element = ReadElement(attack, mob) };
+        source = stats with
+        {
+            Element = ReadElement(attack, mob),
+            QueenAttack = mob is dc.en.mob.boss.Queen ? ReadQueenSource(attack) : default
+        };
         return true;
     }
 

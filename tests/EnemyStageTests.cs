@@ -34,6 +34,34 @@ public partial class NetworkReplayTests
     }
 
     [Theory]
+    [InlineData(true, 73, 43)]
+    [InlineData(true, 43, 73)]
+    [InlineData(false, 0, 255)]
+    [InlineData(false, 32766, 0)]
+    public void TentacleCrossingPreservesTheChosenEdge(bool enabled, int first, int last)
+    {
+        int width = Math.Max(first, last) + 1;
+        var stage = new EnemyStage(2, EnemyStage.Sweep(enabled, true, first, last));
+        Assert.True(EnemyStage.TryRead(stage.Append("5"), out var snapshot));
+        Assert.Equal(enabled, snapshot.SweepEnabled);
+        Assert.True(snapshot.TrySweep(width, out int start, out int end));
+        Assert.Equal((first, last), (start, end));
+        Assert.False(snapshot.TrySweep(width - 1, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(false, 73, 43)]
+    [InlineData(true, 73, 73)]
+    [InlineData(true, 73, -1)]
+    [InlineData(true, 32767, 43)]
+    public void HiddenOrInvalidTentacleHasNoContactArea(bool exposed, int first, int last)
+    {
+        var stage = new EnemyStage(1, EnemyStage.Sweep(true, exposed, first, last));
+        Assert.True(stage.SweepEnabled);
+        Assert.False(stage.TrySweep(100, out _, out _));
+    }
+
+    [Theory]
     [InlineData("ev:0:0")]
     [InlineData("ev:4:0")]
     [InlineData("ev:1:-1")]

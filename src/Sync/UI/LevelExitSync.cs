@@ -158,7 +158,7 @@ public partial class LevelExitSync :
         Hook_FallToLevelTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
         Hook_ExitToDeathTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
         Hook_ExitToDookuTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
-        Hook_ExitToQueenTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
+        HookQueenPulley();
         Hook_ExitToRichterCastle.onActivate += ActivateRichterPassage;
         Hook_Portal.onActivate += Hook_Portal_onActivate;
         Hook_BossRushDoor.onActivate += Hook_BossRushDoor_onActivate;
@@ -380,8 +380,9 @@ public partial class LevelExitSync :
         _localDoorKey = targetDoorKey;
         _localDoorCx = cell.X;
         _localDoorCy = cell.Y;
-        _localDoorOutOfGame = SafeRead(() => target.isOutOfGame, false);
-        _localDoorOnScreen = SafeRead(() => target.isOnScreen, false);
+        var location = VoteLocation(target);
+        _localDoorOutOfGame = SafeRead(() => location.isOutOfGame, false);
+        _localDoorOnScreen = SafeRead(() => location.isOnScreen, false);
         _localInsideCircle = true;
         _localPressed = true;
 
@@ -422,6 +423,8 @@ public partial class LevelExitSync :
         var currentLevel = hero._level;
         if (!WorldSync.SameRuntimeObject(_lastLevel, currentLevel))
             ResetLevelState(currentLevel);
+
+        if (AscendingToQueen(hero)) return;
 
         if (ConsumeIncomingExitReadyStates(net))
             MarkExitUiStateDirty();
@@ -473,7 +476,7 @@ public partial class LevelExitSync :
 
         // A host-issued commit always wins over the local rendezvous evaluation.
         ConsumeExitTransitionCommits(net, hero, currentLevel);
-        if (WorldSync.IsMainLevelTransitionActive)
+        if (WorldSync.IsMainLevelTransitionActive || _queenAscentStarted != 0)
             return;
 
         if (_localPressed &&
@@ -767,7 +770,8 @@ public partial class LevelExitSync :
             builder.ToString());
 
         MultiplayerUI.PushSystemMessage(
-            _waitingPassage == null ? Localize("Still waiting for your friend at this exit.") : PassageStatus(net),
+            _waitingPassage == null && !WaitingOnQueenPulley
+                ? Localize("Still waiting for your friend at this exit.") : PassageStatus(net),
             5.0,
             1.0);
     }
@@ -862,6 +866,8 @@ public partial class LevelExitSync :
     {
         if (target == null || hero == null)
             return;
+
+        if (target is ExitToQueenTrigger queen && StartQueenAscent(queen, hero)) return;
 
         // Also check the client before invoking the native loader.
         if (target is BossRushDoor door && LobbySession.NetRef is { IsHost: false } && !TryPassBossRushLaunchGate(door))
@@ -1270,6 +1276,8 @@ public partial class LevelExitSync :
         var chinese = Lang.Class.LANG?.ToString()?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
         if (_waitingPassage is FallToLevelTrigger)
             return chinese ? $"等待队友跳下  {count}" : $"Waiting for the party to jump  {count}";
+        if (WaitingOnQueenPulley)
+            return chinese ? $"等待队友踩下绳扣  {count}" : $"Waiting for the party to step on the pulley  {count}";
         return chinese ? $"等待队友进入  {count}" : $"Waiting for the party to enter  {count}";
     }
 
@@ -1527,7 +1535,7 @@ public partial class LevelExitSync :
             DoorKey = key
         };
 
-        var parent = target.spr;
+        var parent = VoteLocation(target).spr;
         if (parent != null)
         {
             try
@@ -1681,12 +1689,15 @@ public partial class LevelExitSync :
         _exitCandidatesLevel = level;
         _exitTargetCandidates.Clear();
         _exitTargetsByDoorKey.Clear();
+        _queenPlate = null;
+        _queenGate = null;
         var entities = level.entities;
         for (int i = 0; i < entities.length; i++)
         {
             var e = entities.getDyn(i) as Entity;
             if (IsSupportedExitTarget(e))
             {
+                if (e is ExitToQueenTrigger gate) LocateQueenPulley(gate);
                 _exitTargetCandidates.Add(e);
                 IndexExitTargetCandidate(e);
             }
@@ -1776,8 +1787,9 @@ public partial class LevelExitSync :
             if (!IsAvailableExitTarget(target))
                 continue;
 
-            var dx = GetEntityX(target!) - heroX;
-            var dy = GetEntityY(target!) - heroY;
+            var location = VoteLocation(target!);
+            var dx = GetEntityX(location) - heroX;
+            var dy = GetEntityY(location) - heroY;
             var distSq = dx * dx + dy * dy;
             if (distSq < bestDistSq)
             {
@@ -1856,6 +1868,7 @@ public partial class LevelExitSync :
             return;
         }
 
+        door = VoteLocation(door);
         if (_exitPointer != null && !SafeRead(() => _exitPointer.destroyed, true))
         {
             _exitPointer.e = door;
@@ -1980,6 +1993,9 @@ public partial class LevelExitSync :
 
     private void ResetLevelState(Level? newLevel)
     {
+        _queenGate = null;
+        _queenPlate = null;
+        _queenAscentStarted = 0;
         _waitingPassage = null;
         _lastLevel = newLevel;
         _exitCandidatesLevel = null;
@@ -2077,7 +2093,7 @@ public partial class LevelExitSync :
             return false;
         }
 
-        insideCircle = IsEntityInsideExitCircle(hero, target);
+        insideCircle = IsEntityInsideExitCircle(hero, VoteLocation(target));
         _nearestExitCacheInsideCircle = insideCircle;
         return true;
     }
@@ -2196,8 +2212,9 @@ public partial class LevelExitSync :
     {
         var newDoorKey = nearestTarget != null ? ExitKey(nearestTarget) : string.Empty;
         var (newDoorCx, newDoorCy) = nearestTarget != null ? ExitCell(nearestTarget) : (0, 0);
-        var newDoorOutOfGame = nearestTarget == null || SafeRead(() => nearestTarget.isOutOfGame, false);
-        var newDoorOnScreen = nearestTarget != null && SafeRead(() => nearestTarget.isOnScreen, false);
+        var location = nearestTarget == null ? null : VoteLocation(nearestTarget);
+        var newDoorOutOfGame = location == null || SafeRead(() => location.isOutOfGame, false);
+        var newDoorOnScreen = location != null && SafeRead(() => location.isOnScreen, false);
         var newInsideCircle = nearestTarget != null && insideCircle;
 
         if (string.Equals(_localDoorKey, newDoorKey, StringComparison.Ordinal) &&

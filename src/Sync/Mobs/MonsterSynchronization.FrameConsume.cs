@@ -6,6 +6,31 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
     /// </summary>
     public partial class MobsSynchronization
     {
+        private static void ConsumeGuestAttackReports(NetNode net)
+        {
+            if (!net.TryConsumeMobAttacks(out var reports)) return;
+            try
+            {
+                if (!TryGetCurrentLevelIdentityToken(out int generation)) return;
+                foreach (var report in reports)
+                {
+                    if (report.Generation != generation || !CoopParty.IsGuest(report.TargetUserId)) continue;
+                    switch (report.SkillId)
+                    {
+                        case "queen": ApplyQueenReaction(report); break;
+                        case "flailHit": ApplyFlailHit(report); break;
+                        case NetNode.BloodReport: ConfirmDraculaGrip(report); break;
+                        case NetNode.SoulReport: ConfirmStolenSoul(report); break;
+                        case NetNode.GazeReport: ConfirmMedusaGaze(report); break;
+                        case NetNode.FrenzyReport or NetNode.FrenzyMiss: ConfirmFrenzy(report); break;
+                        case NetNode.HookReport or NetNode.HookMiss: ConfirmKeeperHook(report); break;
+                        case "javelinStop": ApplyJavelinStop(report); break;
+                    }
+                }
+            }
+            finally { NetNode.ReleaseConsumedList(reports); }
+        }
+
         private static void RunHostIncomingFrameConsume(NetNode net)
         {
             if (!IsIncomingMobIdentityReady())
@@ -17,7 +42,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             ConsumeGoldPickups(net);
             ConsumeIncomingClientMobStates(net);
             ConsumeIncomingMobDraws(net);
-            ConsumeJavelinStops(net);
+            ConsumeGuestAttackReports(net);
             ConsumeIncomingMobDies(net);
             ConsumeIncomingMobHits(net);
         }

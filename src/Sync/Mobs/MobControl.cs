@@ -30,6 +30,13 @@ public sealed partial class NetNode
         // Boss AI, movement and phase protection belong to the encounter.
         internal static ReadOnlySpan<int> BossMarkers =>
             [ElementalHit.Fire, ElementalHit.Bleed, ElementalHit.Poison, ElementalHit.Shock, Oil, Hokuto, TrapBonus];
+        // These have a visible native icon but applying them again can interrupt a
+        // skill, change phase or cause a second thaw. Send only their display time.
+        internal static string? BossIcon(int id) => id switch
+        {
+            8 => "affectStun", 15 => "affectRoot", 23 => "affectFrost",
+            46 => "affectPetrify", Slow => "affectSlow", _ => null
+        };
         internal static bool IsMark(int id) => id is Hokuto or TrapBonus;
         internal static bool Supports(int id) => id is 8 or 15 or 16 or 23 or 46 or Slow or Oil || IsMark(id);
         internal static bool HasClock(int id) => Supports(id) || ElementalHit.Supports(id);

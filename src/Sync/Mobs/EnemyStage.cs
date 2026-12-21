@@ -36,9 +36,27 @@ internal readonly record struct GoldPickup(int Sender, int Generation, int Room,
 }
 
 // Piggyback the native stage on the same reliable snapshot that sets HP.
-// Extra is the gold threshold reached or the boss tentacle's sweep flag.
+// Extra is the gold threshold reached or the tentacle's current sweep.
 internal readonly record struct EnemyStage(int Tier, int Extra)
 {
+    // Keep the boss's unlock flag independent from the two endpoints.
+    // A buried arm has no active damage area, even en route to the edge.
+    internal bool SweepEnabled => (Extra & 1) != 0;
+
+    internal static int Sweep(bool enabled, bool exposed, int from, int to)
+    {
+        int flag = enabled ? 1 : 0;
+        if (!exposed || from == to || (uint)from >= 32767 || (uint)to >= 32767) return flag;
+        return ((from + 1) << 16) | ((to + 1) << 1) | flag;
+    }
+
+    internal bool TrySweep(int width, out int from, out int to)
+    {
+        from = (Extra >> 16) - 1;
+        to = ((Extra >> 1) & 32767) - 1;
+        return from != to && (uint)from < width && (uint)to < width;
+    }
+
     // The ambush tag is always last. "up" and "hid" describe the initial
     // random roll, while "rv" means a native reveal actually took place.
     internal static string WithAmbush(string payload, string tag) =>

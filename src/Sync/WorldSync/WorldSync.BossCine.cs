@@ -11,6 +11,7 @@ using dc.cine.dlcp;
 using dc.cine.kf;
 using dc.cine.queen;
 using dc.en.mob.boss;
+using SeamlessCoop.Core.Constants;
 using ServantStage = SeamlessCoop.Mobs.MobsSynchronization.ServantStage;
 
 namespace SeamlessCoop
@@ -94,7 +95,7 @@ namespace SeamlessCoop
             return marker.used || IsBossIntroCinematic(game.curCine);
         }
 
-        private static int ServantEntrance(GameCinematic cine) => cine switch
+        internal static int ServantEntrance(GameCinematic cine) => cine switch
         {
             EnterLighthouse => ServantStage.Entrance,
             StartAmazonSurvivalBossFight => ServantStage.First,
@@ -151,6 +152,9 @@ namespace SeamlessCoop
                 marker.trigger(hero);
                 return marker.used ? requested : 0;
             }
+            // A pulley still owns this hero's position until the pull ends.
+            // Keep the cue pending instead of snapping back to the rope.
+            if (hero.cd?.fastCheck?.exists(GameConstants.HeroControlLockCooldownKey) == true) return 0;
             // The fight constructor reads bossRoomFireStop from the manager's
             // current room. Multiple network frames can precede a fixed update.
             // Let the level activate the marker after updating that room.

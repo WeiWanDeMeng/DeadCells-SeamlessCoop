@@ -30,6 +30,14 @@ public partial class MobsSynchronization
     private static void InstallServantStages()
     {
         InstallServantArrows();
+        Hook_AmazonSurvival.onCooldownEnd += CheckFlailMiss;
+        Hook_AmazonSurvival.behaviourAi += DecideFlailFollowUp;
+        // This geometry query reads Game.hero for the ball and aTarget for
+        // the height test. Use the same victim for both, only during the query.
+        Hook_AmazonSurvival.touchHeroWreckingBall += (orig, sister) =>
+            RemoteAim(sister) is { } target && sister._level?.game?.hero is { destroyed: false } hero
+                ? Ghost.KingWeaponSupport.WithKingContext(hero, target, () => orig(sister))
+                : orig(sister);
         InstallTowerFire();
         // During the chase a remote target can be between platforms when
         // the teleport charges. Vanilla ignores findTPSpotBehindHero's false

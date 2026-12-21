@@ -65,6 +65,7 @@ public partial class NetworkReplayTests
     [InlineData("QuickFists")]
     [InlineData("Burner")]
     [InlineData("ThrowingSpear")]
+    [InlineData("Bible")]
     [InlineData("FlameThrower")]
     [InlineData("OilSword")]
     [InlineData("Freeze")]

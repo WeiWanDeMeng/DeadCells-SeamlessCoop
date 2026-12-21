@@ -314,14 +314,24 @@ public sealed partial class NetNode
                                 if (TryParseMobAttackEvent(ev, u.Index, u.X, u.Y, u.Dir, u.Type, u.Generation, out var attack))
                                     AddBoundedLocked(_pendingMobAttacks, attack, PendingMobAttackLimit);
                             }
-                            else if (_role == NetRole.Host && ev.StartsWith("javelinStop|", StringComparison.Ordinal) &&
+                            else if (_role == NetRole.Host && TryBossVictim(ev, effectiveUserId, u, out var victim))
+                            {
+                                AddBoundedLocked(_pendingMobAttacks, victim, PendingMobAttackLimit);
+                            }
+                            else if (_role == NetRole.Host && ev.StartsWith("queen|", StringComparison.Ordinal))
+                            {
+                                if (TryQueenReaction(ev, effectiveUserId, u, out var response))
+                                    AddBoundedLocked(_pendingMobAttacks, response, PendingMobAttackLimit);
+                            }
+                            else if (_role == NetRole.Host &&
+                                     (ev.StartsWith("javelinStop|", StringComparison.Ordinal) ||
+                                      ev.StartsWith("flailHit|", StringComparison.Ordinal)) &&
                                      CoopParty.IsGuest(effectiveUserId) &&
-                                     int.TryParse(ev.AsSpan("javelinStop|".Length), NumberStyles.None,
+                                     int.TryParse(ev.AsSpan(ev.IndexOf('|') + 1), NumberStyles.None,
                                          CultureInfo.InvariantCulture, out var shot) && shot > 0)
                             {
-                                // Host inbound uses the attack queue only for collision reports.
                                 // The sender is the connection seat, never a client-selected target.
-                                AddBoundedLocked(_pendingMobAttacks, new MobAttack(u.Index, "javelinStop", false,
+                                AddBoundedLocked(_pendingMobAttacks, new MobAttack(u.Index, ev[0] == 'f' ? "flailHit" : "javelinStop", false,
                                     null, u.X, u.Y, effectiveUserId, generation: u.Generation, attackSeq: shot),
                                     PendingMobAttackLimit);
                             }

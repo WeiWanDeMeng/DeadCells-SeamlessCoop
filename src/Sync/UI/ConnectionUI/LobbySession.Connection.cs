@@ -545,6 +545,8 @@ namespace SeamlessCoop
                 _hostDisconnectSaveRetryAt = DateTime.MinValue;
                 _hostDisconnectSaveDeadline = DateTime.MinValue;
             }
+            try { Mobs.MobsSynchronization.MobsSynchronization.CancelDisconnectedGuestCharges(); }
+            catch (Exception ex) { _log?.Warning(ex, "[MobSync] Could not reset pending charges on disconnect"); }
             MultiplayerUI.PushSystemMessage(FormatLocalized("Back to menu in {0}...", HostDisconnectCountdownSeconds));
         }
 

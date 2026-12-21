@@ -114,6 +114,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // radius attack. A second prepare/execute would restart the cast.
             if (mob is dc.en.mob.boss.TimeKeeper &&
                 (OldSkillAction(skillId) == "levelUpRadius" || skillId == OldSkillExecutePacketPrefix + "levelUpRadius")) return;
+            if (mob is dc.en.mob.boss.Queen && IsQueenThrow(skillId)) return;
 
             // A fleeing imp's teleport is movement. It has no victim and its
             // randomized landing point must come from the host snapshots.
@@ -136,6 +137,20 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var dir = NormalizeDir(mob.dir);
             var reqTarget = requiresTargetInArea ? 1 : 0;
             var dataVal = data ?? 0;
+            if (mob is dc.en.mob.Spiker spiker && skillId is SpikeStart or SpikeRelease)
+                dataVal = new SpikeStrip(spiker.left, spiker.right, spiker.tcy).Encode();
+            if (mob is dc.en.mob.U28_VacuumCleaner gorger && skillId is GorgerStart or GorgerRelease)
+                dataVal = GorgerAim(gorger);
+            if (mob is dc.en.mob.boss.death.Death { scythe.target: { } wall } &&
+                skillId == OldSkillChargeCompletePacketPrefix + "scytheThrow")
+                dataVal = SkillCell((int)System.Math.Round(wall.x), (int)System.Math.Round(wall.y));
+            if (mob is dc.en.mob.AmazonSurvival { atkType: { } throwType } &&
+                skillId is OldSkillPreparePacketPrefix + "wreckingBallThrow" or OldSkillChargeCompletePacketPrefix + "wreckingBallThrow")
+                dataVal = 1 + (int)throwType.Index;
+            if (mob is dc.en.mob.boss.Beholder eye &&
+                skillId is OldSkillPreparePacketPrefix + "dash" or OldSkillExecutePacketPrefix + "dash" &&
+                EyeDashes.TryGetValue(eye, out var dash))
+                dataVal = dash.Cell;
             if (mob is dc.en.mob.TimeKeeperBot bot &&
                 skillId is OldSkillPreparePacketPrefix + "smokeBomb" or OldSkillExecutePacketPrefix + "smokeBomb")
             {
@@ -173,6 +188,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var attackSeq = mob is dc.en.mob.JavelinSnake launcher && skillId == JavelinRelease
                 ? JavelinFlights.GetOrCreateValue(launcher).Sequence
                 : skillId == FocusEvent ? 0 : NextCueSequence(mob, skillId);
+            if (mob is dc.en.mob.boss.Queen queen) RecordQueenCue(queen, skillId, attackSeq);
+            if (mob is dc.en.mob.Medusa medusa && skillId == OldSkillChargeCompletePacketPrefix + "gorgonLook")
+                Gazes.GetOrCreateValue(medusa).Sequence = attackSeq;
+            if (mob is dc.en.mob.Medusa snakeBoss &&
+                skillId is OldSkillChargeCompletePacketPrefix + "frenzy" or OldSkillChargeCompletePacketPrefix + "frenzyFollowUp")
+                TrackFrenzy(snakeBoss, attackSeq);
+            if (mob is dc.en.mob.boss.Dooku dracula)
+                StampDraculaGrip(dracula, skillId, attackSeq, ref targetUserId);
+            if (mob is dc.en.mob.boss.TimeKeeper clock && skillId is KeeperHookStart or KeeperStrike)
+            {
+                int aimed = ResolveHostTargetUserId(clock.nemesisTarget, net.id);
+                if (aimed > 0) targetUserId = aimed;
+                if (skillId == KeeperHookStart) BeginKeeperHook(clock, attackSeq);
+            }
+            if (mob is dc.en.mob.AmazonSurvival sister && skillId == OldSkillChargeCompletePacketPrefix + "cc")
+                attackSeq = RecordFlailSwing(sister, attackSeq);
             var attackEvent = $"attack|{encodedSkill}|0|0|{reqTarget}|{dataVal}|{targetUserId}|{dir}|{attackSeq}";
             var mobType = BuildMobStateTypeSignature(mob);
             var update = new NetNode.MobEventUpdate(mobSyncId, x, y, dir, SingleEvent(attackEvent), mobType, identityToken);
@@ -330,7 +361,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             lock (Sync)
             {
-                return clientActiveNetworkAttackMobs.Contains(mob);
+                return clientActiveNetworkAttackMobs.Contains(mob) ||
+                       mob is dc.en.mob.Boss && GetClientBossReplica(mob) is { } actor &&
+                       clientActiveNetworkAttackMobs.Contains(actor);
             }
         }
 
@@ -375,7 +408,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             lock (Sync)
             {
-                return clientBossSkillCallbackLeaseMobs.Contains(mob);
+                return clientBossSkillCallbackLeaseMobs.Contains(mob) ||
+                       mob is dc.en.mob.Boss && GetClientBossReplica(mob) is { } actor &&
+                       clientBossSkillCallbackLeaseMobs.Contains(actor);
             }
         }
 

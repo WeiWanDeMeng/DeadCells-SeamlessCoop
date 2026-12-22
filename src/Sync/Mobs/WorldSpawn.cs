@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
-internal enum WorldSpawnKind { Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp, ImpAltarPlacement, MushroomRoom, ImpAltarAbsent }
+internal enum WorldSpawnKind { Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp, ImpAltarPlacement, MushroomRoom, ImpAltarAbsent, CastleCleared }
 
 // Level.registerEntity runs inside Entity.set_level, before the level, skills
 // or final spawn point exist. Publish only after the outer factory returns.

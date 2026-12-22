@@ -1239,6 +1239,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private static void Hook_Level_onDispose(Hook_Level.orig_onDispose orig, Level self)
         {
+            CastleRooms.RemoveAll(fight => WorldSync.SameRuntimeObject(fight.Level, self));
             // Supplemental levels are disposed independently. They must not
             // clear the active registry or discard a newer map's first packets.
             var trackedBeforeReset = 0;

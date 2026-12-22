@@ -194,6 +194,7 @@ namespace SeamlessCoop
             public bool HasHeadAnim;
             public string HeadAnim = string.Empty;
             public string LevelId = string.Empty;
+            public long FirstDownReportTicks;
             public long UpdatedAtTicks;
         }
 
@@ -851,7 +852,7 @@ namespace SeamlessCoop
             // normal local saving resumes after disconnect/role reset.
             SharedProgress.Checkpoint(u);
             var menuRole = LobbySession.CurrentRole;
-            var checkpoint = EnteringRichter && !onlyGameData && LobbySession.NetRef is { IsAlive: true, IsHost: false };
+            var checkpoint = !onlyGameData && NeedsRichterCheckpoint(u);
             if (!checkpoint && (_netRole == NetRole.Client || menuRole == NetRole.Client || SharedProgress.IsRemoteWorld(u)))
             {
                 Logger.Debug(
@@ -899,7 +900,7 @@ namespace SeamlessCoop
             // state cannot bypass it, and it is inert whenever the local identity is already active.
             using (GameDataSync.BeginLocalSerializerSaveScope("Save.save"))
             {
-                if (checkpoint) CaptureRichterReturn(u, LobbySession.NetRef!);
+                if (checkpoint) CaptureRichterReturn(u);
                 else orig(u, onlyGameData);
             }
         }

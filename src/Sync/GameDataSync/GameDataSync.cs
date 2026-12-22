@@ -110,8 +110,8 @@ namespace SeamlessCoop
             LaunchMode launch, bool? loading, double? duration)
         {
             var net = LobbySession.NetRef;
-            if (launch is LaunchMode.NewGame && net is { IsAlive: true } &&
-                !TryPeekSameRunRestartSeed(out _) && WorldSync.InterceptDefeatLaunch(net))
+            if (launch is LaunchMode.NewGame or LaunchMode.LoadSave && net is { IsAlive: true } &&
+                !TryPeekSameRunRestartSeed(out _) && WorldSync.InterceptDefeatLaunch(net, launch is LaunchMode.LoadSave))
                 return;
             if (launch is LaunchMode.NewGame && net is { IsAlive: true, HasRemote: true } &&
                 LobbySession.IsInActualRun() && !TryPeekSameRunRestartSeed(out _) &&

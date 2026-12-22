@@ -43,7 +43,9 @@ namespace SeamlessCoop
             sync.ResetFakeDeathState(unlockLocalHero: carry, sendNetworkUpState: false);
             if (!carry) return;
             if (me._level is { } from && door._level is { } destination && !SameRuntimeObject(from, destination) &&
-                SameRuntimeObject(from.game, destination.game) && from.map.id.ToString() == destination.map.id.ToString())
+                SameRuntimeObject(from.game, destination.game) &&
+                (from.map.id.ToString() == destination.map.id.ToString() ||
+                 ChallengeRift.OtherSide(from, destination.map.id.ToString()) != null))
             {
                 // Run the normal layer teardown before entering the exit. Do
                 // not save an intermediate position or start an extra animation.

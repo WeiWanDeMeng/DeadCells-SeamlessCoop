@@ -36,14 +36,19 @@ public partial class NetworkReplayTests
             Assert.Null(Receive(host, pulse.Pack(), 7));
             Assert.False(host.TryConsumeWorldSpawns(out _));
             Receive(host, pulse.Pack(), 6);
-            Assert.True(host.TryConsumeWorldSpawns(out var incoming));
-            Assert.Equal(pulse, Assert.Single(incoming));
-            NetNode.ReleaseConsumedList(incoming);
+            if (kind == WorldSpawnKind.CastleCleared)
+                Assert.False(host.TryConsumeWorldSpawns(out _));
+            else
+            {
+                Assert.True(host.TryConsumeWorldSpawns(out var request));
+                Assert.Equal(pulse, Assert.Single(request));
+                NetNode.ReleaseConsumedList(request);
+            }
 
             Receive(client, pulse.Pack(), 3);
             Assert.False(client.TryConsumeWorldSpawns(out _));
             Receive(client, pulse.Pack());
-            Assert.True(client.TryConsumeWorldSpawns(out incoming));
+            Assert.True(client.TryConsumeWorldSpawns(out var incoming));
             Assert.Equal(pulse, Assert.Single(incoming));
             NetNode.ReleaseConsumedList(incoming);
             Receive(client, pulse.Pack());
@@ -55,7 +60,7 @@ public partial class NetworkReplayTests
     [Theory]
     [InlineData("0|1|2|3|0")]
     [InlineData("1|0|2|3|0")]
-    [InlineData("1|9|2|3|0")]
+    [InlineData("1|10|2|3|0")]
     [InlineData("1|7.1|2|3|0")]
     [InlineData("1|6.1|2|3|0")]
     [InlineData("1|1.65536|2|3|0")]

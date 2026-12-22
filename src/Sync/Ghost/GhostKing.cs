@@ -1099,6 +1099,7 @@ namespace SeamlessCoop.Ghost.GhostBase
         internal void PrepareForNetworkTransition()
         {
             _networkTransitionRetired = true;
+            WorldSync.ReleaseTemporaryCameraTarget(this);
             ClearHomunculus();
             // A suspended floor does not run the normal entity GC. Remove
             // this replica from the native opponent list before destroying

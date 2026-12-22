@@ -6,6 +6,29 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData("Challenge", "PrisonStart", "PrisonStart", true)]
+    [InlineData("Castle", "Challenge", "Castle", true)]
+    [InlineData("Challenge", "Bank", "Castle", false)]
+    [InlineData("Challenge", "Challenge", "Challenge", false)]
+    [InlineData("PrisonStart", "Castle", "Castle", false)]
+    [InlineData("PrisonStart", "Challenge", null, false)]
+    public void OnlyPairedRiftSharesPartyDecisions(string here, string there, string? parent, bool paired)
+    {
+        Assert.Equal(paired, ChallengeRift.Paired(here, there, parent));
+        // Both maps have room zero. Their corpses must remain separate.
+        if (here != there) Assert.False(RoomVisibility.Matches(here, 0, there, 0));
+    }
+
+    [Fact]
+    public void RiftCarryDoesNotCountAnIsolatedOrStaleDeath()
+    {
+        Assert.False(ChallengeRift.Confirmed(0, 800));
+        Assert.False(ChallengeRift.Confirmed(400, 0));
+        Assert.True(ChallengeRift.Confirmed(800, 200));
+        Assert.False(ChallengeRift.Confirmed(800, 2100));
+    }
+
+    [Theory]
     [InlineData("Castle", 334911136, false)]
     [InlineData("StiltVillage", 505002, true)]
     [InlineData("Castle", 0, true)]

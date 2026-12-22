@@ -388,8 +388,12 @@ namespace SeamlessCoop
                     existing.HeadY = state.HeadY;
                     existing.HasHeadAnim = state.HasHeadAnim;
                     existing.HeadAnim = state.HasHeadAnim ? (state.HeadAnim ?? string.Empty) : string.Empty;
+                    var reportedAt = Stopwatch.GetTimestamp();
+                    if (existing.FirstDownReportTicks == 0 || existing.LevelId != state.LevelId ||
+                        Stopwatch.GetElapsedTime(existing.UpdatedAtTicks, reportedAt).TotalSeconds > 2)
+                        existing.FirstDownReportTicks = reportedAt;
                     existing.LevelId = state.LevelId ?? string.Empty;
-                    existing.UpdatedAtTicks = Stopwatch.GetTimestamp();
+                    existing.UpdatedAtTicks = reportedAt;
 
                     if (TryGetClientIndex(localId, state.UserId, out var downedIdx))
                     {
@@ -561,6 +565,16 @@ namespace SeamlessCoop
                 global::SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization.NotifyPlayerCombatStateChanged("remote-down-pruned");
         }
 
+        private static bool ConfirmedRiftDown(dc.pr.Level? level, RemoteDownedState state) =>
+            state.FirstDownReportTicks != 0 && ChallengeRift.Confirmed(
+                Stopwatch.GetElapsedTime(state.FirstDownReportTicks, state.UpdatedAtTicks).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(state.UpdatedAtTicks).TotalMilliseconds) &&
+            ChallengeRift.OtherSide(level, state.LevelId) != null;
+
+        internal static bool IsDownedForParty(int id) =>
+            IsRemotePlayerDowned(id) || (Instance is { } sync &&
+                sync._remoteDowned.TryGetValue(id, out var state) && ConfirmedRiftDown(me?._level, state));
+
         private bool HasAliveRemoteTeammate(NetNode net)
         {
             // A living teammate may be out of the current room and have no ghost.
@@ -582,14 +596,15 @@ namespace SeamlessCoop
                 return net.IsAlive;
             }
 
-            var localLevelId = GetCurrentLevelId();
+            // Spectating changes the displayed level without moving the body.
+            var localLevelId = _localDownedLevelId;
             foreach (var id in _scratchRemoteActiveIds)
             {
                 if (!_remoteDowned.TryGetValue(id, out var downed))
                     return true;
 
-                // If teammate is tracked as downed on another level, treat them as alive.
-                if (!string.Equals(localLevelId, downed.LevelId, StringComparison.Ordinal))
+                if (!string.Equals(localLevelId, downed.LevelId, StringComparison.Ordinal) &&
+                    !ConfirmedRiftDown(_bodyLevel, downed))
                     return true;
             }
 

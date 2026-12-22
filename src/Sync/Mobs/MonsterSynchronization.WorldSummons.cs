@@ -17,7 +17,6 @@ public partial class MobsSynchronization
     private static readonly ConditionalWeakTable<Mob, WorldOrigin> s_worldOrigins = new();
     private static readonly ConditionalWeakTable<Level, Dictionary<WorldSpawn, WorldVisit<Mob>>> s_worldVisits = new();
     private static readonly ConditionalWeakTable<Level, HashSet<WorldVisit<Mob>>> s_worldDeaths = new();
-    private static readonly ConditionalWeakTable<Level, HashSet<WorldSpawnPulse>> s_deferredCastleRooms = new();
     private static readonly ConditionalWeakTable<Mob, object> s_personalWorldSpawns = new();
     private sealed class AltarAnnouncement { public long NextSend; }
     private static readonly ConditionalWeakTable<Level, AltarAnnouncement> s_altarAnnouncements = new();
@@ -182,8 +181,9 @@ public partial class MobsSynchronization
             }
             var cell = new WorldSpawn(WorldSpawnKind.CastleRoom, trigger.cx, trigger.cy);
             if (RequestWorldEvent(net, trigger._level, cell, trigger)) return;
-            TriggerCastleArena(trigger, () => orig(trigger, by));
-            if (trigger.used && net.IsHost) net.SendWorldSpawn(new(ComputeLevelIdentityToken(trigger._level), cell, MobRoom(trigger._level)));
+            var start = new WorldSpawnPulse(ComputeLevelIdentityToken(trigger._level), cell, MobRoom(trigger._level));
+            TriggerCastleArena(trigger, net, start, () => orig(trigger, by));
+            if (trigger.used && net.IsHost) net.SendWorldSpawn(start);
         };
         Hook_ATStatue.release += (orig, statue) =>
         {
@@ -258,7 +258,7 @@ public partial class MobsSynchronization
     private static void ConsumeWorldSpawns(NetNode net)
     {
         UpdateStoryWatch(net);
-        if (WorldSync.me?._level is { } here) UpdateCastleEntrances(here);
+        UpdateCastleEntrances(net);
         if (currentLevel is { } levelRoot)
             PublishImpAltar(net, levelRoot);
         if (!net.IsHost && WorldSync.me?._level is { } active)
@@ -273,13 +273,6 @@ public partial class MobsSynchronization
                         return true;
                     });
                 }
-            if (s_deferredCastleRooms.TryGetValue(active, out var delayed) && delayed.Count != 0 &&
-                active.game?.hasCinematic() == false && TryGetCurrentLevelIdentityToken(out var token))
-            {
-                var next = delayed.First();
-                delayed.Remove(next);
-                if (next.Generation == token) ActivateWorldEvent(net, active, next);
-            }
         }
         if (!net.TryConsumeWorldSpawns(out var pulses)) return;
         try
@@ -374,13 +367,26 @@ public partial class MobsSynchronization
                         intro.cx == cell.X && intro.cy == cell.Y && intro.genericEventId?.ToString() == MushroomRoomEvent:
                         ActivateMushroomRoom(net, level, intro, pulse);
                         return;
-                    case HiddenTrigger { destroyed: false } trigger when cell.Kind == WorldSpawnKind.CastleRoom &&
+                    case HiddenTrigger { destroyed: false } trigger when cell.Kind is WorldSpawnKind.CastleRoom or WorldSpawnKind.CastleCleared &&
                         trigger.cx == cell.X && trigger.cy == cell.Y && trigger.genericEventId?.ToString() == CastleRoomEvent:
+                        if (level.map?.getRoomAt(cell.X, cell.Y) is not { } arena) return;
+                        var fight = FightAt(level, arena);
+                        if (cell.Kind == WorldSpawnKind.CastleCleared)
+                        {
+                            // This can precede a deferred entrance or arrive from the other side.
+                            if (!net.IsHost) fight.Cleared = true;
+                            return;
+                        }
                         if (!trigger.used && !net.IsHost && (level.game.hasCinematic() ||
                             !WorldSync.SameRuntimeObject(level, hero._level)))
-                            s_deferredCastleRooms.GetOrCreateValue(level).Add(pulse);
+                            fight.Pending ??= pulse;
                         else if (!trigger.used) trigger.trigger(hero);
-                        else if (net.IsHost) net.SendWorldSpawn(pulse);
+                        else if (net.IsHost)
+                        {
+                            net.SendWorldSpawn(pulse);
+                            if (fight.Cleared)
+                                net.SendWorldSpawn(pulse with { Cell = cell with { Kind = WorldSpawnKind.CastleCleared } });
+                        }
                         return;
                     case ATStatue { destroyed: false, lMob: { inStone: true, boss: false } descriptor } statue
                         when cell.Kind == WorldSpawnKind.Statue && MatchesWorldDescriptor(level, cell, descriptor):

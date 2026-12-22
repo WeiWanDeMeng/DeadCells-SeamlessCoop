@@ -142,6 +142,22 @@ public partial class InteractionSync
             TrackAmbush(chest);
     }
 
+    // A downed seat can receive the party's portal commit before SecretExitOpening
+    // has revealed its local portal. The native activation tests visible, not the light.
+    internal static void ApplyRiftPortal(Portal portal, bool close)
+    {
+        if (portal.destMap?.id?.ToString() == "Challenge" && portal._level.entities is { } actors)
+            for (int i = 0; i < actors.length; ++i)
+                if (actors.getDyn(i) is SecretLever { destroyed: false } lever &&
+                    WorldSync.SameRuntimeObject(lever.portal, portal))
+                {
+                    lever.isUsed = true;
+                    lever.runeShake = 0;
+                }
+        if (close) portal.close();
+        else if (!portal.visible || !portal.lightVisible) portal.show();
+    }
+
     private void ApplyFixture(Level level, FixtureKind kind, int x, int y)
     {
         Entity? previous = _replayingFixture;
@@ -162,18 +178,7 @@ public partial class InteractionSync
                 case Teleport { opened: false } teleport: teleport.open(); break;
                 case BreakableGround { life: > 0 } block: block.kill(); break;
                 case Portal portal:
-                    // SecretExitOpening normally consumes the linked lever before
-                    // revealing this portal. Remote peers do not run that cinematic.
-                    if (portal.destMap?.id?.ToString() == "Challenge" && level.entities is { } actors)
-                        for (int i = 0; i < actors.length; ++i)
-                            if (actors.getDyn(i) is SecretLever { destroyed: false } lever &&
-                                WorldSync.SameRuntimeObject(lever.portal, portal))
-                            {
-                                lever.isUsed = true;
-                                lever.runeShake = 0;
-                            }
-                    if (kind == FixtureKind.ClosePortal) portal.close();
-                    else if (!portal.lightVisible) portal.show();
+                    ApplyRiftPortal(portal, kind == FixtureKind.ClosePortal);
                     break;
             }
         }

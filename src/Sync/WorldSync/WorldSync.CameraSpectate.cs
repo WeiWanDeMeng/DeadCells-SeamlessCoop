@@ -428,6 +428,18 @@ namespace SeamlessCoop
             TrackLocalCameraTarget(immediate: true, forceTrack: true);
         }
 
+        // Viewport.serialize saves its target independently of savedEntities.
+        // A checkpoint can run before the next camera tick, even on a paused
+        // layer. Drop only the retiring visual, without moving the camera.
+        internal static void ReleaseTemporaryCameraTarget(Entity visual)
+        {
+            if (visual._level is not { viewport: { destroyed: false } view } level ||
+                !SameRuntimeObject(view.tracked, visual)) return;
+            var hero = level.game?.hero;
+            view.tracked = hero is { destroyed: false, cd: not null } &&
+                SameRuntimeObject(hero._level, level) ? hero : null!;
+        }
+
         private void TrackPreferredCameraTarget(bool immediate, bool forceTrack = false)
         {
             var target = ResolvePreferredCameraTargetCore(localFallback: null);

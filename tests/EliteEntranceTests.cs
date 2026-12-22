@@ -6,6 +6,18 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public class EliteEntranceTests
 {
     [Theory]
+    [InlineData(58, 16, true)]
+    [InlineData(84, 26, true)]
+    [InlineData(71, 26, true)]
+    [InlineData(29, 27, false)]
+    [InlineData(57, 26, false)]
+    [InlineData(85, 26, false)]
+    [InlineData(70, 27, false)]
+    [InlineData(70, 15, false)]
+    public void CastleGuardUsesItsOriginalSpawnInsideTheEncounter(int x, int y, bool guard)
+        => Assert.Equal(guard, EliteEntrance.GuardSpawn(x, y, 58, 16, 27, 11));
+
+    [Theory]
     [InlineData(13, 37, 1, 12)]
     [InlineData(14, 36, 1, 13)]
     [InlineData(16, 34, 1, 12)]
@@ -23,6 +35,10 @@ public class EliteEntranceTests
         Assert.Equal(left + 1, gate.GuardCell(left - 2));
         Assert.Equal(right - 1, gate.GuardCell(right + 3));
         Assert.Equal(left + 2, gate.GuardCell(left + 2));
+        Assert.False(gate.OutsideHeight(top));
+        Assert.False(gate.OutsideHeight(bottom - 1));
+        Assert.True(gate.OutsideHeight(top - 1));
+        Assert.True(gate.OutsideHeight(bottom));
     }
 
     [Theory]
@@ -32,6 +48,10 @@ public class EliteEntranceTests
     [InlineData("RoofMiniBoss", "elite", true)]
     [InlineData("RoofMiniBoss <=>", "elite", true)]
     [InlineData("RoofMiniBoss <=>", "", true)]
+    [InlineData("RoofMiniBoss <=> (LF)", "elite", true)]
+    [InlineData("CryptBoss (LF)", "", true)]
+    [InlineData("OssBoss <=> (LF)", "", true)]
+    [InlineData("CryptBoss <=> (LF)", "CryptKey", false)]
     [InlineData("OssBoss <=>", "", true)]
     [InlineData("CryptBoss <=>", "", true)]
     [InlineData("OssBoss <=>", "secret", false)]

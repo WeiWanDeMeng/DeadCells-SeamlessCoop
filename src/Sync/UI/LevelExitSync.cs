@@ -500,6 +500,16 @@ public partial class LevelExitSync :
 
     private static bool PrepareAgreedExit(Entity target, string? replacement = null)
     {
+        if (target is Portal portal)
+        {
+            if (portal.destroyed || portal.destMap == null) return false;
+            // This runs only once the host has accepted the survivors' votes.
+            // On a downed seat the reveal event may not yet have been applied.
+            if (!portal.visible && (portal.destMap.id?.ToString() == "Challenge" ||
+                portal._level.map.id?.ToString() == "Challenge"))
+                Interaction.InteractionSync.ApplyRiftPortal(portal, close: false);
+            return portal.visible;
+        }
         if (target is BankEntrance chest)
             return PrepareBank(chest, replacement);
         if (target is RockDoorWithCultistStatues door && WorldSync.IsLocalPlayerDowned())
@@ -610,10 +620,14 @@ public partial class LevelExitSync :
                 if (candidate.Sequence <= net.LastExitSequence)
                     continue;
 
-                // Level fence: a commit authored for a level we are no longer in must never move us.
+                // A downed spectator can still be changing views between a rift
+                // and its parent when the survivors vote. Resolve the source in
+                // the same loaded world. Never redirect a living player here.
                 if (candidate.FromLevelId.Length > 0 &&
                     localLevelId.Length > 0 &&
-                    !string.Equals(candidate.FromLevelId, localLevelId, StringComparison.Ordinal))
+                    !string.Equals(candidate.FromLevelId, localLevelId, StringComparison.Ordinal) &&
+                    (!WorldSync.IsLocalPlayerDowned() ||
+                     ChallengeRift.OtherSide(currentLevel, candidate.FromLevelId) == null))
                 {
                     _log.Warning(
                         "[ExitSync] Ignoring transition commit seq={Sequence} for level={From} while in level={Local}",
@@ -633,7 +647,10 @@ public partial class LevelExitSync :
             if (hasSelected)
             {
                 var commit = selected;
-                var target = FindExitTargetByCoordinates(ExitSearchLevel(currentLevel, commit.Room), commit.DoorCx, commit.DoorCy);
+                var source = string.IsNullOrEmpty(commit.FromLevelId) || commit.FromLevelId == localLevelId
+                    ? currentLevel : ChallengeRift.OtherSide(currentLevel, commit.FromLevelId);
+                var target = FindExitTargetByCoordinates(source == null ? null : ExitSearchLevel(source, commit.Room),
+                    commit.DoorCx, commit.DoorCy);
                 if (target != null && !string.IsNullOrEmpty(commit.DestinationLevelId) &&
                     !string.Equals(ResolveExitDestinationLevelId(target), commit.DestinationLevelId, StringComparison.Ordinal))
                     target = null;
@@ -876,7 +893,9 @@ public partial class LevelExitSync :
         if (LobbySession.NetRef is { IsAlive: true } session)
         {
             WorldSync.PreparePartyForExit(target, session);
-            if (target is dc.en.inter.exit.RichterCastleExit castle)
+            if (target is ExitToRichterCastle)
+                WorldSync.BeginRichterVisit(session, target._level.map.id.ToString());
+            else if (target is dc.en.inter.exit.RichterCastleExit castle)
                 WorldSync.BeginRichterReturn(session, castle.destLevel?.ToString());
             // activateSubLevel replaces the native hero.
             hero = WorldSync.me;
@@ -895,8 +914,6 @@ public partial class LevelExitSync :
                 CultureInfo.InvariantCulture,
                 $"exit-activate:{target.GetType().Name}:{_transitionDoorKey}"));
         _suppressDoorActivateHook = true;
-        var wasEnteringRichter = WorldSync.EnteringRichter;
-        WorldSync.EnteringRichter = target is ExitToRichterCastle;
         try
         {
             if (target is BankEntrance chest)
@@ -915,7 +932,6 @@ public partial class LevelExitSync :
         }
         finally
         {
-            WorldSync.EnteringRichter = wasEnteringRichter;
             _suppressDoorActivateHook = false;
         }
     }
@@ -1265,7 +1281,7 @@ public partial class LevelExitSync :
         if (localId > 0 && userId == localId)
             return WorldSync.IsLocalPlayerDowned();
 
-        return WorldSync.IsRemotePlayerDowned(userId);
+        return WorldSync.IsDownedForParty(userId);
     }
 
     private string PassageStatus(NetNode net)

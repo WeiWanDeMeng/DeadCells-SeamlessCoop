@@ -40,20 +40,26 @@ public partial class WorldSync
         // A living player can only pan to an actor in the current room.
         // A downed player selects a seat first, before a ghost exists locally.
         if (!_localFakeDead) return TryResolveRemoteCameraTarget(id, out _);
-        return !IsRemotePlayerDowned(id) && _net != null &&
+        // Skip a fallen target immediately, even while the host is waiting for
+        // repeated reports before counting that seat toward a wipe.
+        if (_remoteDowned.TryGetValue(id, out var fallen) &&
+            (fallen.LevelId == _localDownedLevelId || ChallengeRift.OtherSide(_bodyLevel, fallen.LevelId) != null))
+            return false;
+        return _net != null &&
             _net.TryGetRemotePose(id, out _, out _, out var level, out var room) &&
-            room >= 0 && level == _localDownedLevelId;
+            room >= 0 && (level == _localDownedLevelId || ChallengeRift.OtherSide(_bodyLevel, level) != null);
     }
 
-    private Level? FindSpectatorRoom(int room)
+    private Level? FindSpectatorRoom(string levelId, int room)
     {
-        if (room == _bodyRoom) return _bodyLevel;
+        if (levelId == _localDownedLevelId && room == _bodyRoom) return _bodyLevel;
+        if (levelId != _localDownedLevelId && ChallengeRift.OtherSide(_bodyLevel, levelId) == null) return null;
         if (game?.subLevels is not { } layers) return null;
         for (int i = 0; i < layers.length; i++)
         {
             if (layers.getDyn(i) is Level { destroyed: false } layer &&
-                layer.map?.id?.ToString() == _localDownedLevelId &&
-                ComputeLevelBranchToken(layer, _localDownedLevelId) == room)
+                layer.map?.id?.ToString() == levelId &&
+                ComputeLevelBranchToken(layer, levelId) == room)
                 return layer;
         }
         return null;
@@ -78,11 +84,12 @@ public partial class WorldSync
 
         var rescuer = _returnForRevive;
         int room = _bodyRoom;
+        string? level = _localDownedLevelId;
         if (rescuer == 0 && (_spectatedRemoteCameraId <= 0 ||
-            !net.TryGetRemotePose(_spectatedRemoteCameraId, out _, out _, out var level, out room) ||
-            room < 0 || level != _localDownedLevelId)) return false;
+            !net.TryGetRemotePose(_spectatedRemoteCameraId, out _, out _, out level, out room) ||
+            room < 0 || string.IsNullOrEmpty(level))) return false;
 
-        if (room == ActiveRoomToken && (rescuer == 0 || !WatchingAnotherRoom))
+        if (room == ActiveRoomToken && level == GetCurrentLevelId() && (rescuer == 0 || !WatchingAnotherRoom))
         {
             if (rescuer == 0) return false;
             ReviveLocalPlayer(net, rescuer);
@@ -95,7 +102,7 @@ public partial class WorldSync
             return true;
 
         _nextRoomSwitch = now + 500;
-        var destination = FindSpectatorRoom(room);
+        var destination = FindSpectatorRoom(level, room);
         if (destination == null || destination.destroyed || !SameRuntimeObject(destination.game, game)) return true;
 
         _switchingSpectatorRoom = true;

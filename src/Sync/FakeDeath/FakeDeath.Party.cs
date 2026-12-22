@@ -26,10 +26,11 @@ public partial class WorldSync
         internal readonly NetNode Net = net;
         internal readonly int Attempt = net.Attempt;
         internal readonly Hero Hero = hero;
+        internal readonly bool Richter = hero is dc.en.hero.Richter;
         internal readonly RunBallot Completed = new();
         internal readonly long Started = Environment.TickCount64;
         internal long PlayAfter, PlayingSince, NextSignal;
-        internal bool Prepared, Finished, Restarting, RecoveredLanding;
+        internal bool Prepared, Finished, Restarting, RecoveredLanding, ReturnCommitted;
     }
 
     private DefeatSequence? _defeat;
@@ -58,9 +59,12 @@ public partial class WorldSync
         if (sync == null) return;
         if (!net.IsHost)
         {
-            if (kind == RunVotes.DefeatStart && CoopParty.IsPlayer(net.id) &&
-                (party & (1 << (net.id - 1))) != 0)
+            if (!CoopParty.IsPlayer(net.id) || (party & (1 << (net.id - 1))) == 0) return;
+            if (kind == RunVotes.DefeatStart)
                 sync.BeginPartyDefeat(net);
+            else if (kind == RunVotes.DefeatDone && sync._defeat is { Richter: true } visit &&
+                     ReferenceEquals(visit.Net, net) && visit.Attempt == net.Attempt)
+                visit.ReturnCommitted = true;
             return;
         }
 
@@ -71,12 +75,12 @@ public partial class WorldSync
         d.Completed.Apply(id, net.RunSeats());
     }
 
-    // Both native HeroDeath variants end by requesting a solo new game.
-    // Let their corpse, homunculus, title and save events finish normally.
-    internal static bool InterceptDefeatLaunch(NetNode net)
+    // RichterDeath requests LoadSave instead of NewGame. Let the native
+    // script register its own userLoaded rewards before releasing the load.
+    internal static bool InterceptDefeatLaunch(NetNode net, bool loadSave)
     {
         if (Instance is not { _defeat: { } d } sync || !ReferenceEquals(d.Net, net) ||
-            d.Attempt != net.Attempt) return false;
+            d.Attempt != net.Attempt || (loadSave && !d.Richter)) return false;
         if (d.PlayingSince != 0 && !d.Finished)
             sync.FinishDefeat(d, "native-launch");
         return true;
@@ -96,7 +100,7 @@ public partial class WorldSync
         // title. Vanilla's long-fall callback skips a body without gravity.
         // Resume only this exact wait and leave the remaining events intact.
         if (d.RecoveredLanding || Game.Class.ME?.curCine is not HeroDeathBase { destroyed: false } cine ||
-            cine is not (HeroDeath or HeroDeathDLCP) || !SameRuntimeObject(cine.hero, d.Hero) ||
+            cine is not (HeroDeath or HeroDeathDLCP or RichterDeath) || !SameRuntimeObject(cine.hero, d.Hero) ||
             cine.cm?.curQueue is not { length: > 0 } queue) return;
         var head = queue.getDyn(0);
         var step = head as virtual_f_s_t_ ?? (head as HaxeDynObj)?.ToVirtual<virtual_f_s_t_>();
@@ -180,6 +184,11 @@ public partial class WorldSync
 
         if (!net.IsHost)
         {
+            if (d.ReturnCommitted)
+            {
+                ReturnAfterRichterDefeat(d);
+                return;
+            }
             if (now >= d.NextSignal)
             {
                 net.SendBallot(RunVotes.DefeatDone);
@@ -195,6 +204,23 @@ public partial class WorldSync
             Logger.Information("[Defeat] all finished seats={Seats}", d.Completed.Members);
         else
             Logger.Warning("[Defeat] completion timeout missing={Seats}", d.Completed.Members & ~d.Completed.Votes);
-        LobbySession.QueueHostRestart("all_players_downed");
+        if (d.Richter && s_richterOrigin != null && ReferenceEquals(s_richterOwner, net))
+        {
+            // Unlike a new run this return keeps the same seed and attempt.
+            // Release the guests on the existing reliable defeat channel.
+            net.SendBallot(RunVotes.DefeatDone, d.Completed.Votes, d.Completed.Members);
+            ReturnAfterRichterDefeat(d);
+        }
+        else LobbySession.QueueHostRestart("all_players_downed");
+    }
+
+    private void ReturnAfterRichterDefeat(DefeatSequence d)
+    {
+        d.Restarting = true;
+        BeginRichterReturn(d.Net, s_richterOrigin);
+        ResetFakeDeathState(unlockLocalHero: false, sendNetworkUpState: false);
+        Mobs.MobsSynchronization.MobsSynchronization.QuiesceForLevelTransition();
+        PrepareRemoteKingsForLevelTransition("richter-defeat");
+        dc.Main.Class.ME.launchGame(new dc.LaunchMode.LoadSave(), null, null);
     }
 }

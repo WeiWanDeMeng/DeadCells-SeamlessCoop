@@ -224,7 +224,7 @@ namespace SeamlessCoop
             }
             catch
             {
-                _corpse = null;
+                DisposeCorpse();
             }
         }
 
@@ -253,9 +253,8 @@ namespace SeamlessCoop
                 var corpse = new HeroDeadCorpse(this, hero);
                 var previous = _creating;
                 _creating = this;
-                try { corpse.init(); }
+                try { DownedBody.Initialize(corpse); }
                 finally { _creating = previous; }
-                corpse.cells = 0;
                 return corpse;
             }
             finally
@@ -877,19 +876,7 @@ namespace SeamlessCoop
             var corpse = _corpse;
             _corpse = null;
             _lethalFallStarted = false;
-            if (corpse == null)
-                return;
-
-            try
-            {
-                if (!corpse.destroyed)
-                    corpse.destroy();
-            }
-            catch
-            {
-            }
-
-            try { corpse.dispose(); } catch { }
+            DownedBody.Retire(corpse);
         }
 
         private void DisposeHomunculus()
@@ -898,19 +885,7 @@ namespace SeamlessCoop
             _homunculus = null;
             _hasHeadAnimTarget = false;
             _headAnimTarget = null;
-            if (hom == null)
-                return;
-
-            try
-            {
-                if (!hom.destroyed)
-                    hom.destroy();
-            }
-            catch
-            {
-            }
-
-            try { hom.dispose(); } catch { }
+            DownedBody.Retire(hom);
         }
     }
 }

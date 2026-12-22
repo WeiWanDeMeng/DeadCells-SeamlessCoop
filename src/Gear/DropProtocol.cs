@@ -17,9 +17,9 @@ internal sealed record GearRoll(string Kind, int Level, int Ammo, int? Value,
 }
 
 // A two-handed weapon is one offer with two independent rolls, never two claims.
-internal sealed record GearData(GearRoll Main, bool AllowSale, GearRoll? Offhand = null)
+internal sealed record GearData(GearRoll Main, bool AllowSale, GearRoll? Offhand = null, bool Healing = false)
 {
-    internal bool Valid() => Main?.Valid() == true && (Offhand == null ||
+    internal bool Valid() => Main?.Valid() == true && (Offhand == null || !Healing &&
         Offhand.Valid() && Main.Kind != Offhand.Kind &&
         // Keep the original combined identifier budget within DropEvent.MaxWire.
         Main.Affixes.Length + Main.Inactive.Length + Offhand.Affixes.Length + Offhand.Inactive.Length <= 128);

@@ -4,7 +4,7 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[下载 1.9.12 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.12/SeamlessCoop-1.9.12-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.12/SeamlessCoop-1.9.12-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[下载 1.9.15 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.15/SeamlessCoop-1.9.15-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.15/SeamlessCoop-1.9.15-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 安装与开局
 
@@ -116,6 +116,10 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。完�
 宝箱、商店和怪物掉落的随机装备按玩家独立生成。**从身上换下或丢出的装备**，同一关的队友都能捡，每件只有一份。
 
 比如，你开出一把适合队友的弓，可以先捡起，再换下来或从背包丢出。弓的等级和词条会保留。即使队友还没永久解锁这把弓，也能在本局使用。
+
+**地上掉落的食物和血瓶补充道具**可以直接留给队友。每个人原本的掉落都保留。例如一只怪物原本给三个人各掉一份食物，地上就有三份，可以分着吃，也可以都留给同一个人。每份只能使用或回收一次，效果归操作的玩家。食物保留感染或诅咒等属性。
+
+商店买的补给归买家。击败拟态魔后，买下的那份仍留给买家，额外掉落的那份可以分享。
 
 ### 队友倒地，救人还是留血瓶
 

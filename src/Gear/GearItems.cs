@@ -13,6 +13,9 @@ internal static class GearItems
     internal static bool Equipment(InventItem? item) =>
         item?.kind is InventItemKind.Weapon or InventItemKind.Active or InventItemKind.Talisman;
 
+    internal static bool Healing(InventItem? item) =>
+        item?.kind is InventItemKind.Consumable && item.isHealingOrFlask();
+
     private static string[] ReadAffixes(ArrayObj? values)
     {
         var result = new string[values?.length ?? 0];
@@ -28,14 +31,15 @@ internal static class GearItems
     internal static GearData Capture(ItemDrop drop)
     {
         var item = drop.item;
+        if (Healing(item)) return new(ReadRoll(item), drop.allowSale, Healing: true);
         return new(ReadRoll(item), drop.allowSale, item.get_pairedItem() is { } pair ? ReadRoll(pair) : null);
     }
 
-    private static bool Available(GearRoll gear)
+    private static bool Available(GearRoll gear, bool healing = false)
     {
         var key = gear.Kind.AsHaxeString();
         var row = (Data.Class.item?.resolve(key, true) as HaxeDynObj)?.ToVirtual<ItemRow>();
-        if (row?.id?.ToString() != gear.Kind || row.group is < 0 or > 7) return false;
+        if (row?.id?.ToString() != gear.Kind || (healing ? row.group != 10 : row.group is < 0 or > 7)) return false;
         if (row.dlc != null && !string.IsNullOrEmpty(row.dlc.ToString()))
         {
             var dlc = _DLC.s_getEnumFromCdbId(row.dlc);
@@ -58,10 +62,26 @@ internal static class GearItems
         item.overridedMoneyValue = gear.Value;
     }
 
+    // The native food-skin conversion clones only affixes the local item
+    // generator would currently roll. Keep the original food's condition.
+    internal static void KeepFoodProperties(InventItem source, InventItem replacement)
+    {
+        if (Healing(source) && source.isWrongHealingKind() && Healing(replacement) &&
+            source.isSmallHealing() == replacement.isSmallHealing() &&
+            source.isLargeHealing() == replacement.isLargeHealing())
+            ApplyRoll(replacement, ReadRoll(source));
+    }
+
     internal static InventItem? Restore(GearData gear)
     {
-        if (!gear.Valid() || !Available(gear.Main)) return null;
+        if (!gear.Valid() || !Available(gear.Main, gear.Healing)) return null;
         var item = _InventItem.s_fromItem(gear.Main.Kind.AsHaxeString(), gear.Main.Level);
+        if (gear.Healing)
+        {
+            if (!Healing(item)) return null;
+            ApplyRoll(item, gear.Main);
+            return item;
+        }
         if (!Equipment(item) || item.hasTag("DualWeaponOffhand".AsHaxeString())) return null;
         // createPairedItem uses the local item definition and binds both directions.
         // A direct pickup with empty weapon slots never opens the replacement dialog

@@ -423,6 +423,18 @@ public partial class MobsSynchronization
         mob is Shield or BackShield or Earthquaker or Enforcer or ThrowableMushroom or
             SpikedSatyr or KingsFinger or Buer or dc.en.mob.boss.KingsHand or dc.en.mob.boss.Queen;
 
+    // The attack already contains the affixes selected by vanilla. In
+    // particular the backpack can hold the same kind as either hand.
+    private static NetNode.DeathControl ReadDeathControl(AttackData hit)
+    {
+        if (hit.affixes is not { length: > 0 } || hit.isBlocked()) return default;
+        var effects = NetNode.DeathControl.None;
+        if (hit.hasAffix("DeathRoot".AsHaxeString())) effects |= NetNode.DeathControl.Root;
+        if (hit.hasAffix("DeathFreeze".AsHaxeString())) effects |= NetNode.DeathControl.Freeze;
+        if (hit.hasAffix("HeavyDeathThaw".AsHaxeString())) effects |= NetNode.DeathControl.Slow;
+        return effects;
+    }
+
     private static void ReplayGuestHit(Mob mob, int attackerId, double damage,
         NetNode.ExecutionPerks perks = NetNode.ExecutionPerks.None, NetNode.HitSource source = default)
     {
@@ -449,6 +461,11 @@ public partial class MobsSynchronization
             };
         }
         if (HasDirectionalReaction(mob)) hit.addTag(ignoreBlock);
+        // applyHit records a timed mark on the actual victim. Mob.onDie
+        // checks it once, even after an equipment swap or an ally's finisher.
+        if ((source.OnDeath & NetNode.DeathControl.Root) != 0) hit.addAffix("DeathRoot".AsHaxeString());
+        if ((source.OnDeath & NetNode.DeathControl.Freeze) != 0) hit.addAffix("DeathFreeze".AsHaxeString());
+        if ((source.OnDeath & NetNode.DeathControl.Slow) != 0) hit.addAffix("HeavyDeathThaw".AsHaxeString());
         if (source.Valid)
         {
             // The infection bonus was already part of the owner's roll.

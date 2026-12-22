@@ -122,6 +122,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (userId <= 0)
                 return;
 
+            // UpdateRoomTargets retires the hidden encounter actor on the
+            // next host tick even if this guest never sent a draw request.
+            if (CoopParty.IsGuest(userId) && OffLayer[userId] is { } slot) slot.Seen = 0;
             lock (Sync)
             {
                 if (hostClientInterestUsersBySyncId.Count == 0)
@@ -215,6 +218,16 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!IsMobClientVisibleForSync(syncId))
                 return;
 
+            // The guest can see this enemy before the rolling activation scan
+            // reaches it. Keep the wake through the culling pass inside native
+            // preUpdate. Waking again on each frame cancels all velocity.
+            if (s_hostRemoteActivationPlayers.Count != 0)
+            {
+                mob = HostCombatActor(mob);
+                if (!RemoteInterest.Contains(mob) && IsMobHostileToPlayers(mob) &&
+                    IsMobNearAnyRemotePlayer(mob, s_hostRemoteActivationPlayers))
+                    RemoteInterest.Add(mob);
+            }
             PromoteMobToSyncVisibleState(mob);
         }
 

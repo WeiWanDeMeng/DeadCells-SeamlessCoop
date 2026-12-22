@@ -64,6 +64,7 @@ public partial class MobsSynchronization
         Hook_Collector.initSkills += (orig, boss) =>
         {
             orig(boss);
+            if (boss.bigStompSkill is { } stomp) WatchSpikeCharge(boss, stomp);
             if (boss.throwBombSkill is not { dynOnCharging: { } aim } bomb) return;
             // A disconnect clears the target before the old level stops
             // ticking. No active session does not imply a valid target.
@@ -166,6 +167,13 @@ public partial class MobsSynchronization
                 tk.curDashAttk = 1;
             }
             skill.resetCoolDown();
+            if (mob is Collector && name == "bigStomp")
+            {
+                if (skill.chargeF > 0) skill.resetCharge();
+                if (skill.prepare(null)) BeginSpikeWarning(mob, intent.ReleaseSequence, skill);
+                else EndSpikeWarning(mob);
+                return true;
+            }
             skill.prepare(null);
             return true;
         }

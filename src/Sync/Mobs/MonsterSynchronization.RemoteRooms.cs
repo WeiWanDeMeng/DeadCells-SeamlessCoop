@@ -202,7 +202,8 @@ public partial class MobsSynchronization
             return;
         }
         if (entity is Mob mob && LobbySession.NetRef is { IsHost: true, IsAlive: true, HasRemote: true } &&
-            !mob.destroyed && mob.life > 0 && (_steppingRemoteRoom || RemoteInterest.Contains(mob)))
+            !mob.destroyed && mob.life > 0 && (_steppingRemoteRoom ||
+                RemoteInterest.Count > 0 && RemoteInterest.Contains(HostCombatActor(mob))))
         {
             PromoteMobToSyncVisibleState(mob);
             return;

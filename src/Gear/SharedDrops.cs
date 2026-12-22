@@ -78,10 +78,13 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             orig(level);
         };
         InstallPickup();
+        InstallHealingDrops();
     }
 
     private void ForgetLevel(dc.pr.Level level)
     {
+        ForgetBackpack(level);
+        HealingByLevel.Remove(level);
         // A sub-room can be disposed while a different room is active. Only
         // release its own entities and any offers still awaiting our first visit.
         var map = MobsSynchronization.ComputeLevelIdentityToken(level);
@@ -131,6 +134,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
 
     private void Update(dc.pr.Level level)
     {
+        DrainHealingDrops(level);
         if (!Same(_level, level))
         {
             if (_pending != null) Finish(false);
@@ -149,26 +153,24 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             var d = _candidates[i];
             try
             {
-                if (d.destroyed || d._level is not { } origin || !GearItems.Equipment(d.item) ||
+                if (d.destroyed || d._level is not { } origin || (!GearItems.Equipment(d.item) && !GearItems.Healing(d.item)) ||
                     Held(d.item) || Find(d) != null || !_net.HasRemote) continue;
                 // A swap can finish on the same frame the hero leaves through a door.
                 if (MobsSynchronization.ComputeLevelIdentityToken(origin) != _map) continue;
                 var room = MobsSynchronization.MobRoom(origin);
-                if (room < 0)
+                if (room is < 0 or > 0x40000000)
                 {
                     _candidates[deferred++] = d;
                     continue;
                 }
+                // One kill can award food separately to each player. Only
+                // replicas and retries reuse a ticket, even on the same tile.
                 var offer = new DropEvent(_session, _run, _map, Guid.NewGuid(), DropOp.Offer, _net.id,
                     X: d.cx + d.xr, Y: d.cy + d.yr, Gear: GearItems.Capture(d), Attempt: _attempt, Room: room);
                 if (!offer.Valid()) continue;
-                _items[offer.Id] = new(offer, d)
-                {
-                    Delivery = _net.IsHost ? null : new(offer, Environment.TickCount64, [1])
-                };
-                Submit(offer);
+                Offer(offer, d);
             }
-            catch (Exception ex) { Log.Warning(ex, "[Drops] inventory drop skipped"); }
+            catch (Exception ex) { Log.Warning(ex, "[Drops] ground item skipped"); }
         }
         _candidates.RemoveRange(deferred, _candidates.Count - deferred);
 
@@ -198,14 +200,26 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
                 if (Inside(level, e)) Move(actor, e);
                 ground.MoveWhenActive = false;
             }
-            if (ground.Landed || now < ground.CheckAt || e.Seat != _net.id) continue;
+            if (now < ground.CheckAt || e.Seat != _net.id) continue;
             if (!_net.IsHost && ground.Delivery?.Pending == true) continue;
-            ground.CheckAt = now + 200;
-            if (!actor.landed && Math.Abs(actor.dy) > 0.001) continue;
+            // Another item landing on top can make the original jump again.
+            // Only its owner reports the new resting tile, never a replica.
+            ground.CheckAt = now + (ground.Landed ? 650 : 200);
+            if (!actor.landed || Math.Abs(actor.dy) > 0.001 || Math.Abs(actor.dx) > 0.01) continue;
+            if (ground.Landed && (int)e.X == actor.cx && LandingRow(e.Y) == actor.cy) continue;
             ground.Landed = true;
             ground.Offer = e with { X = actor.cx + actor.xr, Y = actor.cy + actor.yr };
             Submit(ground.Offer with { Op = DropOp.Land, Gear = null });
         }
+    }
+
+    private void Offer(DropEvent offer, ItemDrop drop)
+    {
+        _items[offer.Id] = new(offer, drop)
+        {
+            Delivery = _net.IsHost ? null : new(offer, Environment.TickCount64, [1])
+        };
+        Submit(offer);
     }
 
     private GroundItem? Find(ItemDrop drop)
@@ -284,17 +298,35 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         if (e.Op == DropOp.Busy)
         {
             ClearPending();
-            MultiplayerUI.PushSystemMessage("队友正在选择这件装备", 2, 0.5);
+            bool healing = _items.TryGetValue(e.Id, out var other) && other.Offer.Gear is { Healing: true };
+            MultiplayerUI.PushSystemMessage(healing ? "队友正在拾取这份补给" : "队友正在选择这件装备", 2, 0.5);
         }
     }
 
     private static bool Inside(dc.pr.Level level, DropEvent e) =>
         e.X >= 0 && e.Y >= 0 && e.X < level.map.wid && e.Y < level.map.hei;
 
+    // At rest yr is 1. The cell below that position is solid.
+    private static int LandingRow(double y) => Math.Max(0, (int)Math.Ceiling(y) - 1);
+
     private static void Move(ItemDrop d, DropEvent e)
     {
-        d.setPosCase((int)e.X, (int)e.Y, e.X - (int)e.X, e.Y - (int)e.Y);
+        int row = LandingRow(e.Y);
+        d.setPosCase((int)e.X, row, e.X - (int)e.X, e.Y - row);
         d.cancelVelocities();
+        // ItemDrop.fixedUpdate uses this cooldown only to separate overlapping
+        // drops with a random horizontal bump. Let each native item do that on
+        // its originating machine, without rolling again on the other seats.
+        const int separate = 467664896;
+        if (d.cd is not { fastCheck: { } timers, cdList: { } list } cd) return;
+        double duration = 99999 * cd.baseFps;
+        if (timers.get(separate) is dc.tool._Cooldown.CdInst timer) timer.frames = duration;
+        else
+        {
+            var entry = new dc.tool._Cooldown.CdInst(separate, duration);
+            timers.set(separate, entry);
+            list.push(entry);
+        }
     }
 
     private void Spawn(GroundItem ground, dc.pr.Level level)
@@ -308,7 +340,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         {
             if (GearItems.Restore(e.Gear!) is not { } item)
             {
-                Log.Warning("[Drops] unknown or unavailable equipment {Kind}", e.Gear!.Main.Kind);
+                Log.Warning("[Drops] unknown or unavailable item {Kind}", e.Gear!.Main.Kind);
                 return;
             }
             bool armory = false;

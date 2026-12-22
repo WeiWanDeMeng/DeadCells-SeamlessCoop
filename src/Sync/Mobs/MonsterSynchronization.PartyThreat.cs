@@ -22,7 +22,7 @@ public partial class MobsSynchronization
         var owner = GiantOwner(mob) ?? mob;
         if ((after <= 0 && owner == mob) || owner.destroyed || owner.life <= 0 ||
             !IsMobHostileToPlayers(owner)) return;
-        HostThreats.GetOrCreateValue(owner).Hit(seat, before - System.Math.Max(0, after), mob.maxLife, GetCurrentFrame(owner) / 60d);
+        HostThreats.GetOrCreateValue(HostCombatActor(owner)).Hit(seat, before - System.Math.Max(0, after), mob.maxLife, GetCurrentFrame(owner) / 60d);
     }
 
     private static Giant? GiantOwner(Mob mob) => mob switch
@@ -43,7 +43,7 @@ public partial class MobsSynchronization
     private static void FollowGiantFocus(HandBase hand, Giant giant)
     {
         if (!giant.ready || giant.destroyed || giant.life <= 0 || WorldSync.IsLocalBossIntroCineActive()) return;
-        if (!HostThreats.TryGetValue(giant, out var focus) || focus.Current == 0) return;
+        if (!HostThreats.TryGetValue(HostCombatActor(giant), out var focus) || focus.Current == 0) return;
         var current = hand.aTarget;
         if (current != null && !IsKnownPlayerEntity(current) && !current.destroyed && current.life > 0) return;
         if (current != null && !IsInvalidPlayerTargetEntity(current) && ShouldSuppressHostRetarget(hand)) return;
@@ -79,7 +79,7 @@ public partial class MobsSynchronization
             // must not acquire players through floors before they join the chase.
             bool boss = inArena || mob is AmazonBase;
             if (boss && WorldSync.IsLocalBossIntroCineActive()) return;
-            var state = HostThreats.GetOrCreateValue(mob);
+            var state = HostThreats.GetOrCreateValue(HostCombatActor(mob));
             var now = GetCurrentFrame(mob) / 60d;
             int prior = state.Current;
             var old = prior > 0 ? ResolveHostPlayerCombatEntity(prior) : null;

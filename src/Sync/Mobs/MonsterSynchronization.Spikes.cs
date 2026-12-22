@@ -73,7 +73,13 @@ public partial class MobsSynchronization
         if (prepare)
         {
             skill.resetCoolDown();
-            if (!skill.prepare(null)) return;
+            if (skill.chargeF > 0) skill.resetCharge();
+            if (!skill.prepare(null))
+            {
+                EndSpikeWarning(mob);
+                return;
+            }
+            BeginSpikeWarning(mob, intent.ReleaseSequence, skill);
         }
         // Never move the target to reconstruct the cast. The target can
         // already be on a different platform by the time this arrives.
@@ -100,6 +106,7 @@ public partial class MobsSynchronization
             // Only replace the targeting part of this particular preparation.
             // The native charging callback still draws each warning particle.
             skill.resetCoolDown();
+            if (skill.chargeF > 0) skill.resetCharge();
             var start = skill.dynOnChargeStart;
             skill.dynOnChargeStart = () =>
             {
@@ -112,7 +119,11 @@ public partial class MobsSynchronization
                 MarkEdge(strip.Left);
                 MarkEdge(strip.Right + 1);
             };
-            try { skill.prepare(null); }
+            try
+            {
+                if (skill.prepare(null)) BeginSpikeWarning(mob, intent.ReleaseSequence, skill);
+                else EndSpikeWarning(mob);
+            }
             finally { if (!skill.destroyed) skill.dynOnChargeStart = start; }
             return;
         }

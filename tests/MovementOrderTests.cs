@@ -24,6 +24,17 @@ public class MovementOrderTests
     }
 
     [Fact]
+    public void GroundStrikeCancelsAWindupWaitingForTheCamera()
+    {
+        var order = new MovementOrder();
+        Assert.False(order.Accept(Cue(10, "@oldprep:cc"), 1000, 150));
+        Assert.True(order.Accept(Cue(11, "@oldcc:cc"), 1100, 0));
+        Assert.Null(order.Take(1110, 12, 7));
+        Assert.False(order.Accept(Cue(10, "@oldprep:cc"), 1120, 150));
+        Assert.Null(order.Take(1130, 12, 7));
+    }
+
+    [Fact]
     public void ShortTeleportConsumesOnlyItsArrivalOnce()
     {
         var order = new MovementOrder();

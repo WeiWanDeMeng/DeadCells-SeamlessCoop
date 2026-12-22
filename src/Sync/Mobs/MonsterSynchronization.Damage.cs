@@ -63,6 +63,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (client && !(local && TryReadSourceRoll(attack, self, out intent, out source)))
                 intent = ReadAttackIntentDamage(attack);
             if (extra) source = new(attack.sourceTier, true, 0, 1, 0, ExtraDamage: true);
+            if (client && local && !extra)
+                source = source with { OnDeath = ReadDeathControl(attack) };
             if (client && burst && !source.Valid)
             {
                 intent = attack.rawFinalDmg > 0 ? attack.rawFinalDmg : attack.finalDmg;

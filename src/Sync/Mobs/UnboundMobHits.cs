@@ -16,6 +16,8 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
         var push = Source.Push;
         bool hasPush = !GuardOnly && !Source.ExtraDamage && Source.ScissorSwing == 0 && push.Valid;
         if (hasPush) tag ??= "strike";
+        if (!GuardOnly && !Source.ExtraDamage && Source.OnDeath != NetNode.DeathControl.None)
+            tag = "a" + (char)('0' + (byte)Source.OnDeath) + (tag ?? "strike");
         var origin = Source.ExtraDamage ? "x" : Source.Direct ? (Source.HeroScaling ? "d1" : "d0") : Source.HeroScaling ? "1" : "0";
         if (Source.ScissorSwing != 0) origin = NetNode.ScissorOrigin(Source);
         else if (Source.WeaponStrike > 0 && !Source.ExtraDamage)

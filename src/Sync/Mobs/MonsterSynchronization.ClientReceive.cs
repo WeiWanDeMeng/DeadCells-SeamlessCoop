@@ -973,6 +973,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (!ShouldAcceptPacketGenerationLocked(attack.Generation, ref rejectedCount, ref rejectedGeneration))
                         continue;
                     if (s_clientMobLifecycle.IsDead(attack.Generation, attack.Index)) continue;
+                    // Visual checkpoints only belong to a live, already prepared
+                    // cast. They must never recreate a monster or queue an attack.
+                    if (attack.SkillId == SpikePulse)
+                    {
+                        if (IdToMob.TryGetValue(attack.Index, out var caster) &&
+                            SpikeWarnings.TryGetValue(caster, out var cast) && attack.Data is int pulse)
+                            cast.Telegraph.Receive(pulse);
+                        continue;
+                    }
                     mob = ResolveCueTargetLocked(attack);
                     // Dormant client tombstone: the host is pushing an attack for a sync id whose
                     // local replica was removed without a confirmed death. Recreate it so the attack
@@ -1216,7 +1225,26 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (mob is dc.en.mob.Boss { ready: false } && WorldSync.IsLocalBossIntroCineActive())
                 return;
 
+            if (mob is dc.en.mob.boss.Collector && skillId == StompRelease ||
+                mob is dc.en.mob.Spiker && skillId == SpikeRelease ||
+                mob is dc.en.mob.U28_VacuumCleaner && skillId == GorgerRelease)
+                EndSpikeWarning(mob, attack.AttackSeq);
             if (ReceiveMovementOrAnchor(mob, attack, afterWake)) return;
+            if (mob is dc.en.mob.boss.Collector stomper &&
+                skillId is StompStart or StompRelease &&
+                !AlignStomp(stomper, attack)) return;
+            if (mob is dc.en.mob.Earthquaker or dc.en.mob.Stomper &&
+                IsGroundStrike(mob, MovementAction(skillId)) &&
+                (skillId.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal) ||
+                 skillId.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal)) &&
+                CanReplayMovement(mob) && ValidSkillOrigin(mob, attack))
+            {
+                // A sub-pixel interpolation difference at a tile boundary
+                // can add or lose a whole warning tile at the platform edge.
+                var foot = MobFoot.FromPixels(attack.X, attack.Y);
+                if (mob.cx != foot.Cx || mob.cy != foot.Cy)
+                    mob.setPosCase(foot.Cx, foot.Cy, foot.Xr, foot.Yr);
+            }
             if (mob is dc.en.mob.Fugitive lancer && !AlignFugitiveAttack(lancer, attack)) return;
             if (mob is dc.en.mob.boss.Dooku or dc.en.mob.boss.DookuBeast &&
                 !ApplyDraculaState(mob, skillId, ref data)) return;
@@ -1477,7 +1505,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                                   mob is dc.en.mob.boss.death.Death && normalizedSkillId == "scytheThrow" ||
                                   mob is dc.en.mob.AmazonSurvival && normalizedSkillId == "wreckingBallThrow"
                     ? null : intent.Data;
-                if (!timerFinished && !TryGetChargingOldSkillId(mob, out _))
+                if (!timerFinished && !IsGroundStrike(mob, normalizedSkillId) && !TryGetChargingOldSkillId(mob, out _))
                 {
                     if (mob is dc.en.mob.Pitcher pitcher && normalizedSkillId == "throwHardy")
                     {
@@ -1608,6 +1636,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     // local cooldown. Never restart a running charge.
                     if (oldSkill.coolDownF > 0 && mob is not dc.en.mob.Boss)
                         oldSkill.resetCoolDown();
+                    if (IsGroundStrike(mob, normalizedSkillId))
+                    {
+                        PrepareGroundStrike(mob, oldSkill, intent);
+                        return;
+                    }
                     if (DirectWindup(mob, normalizedSkillId))
                     {
                         oldSkill.prepare(null);

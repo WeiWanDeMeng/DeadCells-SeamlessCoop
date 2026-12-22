@@ -693,7 +693,6 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (mob == null)
                 return;
 
-            RemoteInterest.Remove(mob);
             s_trackedMobValidationPending = true;
             var mappedSyncId = -1;
             if (MobToId.TryGetValue(mob, out var ownedSyncId))
@@ -871,6 +870,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (mob == null)
                 return;
 
+            RemoteInterest.Remove(mob);
             clientPendingSuppressedBossDies.Remove(mob);
             clientPendingSuppressedMobDies.Remove(mob);
             try

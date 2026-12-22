@@ -1374,8 +1374,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                     lock (Sync) self = ClientReplicaLocked(self);
                     if (self is dc.en.mob.AnchorGuy or dc.en.mob.OrbLauncher or dc.en.mob.AxeThrower or
-                        dc.en.mob.Spiker or dc.en.mob.U28_VacuumCleaner)
+                        dc.en.mob.Spiker or dc.en.mob.U28_VacuumCleaner or dc.en.mob.Earthquaker or dc.en.mob.Stomper)
                         ReplayWeaponOnWake(self);
+                    if (self is dc.en.mob.boss.Collector or dc.en.mob.Spiker or dc.en.mob.U28_VacuumCleaner)
+                        UpdateSpikeWarning(self);
                     DrawPendingHit(self);
                     ObserveClientMobForDirtyQueue(self);
                     if (!trackFacing) ApplyClientAnimationStateBeforeUpdate(self);

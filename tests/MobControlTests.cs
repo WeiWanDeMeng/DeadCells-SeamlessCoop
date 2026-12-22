@@ -6,6 +6,44 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(4, false)]
+    [InlineData(7, true)]
+    public void MobControlDeathAffixesStayWithOneGuestHit(int mask, bool rolled)
+    {
+        using var host = Peer(1);
+        using var spectator = Peer(2);
+        NetNode.HitSource source = rolled ? new(4, true, 0, 1, 0) { WeaponStrike = 53 } : default;
+        var perks = rolled ? NetNode.ExecutionPerks.NoMercy : NetNode.ExecutionPerks.None;
+        var marked = new ClientHitIntent(0, 123, 40, 50, "Zombie", 4, Perks: perks,
+            Source: source with { OnDeath = (NetNode.DeathControl)mask });
+        var other = marked with { Source = source };
+        var line = MobWireCodec.BuildMobEventsLine([marked.ToEvent(15, 26), other.ToEvent(16, 26)]);
+        Receive(host, line, 3);
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        Assert.Equal(2, hits.Count);
+        Assert.Equal((3, 4, perks, marked.Source), (hits[0].UserId, hits[0].Room, hits[0].Perks, hits[0].Source));
+        Assert.Equal(source, hits[1].Source);
+        NetNode.ReleaseConsumedList(hits);
+        Receive(spectator, MobWireCodec.BuildMobEventsLine([marked.ToEvent(15, 26)]));
+        Assert.False(spectator.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
+    [InlineData("a0strike")]
+    [InlineData("a8strike")]
+    [InlineData("a1guard")]
+    [InlineData("a7strike|1|x|0|1|0")]
+    public void MobControlRejectsInvalidDeathAffixes(string tag)
+    {
+        using var host = Peer(1);
+        var update = new NetNode.MobEventUpdate(11, 5, 6, 0, ["hit|0|20|0|" + tag], "Zombie", 7);
+        Receive(host, MobWireCodec.BuildMobEventsLine([update]), 2);
+        Assert.False(host.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
     [InlineData(94, 1200, 0)]
     [InlineData(106, 900, 52)]
     [InlineData(107, 24, 11.22)]

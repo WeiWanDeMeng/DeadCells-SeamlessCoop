@@ -558,14 +558,21 @@ public sealed partial class NetNode
         if (fields > 5 && fields != 10) return false;
         bool guardOnly = false;
         var perks = ExecutionPerks.None;
+        var onDeath = DeathControl.None;
         HitSource source = default;
         if (parts.Length >= 5)
         {
             if (!double.IsFinite(damageHint) || damageHint <= 0) return false;
+            if (parts[4].StartsWith('a'))
+            {
+                if (parts[4].Length < 3 || parts[4][1] is < '1' or > '7') return false;
+                onDeath = (DeathControl)(parts[4][1] - '0');
+                parts[4] = parts[4][2..];
+            }
             switch (parts[4])
             {
-                case "guard" when parts.Length == 5: guardOnly = true; break;
-                case "strike" when fields == 10 || hasPush: break;
+                case "guard" when parts.Length == 5 && onDeath == DeathControl.None: guardOnly = true; break;
+                case "strike" when fields == 10 || hasPush || onDeath != DeathControl.None: break;
                 case { Length: 2 or 3 } tag when tag[0] == 'p':
                     if (!byte.TryParse(tag.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var flags) ||
                         flags is 0 or > 19) return false;
@@ -622,8 +629,9 @@ public sealed partial class NetNode
             if (!push.Valid) return false;
             source = source with { Push = push };
         }
+        if (source.ExtraDamage && onDeath != DeathControl.None) return false;
         hit = new MobHit(userId, index, life, x, y, mobType ?? string.Empty, generation, damageHint, room)
-            { GuardOnly = guardOnly, Perks = perks, Source = source };
+            { GuardOnly = guardOnly, Perks = perks, Source = source with { OnDeath = onDeath } };
         return true;
     }
 

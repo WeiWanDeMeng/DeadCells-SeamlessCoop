@@ -58,6 +58,11 @@ public partial class MobsSynchronization
         if (mob is TimeKeeper && id == "levelUpRadius") return false;
         if (mob is Pitcher && id == "throwHardy") return true;
         if (mob is Fugitive && id == "charge") return true;
+        // The AI can enqueue cc4 before finishing cc3, then turn or move
+        // before it actually starts charging. Only the prepare cue has
+        // the final origin, facing and target strip for these attacks.
+        if (IsGroundStrike(mob, id) || mob is Spiker && id == "spikes" ||
+            mob is U28_VacuumCleaner && id == "groundSpikes") return true;
         if (IsLinkedWeapon(mob, id)) return true;
         // A local charge completion followed by the host release would
         // restart the rotation, its hit timer and the movement lock.
@@ -428,7 +433,7 @@ public partial class MobsSynchronization
         // The sisters' native combo code can select the single-player Hero
         // again between consecutive shots, after the normal AI update.
         if (mob is AmazonBase && mob.aTarget is Hero or KingSkin &&
-            HostThreats.TryGetValue(mob, out var threat) &&
+            HostThreats.TryGetValue(HostCombatActor(mob), out var threat) &&
             ResolveHostPlayerCombatEntity(threat.Current) is { } chosen &&
             IsPreservablePlayerCombatTargetForMob(mob, chosen))
             ApplyPartyTarget(mob, chosen, true);

@@ -75,7 +75,16 @@ public partial class MobsSynchronization
             (_deathCredit == DeathCredit.WorldOnly || _otherPlayersKill) && key?.ToString() == "P_InvisibilityOnKill"
                 ? 0 : orig(inventory, key!);
         Hook_Entity.hasReceivedAffix += (orig, entity, key) =>
-            _deathCredit == DeathCredit.WorldOnly && key?.ToString() is "RunSpeedOnKill" or "GlobalShieldOnKill"
-                ? false : orig(entity, key!);
+        {
+            // The host has already selected the victims of the aura. A
+            // replica may finish dying after the first timer arrives or
+            // even on a later visit. Do not root or freeze new targets,
+            // restart the timer or add another stack of slow here.
+            if (entity is Mob mob && IsClientDeathOwner(mob) &&
+                key?.ToString() is "DeathRoot" or "DeathFreeze" or "HeavyDeathThaw") return false;
+            if (_deathCredit == DeathCredit.WorldOnly &&
+                key?.ToString() is "RunSpeedOnKill" or "GlobalShieldOnKill") return false;
+            return orig(entity, key!);
+        };
     }
 }

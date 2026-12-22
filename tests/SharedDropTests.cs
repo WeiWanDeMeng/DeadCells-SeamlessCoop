@@ -11,6 +11,39 @@ public class SharedDropTests
         offer with { Op = DropOp.Request, Ticket = Guid.NewGuid(), Seat = player, Gear = null };
 
     [Fact]
+    public void FoodFromOneKillRetainsEveryPersonalDropAndAllowsSharingAllThree()
+    {
+        var host = new DropAuthority();
+        var original = Offer() with { Gear = new(new("LargeMeat", 1, 0, null,
+            ["InfectedFood"], []), true, Healing: true) };
+        var meals = new[] { 1, 2, 3 }.Select(seat =>
+        {
+            var food = original with { Seat = seat, Id = Guid.NewGuid() };
+            var echo = DropEvent.Parse(host.Handle(seat, food)!.Pack())!;
+            Assert.True(echo.Gear!.Healing);
+            Assert.Equal("InfectedFood", Assert.Single(echo.Gear.Main.Affixes));
+            Assert.Null(host.Handle(seat, food)); // resending a packet is not another portion
+            return echo;
+        }).ToArray();
+        Assert.Null(DropEvent.Parse((original with
+        {
+            Gear = original.Gear! with { Offhand = Offer().Gear!.Main }
+        }).Pack()));
+        foreach (var food in meals)
+        {
+            var first = Ask(food, 1);
+            Assert.Equal(DropOp.Grant, host.Handle(1, first)?.Op);
+            // Vanilla refuses a full-life meal. Leave the same portion available.
+            Assert.Equal(DropOp.Released, host.Handle(1, first with { Op = DropOp.Release })?.Op);
+            var take = Ask(food, 3);
+            Assert.Equal(DropOp.Grant, host.Handle(3, take)?.Op);
+            Assert.Equal(DropOp.Busy, host.Handle(2, Ask(food, 2))?.Op);
+            Assert.Equal(DropOp.Gone, host.Handle(3, take with { Op = DropOp.Take })?.Op);
+            Assert.Equal(DropOp.Gone, host.Handle(food.Seat, food)?.Op);
+        }
+    }
+
+    [Fact]
     public void OnlyOneOfSixSimultaneousPickupsCanCommit()
     {
         var host = new DropAuthority();

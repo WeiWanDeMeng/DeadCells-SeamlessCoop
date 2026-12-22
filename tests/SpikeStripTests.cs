@@ -5,6 +5,65 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public class SpikeStripTests
 {
+    [Fact]
+    public void AReleaseDiscardsAllQueuedParticlesAndLateReplies()
+    {
+        var host = new SpikeTelegraph(19);
+        var guest = new SpikeTelegraph(19);
+        guest.Receive(host.Observe(1));
+        guest.Receive(host.Observe(3));
+        guest.End();
+        Assert.Equal(0, guest.Take());
+        guest.Receive(host.Observe(4));
+        Assert.Equal(0, guest.Take());
+        Assert.Equal(0, guest.Observe(4));
+    }
+
+    [Fact]
+    public void APreviousReleaseCannotSilenceTheNextWindup()
+    {
+        var host = new SpikeTelegraph(45);
+        var guest = new SpikeTelegraph(45);
+        guest.Receive(host.Observe(1));
+        guest.End(44);
+        Assert.Equal(1, guest.Take());
+        guest.Receive(host.Observe(2));
+        guest.End(46);
+        Assert.Equal(0, guest.Take());
+    }
+
+    [Fact]
+    public void AStoppedLocalChargeOnlyDrawsNewCurrentHostProgress()
+    {
+        var host = new SpikeTelegraph(19);
+        var guest = new SpikeTelegraph(19);
+        guest.Observe(1);
+        guest.Receive(host.Observe(1));
+        Assert.Equal(0, guest.Take());
+        int second = host.Observe(2);
+        guest.Receive(second);
+        guest.Receive(host.Observe(3));
+        guest.Receive(new SpikeTelegraph(18).Observe(4));
+        Assert.Equal(3, guest.Take());
+        guest.Receive(second);
+        Assert.Equal(0, guest.Take());
+        guest.Receive(host.Observe(4));
+        guest.Observe(4);
+        Assert.Equal(0, guest.Take());
+    }
+
+    [Fact]
+    public void CollectorExclamationFollowsRemainingChargeTime()
+    {
+        Assert.Equal(0, SpikeTelegraph.Stage(.01, true, .99));
+        Assert.Equal(1, SpikeTelegraph.Stage(.23, true, .77));
+        Assert.Equal(2, SpikeTelegraph.Stage(.75, true, .33));
+        Assert.Equal(3, SpikeTelegraph.Stage(.68, true, .32));
+        Assert.Equal(4, SpikeTelegraph.Stage(.90, true, .12));
+        Assert.Equal(3, SpikeTelegraph.Stage(.70, false, .42));
+        Assert.Equal(0, new SpikeTelegraph(0).Observe(4));
+    }
+
     [Theory]
     [InlineData(0, 0, 0)]
     [InlineData(239, 250, 221)]

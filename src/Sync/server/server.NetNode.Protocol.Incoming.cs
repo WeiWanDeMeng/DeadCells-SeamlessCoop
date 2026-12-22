@@ -347,7 +347,7 @@ public sealed partial class NetNode
                                 {
                                     if (_role != NetRole.Client && hit.HostMaxLife > 0) continue;
                                     if (_role != NetRole.Host && (hit.GuardOnly || hit.Perks != ExecutionPerks.None ||
-                                        hit.Source.Valid || hit.Source.Push.Valid)) continue;
+                                        hit.Source.Valid || hit.Source.Push.Valid || hit.Source.OnDeath != DeathControl.None)) continue;
                                     if (_role == NetRole.Client)
                                         hit = hit with { HealthOrder = ++_mobHealthOrder };
                                     else if (_role == NetRole.Host && !hit.GuardOnly && !hit.Source.ExtraDamage && u.Dir != 0)

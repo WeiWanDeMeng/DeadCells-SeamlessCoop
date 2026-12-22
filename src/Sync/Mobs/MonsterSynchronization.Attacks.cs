@@ -187,7 +187,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // A guest can stop only the specific javelin it collided with.
             var attackSeq = mob is dc.en.mob.JavelinSnake launcher && skillId == JavelinRelease
                 ? JavelinFlights.GetOrCreateValue(launcher).Sequence
-                : skillId == FocusEvent ? 0 : NextCueSequence(mob, skillId);
+                : skillId is FocusEvent or SpikePulse ? 0 : NextCueSequence(mob, skillId);
+            if (mob is dc.en.mob.boss.Collector && skillId == StompStart ||
+                mob is dc.en.mob.Spiker && skillId == SpikeStart ||
+                mob is dc.en.mob.U28_VacuumCleaner && skillId == GorgerStart)
+            {
+                lock (Sync) BeginSpikeWarning(ClientReplicaLocked(mob), attackSeq);
+            }
             if (mob is dc.en.mob.boss.Queen queen) RecordQueenCue(queen, skillId, attackSeq);
             if (mob is dc.en.mob.Medusa medusa && skillId == OldSkillChargeCompletePacketPrefix + "gorgonLook")
                 Gazes.GetOrCreateValue(medusa).Sequence = attackSeq;
@@ -213,7 +219,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 mobSyncId, skillId, targetUserId, attackSeq);
             
             // For bosses, force a state sync immediately after attack to sync spawned entities
-            if (BossSyncHelpers.IsBossMob(mob))
+            if (skillId != SpikePulse && BossSyncHelpers.IsBossMob(mob))
             {
                 lock (Sync)
                 {

@@ -59,6 +59,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static readonly List<Entity> s_hostRemoteActivationPlayers = new();
         private static readonly List<Mob> s_hostRemoteActivationMobs = new();
 
+        // Skills, preUpdate and Entity.updateCulling may each carry a different
+        // managed wrapper for one native enemy. Read the registry without
+        // creating an id (the entity may still be under construction).
+        private static Mob HostCombatActor(Mob mob)
+        {
+            lock (Sync)
+            {
+                if (trackedMobIndices.ContainsKey(mob)) return mob;
+                if (s_mobSyncAliases.TryGetValue(mob, out var alias) &&
+                    alias.Generation == s_levelIdentityGeneration &&
+                    IdToMob.TryGetValue(alias.SyncId, out var actor) &&
+                    WorldSync.SameRuntimeObject(actor, mob)) return actor;
+                return CanonicalSpawnLocked(mob);
+            }
+        }
+
         /// <summary>
         /// Collects remote players that are alive, not downed and on this host's current level.
         /// Returns false when there is nobody to activate for, which is the common single-player and
@@ -105,8 +121,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             for (var i = 0; i < remotePlayers.Count; i++)
             {
-                if (WorldSync.SameRuntimeObject(mob._level, remotePlayers[i]._level) &&
-                    IsWithinRangeBox(mob, remotePlayers[i], HostRemoteActivationRangeXPx, HostRemoteActivationRangeYPx))
+                if (remotePlayers[i] is { destroyed: false, life: > 0, _targetable: true } player &&
+                    WorldSync.SameRuntimeObject(mob._level, player._level) &&
+                    IsWithinRangeBox(mob, player, HostRemoteActivationRangeXPx, HostRemoteActivationRangeYPx))
                     return true;
             }
 
@@ -136,6 +153,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 {
                     s_hostRemoteActivationCursor = 0;
                     s_hostRemoteActivationMobs.Clear();
+                    RemoteInterest.Clear();
                     return;
                 }
 

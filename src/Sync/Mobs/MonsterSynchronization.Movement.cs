@@ -196,6 +196,8 @@ public partial class MobsSynchronization
         mob is AmazonTactic && action is "airShoot" or ServantArrow.Packet ||
         mob is Spiker && packet is SpikeStart or SpikeRelease ||
         mob is U28_VacuumCleaner && packet is GorgerStart or GorgerRelease ||
+        IsGroundStrike(mob, action) && (packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal) ||
+            packet.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal)) ||
         mob is AnchorGuy or OrbLauncher or AxeThrower && IsLinkedWeapon(mob, action);
 
     private static int NextCueSequence(Mob mob, string packet)
@@ -218,7 +220,8 @@ public partial class MobsSynchronization
         var packet = cue.SkillId;
         var action = packet == JumpLand ? "teleportJump" : MovementAction(packet);
         if (!IsMovementCue(mob, packet, action)) return false;
-        bool weapon = action is "anchorThrow" or "launch" or "axe" or "spikes" or "groundSpikes";
+        bool ground = IsGroundStrike(mob, action);
+        bool weapon = ground || action is "anchorThrow" or "launch" or "axe" or "spikes" or "groundSpikes";
         if (!afterWake)
         {
             var order = MovementOrders.GetOrCreateValue(mob);
@@ -227,8 +230,8 @@ public partial class MobsSynchronization
                 Math.Abs(hero.cx - mob.cx) <= 24 && Math.Abs(hero.cy - mob.cy) <= 16)
             {
                 if (packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal))
-                    wait = packet is SpikeStart or GorgerStart ? 900 : 450;
-                if (mob is not OrbLauncher && packet.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal))
+                    wait = packet is SpikeStart or GorgerStart ? 900 : ground && mob is Stomper ? 150 : 450;
+                if (!ground && mob is not OrbLauncher && packet.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal))
                     wait = 220;
             }
             bool teleport = action != "teleportJump" && mob is not Golem && IsHostMovement(mob, action) &&
@@ -238,7 +241,8 @@ public partial class MobsSynchronization
         // A newly visible caster may not have received its first physics
         // tick yet. Vanilla cancels the telegraph on the very next frame
         // without the recent ground contact at the caster's feet.
-        if (packet is SpikeStart or GorgerStart && CanReplayMovement(mob) && CanUpdateCharge(mob) &&
+        if ((packet is SpikeStart or GorgerStart || ground && packet.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal))
+            && CanReplayMovement(mob) && CanUpdateCharge(mob) &&
             ValidSkillOrigin(mob, cue))
             RestoreChargeGround(mob, cue);
         if (mob is dc.en.mob.boss.giant.HandBase fist && IsGiantImpact(packet))

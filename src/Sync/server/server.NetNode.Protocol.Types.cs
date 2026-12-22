@@ -250,12 +250,18 @@ public sealed partial class NetNode
 
     internal enum QueenSource : byte { None, Melee, Ranged, Other, Turret, Pet, Grenade }
 
+    // Only monster-side, on-death crowd control. Never send inventory
+    // affixes or personal rewards such as speed and shields to the host.
+    [Flags]
+    internal enum DeathControl : byte { None = 0, Root = 1, Freeze = 2, Slow = 4 }
+
     // The sender already rolled its weapon. These are just the attacker's
     // contributions to the native damage formula, before target mitigation.
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
         bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
         internal ElementalHit Element { get; init; }
+        internal DeathControl OnDeath { get; init; }
         internal QueenSource QueenAttack { get; init; }
         internal HitContact Contact { get; init; }
         internal int WeaponStrike { get; init; }

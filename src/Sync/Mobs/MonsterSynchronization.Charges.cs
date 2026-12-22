@@ -79,6 +79,8 @@ public partial class MobsSynchronization
                 skill.id?.ToString() is not { } id ||
                 !DefersChargeImpact(mob, id, skill) && !IsPlainCharge(mob, id) ||
                 skill.dynOnChargeComplete is not { } begin) continue;
+            if (mob is Spiker && id == "spikes" || mob is U28_VacuumCleaner && id == "groundSpikes")
+                WatchSpikeCharge(mob, skill);
             skill.dynOnChargeComplete = () =>
             {
                 if (!CanUpdateCharge(mob) || !CanUseAttack(skill, skill.owner, mob)) return;
@@ -181,6 +183,7 @@ public partial class MobsSynchronization
 
     private static void InstallChargeHooks()
     {
+        InstallGroundWindups();
         // Mob.init calls the concrete initSkills before it returns.
         Hook_Mob.init += (orig, mob) =>
         {

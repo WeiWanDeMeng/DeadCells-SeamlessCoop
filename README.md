@@ -4,12 +4,19 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[下载 1.9.15 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.15/SeamlessCoop-1.9.15-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.15/SeamlessCoop-1.9.15-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 1.9.16 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.16/SeamlessCoop-1.9.16-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.16/SeamlessCoop-1.9.16-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 安装与开局
 
-1. 每人安装相同版本的游戏和 MOD，建议启用相同的 DLC。下载上方的完整包，退出游戏后，把整个 `SeamlessCoop` 文件夹解压到 `Dead Cells` 目录。更新时替换旧的 `SeamlessCoop` 文件夹，保留 `save\SeamlessSave`。
-2. 各自登录 Steam，与房主互加好友并启用 Steam 游戏内界面。双击 `Dead Cells\SeamlessCoop\PlayCoop.exe` 启动，首次出现 DCCM 提示时按空格继续。
+**工坊版和 GitHub 完整包可以混用。** 全队使用相同的游戏和 MOD 版本，建议启用相同的 DLC。每人任选一种安装方式，两种都内置 DCCM 35.16.4，无需另订阅框架或替换游戏文件。
+
+| 安装方式 | 首次启动 | 更新 |
+| --- | --- | --- |
+| [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814) | 订阅并等下载完成。在 Steam 库右键《死亡细胞》→ 管理 → 浏览本地文件。从游戏目录向上两级到 `steamapps`，打开 `workshop\content\588650\3861553814\PlayCoop.exe`。首次可选择创建桌面快捷方式。 | Steam 管理下载，更新完成后再启动。 |
+| GitHub 完整包 | 退出游戏，将整个 `SeamlessCoop` 文件夹解压到游戏目录，打开 `Dead Cells\SeamlessCoop\PlayCoop.exe`。 | 退出后完整替换旧的 `SeamlessCoop` 文件夹，保留 `save\SeamlessSave`。 |
+
+1. 各自登录 Steam，与房主互加好友并启用 Steam 游戏内界面。
+2. 通过所选版本的 `PlayCoop.exe` 启动，首次出现 DCCM 提示时按空格继续。直接从 Steam 库启动游戏仍可游玩原版。
 
    **启动后按键时听到系统提示音？** 按一下 `Win` 键打开开始菜单，或按 `Alt+Tab` 切到其他窗口，再切回游戏即可。
 
@@ -22,7 +29,9 @@
 
 首次在房间内选中原版存档所在的栏位时，MOD 会自动导入一份副本。联机进度单独保存在 `save\SeamlessSave`，不回写原版 Steam 云存档。想独自继续积累联机进度，可以从 `PlayCoop.exe` 启动单人游戏。从 Steam 库正常启动则使用原版存档。
 
-Steam 成就默认开启，每人可在「多人游戏」中单独切换。完整替换安装包后，开关恢复默认。每日挑战排行榜保持关闭。
+Steam 成就默认开启，每人可在「多人游戏」中单独切换。工坊版首次启动新版本或手动完整替换安装包后，开关恢复默认。每日挑战排行榜保持关闭。
+
+两种安装方式共用同一套联机存档。工坊版的启动日志位于 `%LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log`，手动安装版位于 `Dead Cells\SeamlessCoop\logs\launch.log`。退出游戏后取消订阅或移除手动安装目录即可卸载，保留 `save\SeamlessSave` 便能继续使用联机进度。
 
 ## 多人玩法
 

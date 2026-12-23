@@ -15,6 +15,10 @@ public partial class MobsSynchronization
     private static readonly List<Mob> PlayingOutros = new();
     private static readonly HashSet<(int, string)> BegunOutros = new();
     private static bool _replayingOutro;
+    private static (TimeKeeper Boss, dc.GameCinematic Scene)? _keeperExit;
+
+    internal static TimeKeeper? KeeperExitingIn(dc.GameCinematic scene) =>
+        _keeperExit is { } exit && WorldSync.SameRuntimeObject(scene, exit.Scene) ? exit.Boss : null;
 
     private static void InstallBossOutros()
     {
@@ -55,19 +59,26 @@ public partial class MobsSynchronization
     private static bool FinishTimeKeeper(TimeKeeper keeper, Func<bool> native)
     {
         if (LobbySession.NetRef is not { IsAlive: true, HasRemote: true } ||
-            keeper._level?.game?.hero is not { destroyed: false } hero || WorldSync.PartyDefeatActive)
+            keeper._level?.game is not { hero: { destroyed: false } hero } game || WorldSync.PartyDefeatActive)
             return native();
 
         // The native escape script uses the nemesis for the teleport, camera and
         // hero reaction. A combat target can be a temporary KingSkin or disappear.
         keeper.nemesisTarget = hero;
-        if (!hero.onDieDone || !WorldSync.IsLocalPlayerDowned()) return native();
-
         // Vanilla otherwise stops after setting isBeaten and permanent immunity,
         // before it creates the scene. A spectator is still in the winning party.
-        hero.onDieDone = false;
-        try { return native(); }
-        finally { if (!hero.destroyed) hero.onDieDone = true; }
+        var previous = game.curCine;
+        bool spectator = hero.onDieDone && WorldSync.IsLocalPlayerDowned();
+        if (spectator) hero.onDieDone = false;
+        bool prevented;
+        try { prevented = native(); }
+        finally { if (spectator && !hero.destroyed) hero.onDieDone = true; }
+        // Both the phase change and escape use the untyped GameCinematic.
+        // Only the escape created by this lethal hit owns the dialogue signal.
+        if (prevented && !keeper.destroyed && keeper.isBeaten && game.curCine is { destroyed: false } scene &&
+            !WorldSync.SameRuntimeObject(previous, scene))
+            _keeperExit = (keeper, scene);
+        return prevented;
     }
 
     private static bool OnFinisher(Mob boss, Func<bool> native, int whipSeat = 0)
@@ -123,6 +134,7 @@ public partial class MobsSynchronization
 
     private static void ClearOutros()
     {
+        _keeperExit = null;
         PlayingOutros.Clear();
         BegunOutros.Clear();
         _servantTransition = null;

@@ -68,7 +68,7 @@ public partial class MobsSynchronization
             WorldSync.IsMainLevelTransitionActive || mob.destroyed || mob.life <= 0 || IsLocalEncounter(mob)) return;
         try
         {
-            if (mob is Eye || mob is Boss { ready: false }) return;
+            if (mob is Eye || mob is Boss { ready: false } || mob is TimeKeeper { isBeaten: true }) return;
             if (mob is HandBase hand && hand.giant is { } giant)
             {
                 FollowGiantFocus(hand, giant);

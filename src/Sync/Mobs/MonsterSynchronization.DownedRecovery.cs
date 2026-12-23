@@ -86,7 +86,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
         private static bool TryRepairHostMobAfterPlayerCombatStateChange(Mob mob)
         {
-            if (mob == null || !IsSyncMob(mob) || !IsMobHostileToPlayers(mob))
+            if (mob == null || mob is dc.en.mob.boss.TimeKeeper { isBeaten: true } ||
+                !IsSyncMob(mob) || !IsMobHostileToPlayers(mob))
                 return false;
 
             try

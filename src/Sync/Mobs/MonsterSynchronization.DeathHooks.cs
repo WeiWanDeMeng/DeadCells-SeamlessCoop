@@ -43,11 +43,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 // Called from the local script's last keyframe, including a delayed dialogue.
                 // A separate host MOBDIE must never run the boss's override a second time.
                 if (self.onDieDone || clientCompletedAuthoritativeBossDeaths.Contains(self)) return;
+                // The local escape can finish before the host accepts the dialogue.
+                // Capture the identity before native onDie removes its registry entry.
+                int keeperId = 0, keeperGeneration = 0;
+                if (self is dc.en.mob.boss.TimeKeeper { isBeaten: true } &&
+                    TryGetCurrentLevelIdentityToken(out keeperGeneration))
+                    TryGetMobSyncId(self, out keeperId);
                 RunWithAuthoritativeClientMobDie(self, () => orig(self));
                 lock (Sync)
                 {
                     clientCompletedAuthoritativeBossDeaths.Add(self);
                     s_clientBossAuthoritativeZeroLifeFrame.Remove(self);
+                    if (keeperId > 0 && keeperGeneration == s_levelIdentityToken && IsCompletedAuthoritativeBossDeath(self))
+                        s_clientMobLifecycle.MarkDead(keeperGeneration, keeperId);
                 }
                 return;
             }

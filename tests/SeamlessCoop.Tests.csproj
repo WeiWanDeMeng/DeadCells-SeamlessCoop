@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../launcher/Installation.cs" Link="Launcher/Installation.cs" />
     <ProjectReference Include="..\src\SeamlessCoop.csproj" />
     <Reference Include="Steamworks.NET" HintPath="../.work/dccm/core/host/Steamworks.NET.dll" />
     <Reference Include="Serilog" HintPath="../.work/dccm/core/host/Serilog.dll" />

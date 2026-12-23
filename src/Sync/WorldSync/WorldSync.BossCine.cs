@@ -1214,10 +1214,12 @@ namespace SeamlessCoop
 
         internal void PrepareTimeKeeperOutro(dc.GameCinematic cine)
         {
-            if (_net is not { IsAlive: true, HasRemote: true } || cine.destroyed ||
+            if (_net is not { IsAlive: true } || cine.destroyed ||
                 IsMainLevelTransitionActive || PartyDefeatActive ||
                 dc.pr.Game.Class.ME is not { } game || !SameRuntimeObject(game.curCine, cine) ||
-                game.curLevel?.boss is not TimeKeeper { isBeaten: true, life: 1, destroyed: false } boss ||
+                Mobs.MobsSynchronization.MobsSynchronization.KeeperExitingIn(cine) is not
+                    { destroyed: false, isBeaten: true, onDieDone: false, life: 1 } boss ||
+                !SameRuntimeObject(game.curLevel, boss._level) ||
                 game.hero is not { destroyed: false, spr: not null } hero) return;
 
             // Even late in the outro the native queue reads nemesisTarget.spr
@@ -1225,10 +1227,11 @@ namespace SeamlessCoop
             // immediately before the queued callbacks run on this peer.
             if (!SameRuntimeObject(boss.nemesisTarget, hero)) boss.nemesisTarget = hero;
 
-            // Only advance the single dialogue wait for a spectator or locked
-            // controller. The phase change uses the same cinematic class.
-            if (game.paused || (!_localFakeDead && game.controller is { manualLock: false, parent.isLocked: false }) ||
-                cine.framesToSec(cine.ftime) < 8 || cine.cm?.curQueue is not { length: > 0 } queue) return;
+            // Even a live, unlocked client can miss the dialogue input. Use the
+            // cinematic clock (pause-safe), then let vanilla play the escape,
+            // call kill and pay out the victory. Never skip a timed queue step.
+            if (game.paused || cine.framesToSec(cine.ftime) < 8 ||
+                cine.cm?.curQueue is not { length: > 0 } queue) return;
             var head = queue.getDyn(0);
             var step = head as Hashlink.Virtuals.virtual_f_s_t_ ??
                 (head as HaxeDynObj)?.ToVirtual<Hashlink.Virtuals.virtual_f_s_t_>();

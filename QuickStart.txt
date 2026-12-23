@@ -1,13 +1,18 @@
-《死亡细胞》无缝联机 1.9.15
+《死亡细胞》无缝联机 1.9.16
 仅支持 Steam 版《死亡细胞》（Windows 64 位）  ·  build 23762174  ·  2 至 6 人好友房
 
 安装
-房主和队友请使用同一份 1.9.15 完整包。
+房主和队友都请使用 1.9.16，可任选创意工坊或 GitHub 版，两种安装方式可以互联。
 所有玩家各自安装相同版本的《死亡细胞》，建议启用相同的 DLC。
-解压后，将整个 SeamlessCoop 文件夹放到 Dead Cells 目录中。
-正确位置为 Dead Cells\SeamlessCoop\PlayCoop.exe。
+两种版本均自带 DCCM 35.16.4，无需另外订阅框架，也无需替换游戏文件。
+工坊版订阅 https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814 后，等 Steam 下载完成。
+在 Steam 库右键《死亡细胞》→ 管理 → 浏览本地文件，向上两级到 steamapps 目录。
+打开 workshop\content\588650\3861553814\PlayCoop.exe，首次可选择创建桌面快捷方式。
+手动安装版解压后，将整个 SeamlessCoop 文件夹放到 Dead Cells 目录中。
+手动安装版启动位置为 Dead Cells\SeamlessCoop\PlayCoop.exe。
 每人使用不同的 Steam 账号，与房主互加好友，在线登录并启用游戏内 Steam 界面。
-更新时请先退出游戏，替换整个 SeamlessCoop 文件夹。保留游戏目录下的 save\SeamlessSave 联机存档。
+更新时请先退出游戏。工坊版由 Steam 更新，手动版替换整个 SeamlessCoop 文件夹。
+保留游戏目录下的 save\SeamlessSave 联机存档，两个版本共用此目录。
 怪物和 BOSS 召唤的援军由房主统一生成和结算，所有队友都可以攻击。
 商店拟态怪、节日礼盒和直播宝箱触发的个人战斗由触发者自己处理，队友不参与这场战斗。
 
@@ -95,8 +100,9 @@
 
 排查与移除
 收不到邀请时，先确认所有玩家已使用启动器进入主菜单，再尝试好友列表或房间号。
-检查所有玩家的游戏版本和联机包版本是否相同。启动日志在 SeamlessCoop\logs\launch.log。
+检查所有玩家的游戏版本和联机包版本是否相同。手动安装版启动日志在 SeamlessCoop\logs\launch.log。
+工坊版启动日志在 %LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log。
 多人卡顿或换图一直等待时，请记下时间，保留房主和有问题的队友在 logs 中对应的 log_日期-时间.log。
 日志可能含 Steam 昵称和房间号，对外提供前请隐去个人信息。
-从 Steam 库正常启动可玩原版。移除 MOD 时退出游戏并删除 SeamlessCoop 安装文件夹即可。
+从 Steam 库正常启动可玩原版。移除 MOD 时请先退出游戏，工坊版取消订阅，手动版删除 SeamlessCoop 安装文件夹。
 给好友分发时请使用原始压缩包，以免一同复制使用后生成的日志和配置。

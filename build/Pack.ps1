@@ -33,7 +33,7 @@ function Copy-PackageFiles([string]$From, [string]$Into, [string[]]$Include) {
         $files | Copy-Item -Destination $target
     }
 }
-Copy-PackageFiles '.work/launcher' '.' @('PlayCoop.exe','PlayCoop.dll','PlayCoop.*json')
+Copy-PackageFiles '.work/launcher' '.' @('PlayCoop.exe','PlayCoop.dll','PlayCoop.*json','Steamworks.NET.dll')
 Copy-PackageFiles $dccm '.' @('ModCoreVersion.txt')
 Copy-PackageFiles "$dccm/core/host" 'core/host' @('*.dll','*.json','res.pak')
 Copy-PackageFiles "$dccm/core/native/win-x64" 'core/native/win-x64' @('*.dll','*.hdll','nativemembers.json')
@@ -51,6 +51,8 @@ if (Test-Path -LiteralPath 'QuickStart.txt') { Copy-PackageFiles '.' '.' @('Quic
 
 $out = (New-Item -ItemType Directory -Path $Output -Force).FullName
 $modInfo = Get-Content -Encoding UTF8 -Raw -LiteralPath "$pack/mods/SeamlessCoop/modinfo.json" | ConvertFrom-Json
+if ([Reflection.AssemblyName]::GetAssemblyName("$pack/PlayCoop.dll").Version.ToString(3) -ne $modInfo.version -or
+    $modInfo.dccmversion -ne $version) { throw 'Inconsistent launcher, mod or DCCM versions' }
 $achievements = Get-Content -LiteralPath "$pack/config/SteamAchievements.json" -Encoding UTF8 -Raw | ConvertFrom-Json
 if ($achievements.enabled -isnot [bool] -or !$achievements.enabled) { throw 'Full package must default to Steam achievements enabled' }
 $zip = Join-Path $out "SeamlessCoop-$($modInfo.version)-win-x64.zip"

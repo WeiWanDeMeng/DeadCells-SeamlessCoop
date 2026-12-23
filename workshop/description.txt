@@ -1,0 +1,38 @@
+[h1]无缝联机 · 2–6 人 Steam 好友合作[/h1]
+和朋友从被囚者的牢房出发。可以分头探索、为队友留下装备和食物，也可以一起挑战 BOSS。每个人带上自己的存档，符文和武器解锁进度可以不同。
+
+[b]仅支持 Windows 64 位 Steam 版《死亡细胞》，游戏 build 23762174，MOD {version}。[/b]
+已内置 DCCM 35.16.4 和运行时。只需订阅本物品，无需另装框架或替换游戏文件。请通过 PlayCoop.exe 进入联机版，从 Steam 库直接启动仍是原版。
+
+[h2]首次启动[/h2]
+[olist]
+[*]订阅后等 Steam 下载完成。在库中右键《死亡细胞》，选择「管理」→「浏览本地文件」。
+[*]从 Dead Cells 文件夹向上两级到 steamapps，打开 [b]workshop\content\588650\3861553814[/b]。
+[*]双击 [b]PlayCoop.exe[/b]，可按提示创建桌面快捷方式。首次生成缓存需要一点时间，出现 DCCM 提示时按空格继续。
+[*]所有玩家登录各自的 Steam 账号，启用游戏内界面并与房主互加好友。房主在「多人游戏」中创建好友房间，队友在联机版主菜单接受邀请，或使用房间号加入。全员选好存档并准备后，由房主开始。
+[/olist]
+同版本 GitHub 完整包和工坊版可以混合组队。建议大家安装相同的 DLC。每次组队从第一关开新局，开局后无法中途加入。
+
+[h2]合作玩法[/h2]
+[list]
+[*]队友倒地后，可消耗一次血瓶救援。存活队友进入下一关，也能带上并复活倒地队友。
+[*]装备图纸共享，细胞投资与永久解锁各自保存。自定模式下各自设置装备池，房主选择世界规则。
+[*]房主可分别设置每增加一名队友时普通怪物和 BOSS 的额外生命值，范围为原版生命值的 0% 到 200%。
+[/list]
+首次使用对应栏位会导入原版存档副本。联机进度保存在游戏目录的 [b]save\SeamlessSave[/b]，不回写原版云存档。更换安装渠道或卸载前请保留该目录。Steam 成就默认开启，可单独关闭。每日挑战排行榜关闭。
+
+[b]启动后按键有系统提示音？[/b] 按 Win 或 Alt+Tab 让游戏窗口失焦，再切换回来。
+启动日志位于 %LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log。
+[url=https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop]源代码、详细说明与问题反馈[/url]
+
+[h1]Seamless Co-op for 2–6 Steam friends[/h1]
+[b]Windows x64, Steam build 23762174, mod {version}.[/b] The package includes DCCM 35.16.4 and the runtime. Subscribe to this item alone. Keep your original game files intact.
+
+[olist]
+[*]Wait for the download to finish. In your Steam Library, right-click Dead Cells and select Manage → Browse local files.
+[*]Go up two folders to steamapps. Open [b]workshop\content\588650\3861553814\PlayCoop.exe[/b]. You can create a desktop shortcut on first launch. Press Space at the initial DCCM prompt. Launching from the Steam Library still starts the original game.
+[*]Enable Steam Overlay. The host creates a friends lobby from the multiplayer menu. Friends join from the modded main menu by invitation or room code. Select a slot and ready up before the host starts the run.
+[/olist]
+Use the same game and mod version across the party. Workshop and GitHub players can play together. Each session starts a fresh run. Co-op progress stays in [b]save\SeamlessSave[/b], separate from vanilla saves. Keep this folder when changing installation methods.
+
+Unofficial community mod. Requires a separately installed copy of Dead Cells. Game and trademarks belong to their respective owners.

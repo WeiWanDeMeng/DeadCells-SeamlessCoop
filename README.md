@@ -1,6 +1,8 @@
 # 死亡细胞 · 无缝联机
 
-和 Steam 好友组成 **2–6 人**的小队，带上各自的存档，从囚者的牢房一起出发。你们可以在同一关里分头找图纸、替队友挑装备，再到出口会合。
+**简体中文** · [English](#dead-cells--seamless-co-op)　｜　[安装与开局](#安装与开局) · [多人玩法](#多人玩法) · [从源码构建](#从源码构建) · [来源与许可](#来源与许可)
+
+和 Steam 好友组成 **2–6 人**的小队，带上各自的存档，从被囚者的牢房一起出发。你们可以在同一关里分头找图纸、替队友挑装备，再到出口会合。
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
@@ -20,8 +22,8 @@
 
    **启动后按键时听到系统提示音？** 按一下 `Win` 键打开开始菜单，或按 `Alt+Tab` 切到其他窗口，再切回游戏即可。
 
-3. 房主在「多人游戏」中选择「创建好友房间」，邀请 Steam 好友。队友在联机版主菜单接受邀请，也可以用房间号加入。
-4. 房主可以在房间里调整[敌人血量](#房主如何调整敌人血量)。所有人选好存档并点「准备」后，房主点「开始合作」开普通局，或按[联机自定模式](#联机自定模式)的步骤开自定局。
+3. 房主在「多人游戏」中选择「创建好友房间」，邀请 Steam 好友。队友在联机版主菜单接受邀请。若用房间号加入，房主点「复制房间号」并发给队友。队友复制后点「多人游戏」→「加入好友」→「从剪贴板加入」。
+4. 房主可以在房间里调整[敌人血量](#房主如何调整敌人血量)。每个人在「选择存档」中选好栏位。全员点「准备」后，房主点「开始合作」开普通局，或按[联机自定模式](#联机自定模式)的步骤开自定局。
 
 **每次组队都从第一关开新局。** 开局后房间锁定，暂不支持中途加入或跨会话续玩同一局。
 
@@ -137,6 +139,8 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 
 等待救援时可以观战。击败最终 BOSS 后，倒地队友也会起身参与结局。跳过结局和手动重开都需要全员同意，倒地的玩家也有一票。
 
+### 剧情演出与结局
+
 国王之手的入场、王后的入场对白和遗言、收藏家的特殊对话会认出每位玩家当时的身份。穿国王、白王装束或本局已附身国王的玩家，可以和穿普通装束的队友看到不同的演出。王后会分别记住你以国王和普通身份与她见过面。
 
 德古拉会认出阿鲁卡多、里希特等特定装束。每个人单独记录看过的入场演出，能否跳过取决于自己是否看过对应版本。先看完入场的人可以走动，等队友看完或跳过再一起开战。
@@ -208,3 +212,220 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 - 本项目新增代码采用 [MIT 许可证](LICENSE)。
 - [同步模块](src/Sync)、部分测试和翻译资源改编自 [DeadCellsMultiplayerMod](https://github.com/vaiserYT/DeadCellsMultiplayerMod/tree/10d895ba389368f57e496b0b6ec7a9c06dd91984)，保留[上游 MIT 许可和版权声明](licenses/Sync-MIT.txt)。
 - MOD 使用 [Dead Cells Core Modding](https://github.com/dead-cells-core-modding/core/releases/tag/v35.16.4) 加载。其他组件见[第三方来源和许可](licenses/Sources.txt)。
+
+---
+
+# Dead Cells · Seamless Co-op
+
+[简体中文](#死亡细胞--无缝联机) · **English**　｜　[Getting started](#getting-started) · [Playing together](#playing-together) · [Building from source](#building-from-source) · [Credits and licenses](#credits-and-licenses)
+
+Team up with Steam friends in a party of **2–6 players**. Bring your own saves and set out together from the Prisoners' Quarters. Split up to hunt for blueprints, keep an eye out for gear your friends could use, then meet at the exit.
+
+**This mod supports only the Steam version of Dead Cells on Windows x64.** The supported game build is `23762174`.
+
+**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 1.9.16 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.16/SeamlessCoop-1.9.16-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.16/SeamlessCoop-1.9.16-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
+
+## Getting started
+
+**Workshop and GitHub players can play together.** Everyone needs the same game and mod versions. We recommend enabling the same DLC. Each player can choose either installation method. Both include DCCM 35.16.4. There's no need to subscribe to a separate framework or replace any game files.
+
+| Installation | First launch | Updates |
+| --- | --- | --- |
+| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814) | Subscribe and wait for Steam to finish downloading. In your Steam Library, right-click Dead Cells and choose **Manage → Browse local files**. Go up two folders to `steamapps`, then run `workshop\content\588650\3861553814\PlayCoop.exe`. You can create a desktop shortcut on first launch. | Steam handles updates. Wait for the download to finish before launching. |
+| GitHub full package | Close the game. Extract the entire `SeamlessCoop` folder into the game directory, then run `Dead Cells\SeamlessCoop\PlayCoop.exe`. | Close the game and replace the entire old `SeamlessCoop` folder. Keep `save\SeamlessSave`. |
+
+1. Sign in to your own Steam account, add the host as a friend and enable the Steam Overlay.
+2. Run `PlayCoop.exe` from your chosen installation. Press Space at the first DCCM prompt. Launching directly from your Steam Library still starts the original game.
+
+   **Hearing a system beep when you press a key?** Press `Win` to open the Start menu or `Alt+Tab` to switch to another window, then switch back to the game.
+
+3. The host opens **Multiplayer (多人游戏)**, selects **Create a friends lobby (创建好友房间)** and invites Steam friends. Accept the invitation from the modded main menu. To join by code instead, have the host select **Copy room code (复制房间号)** and send it to you. Copy the code, then select **Multiplayer (多人游戏) → Join friends (加入好友) → Join from clipboard (从剪贴板加入)**.
+4. The host can adjust [enemy health](#adjusting-enemy-health) in the lobby. Once everyone has chosen a slot under **Select save (选择存档)** and clicked **Ready (准备)**, the host can select **Start co-op (开始合作)** for a normal run or follow the [co-op Custom Mode instructions](#co-op-custom-mode).
+
+**Every session starts a new run in the first biome.** The lobby locks when the run starts. Players can't join mid-run or resume that run in another session.
+
+### Saves and achievements
+
+The first time you select a slot in the lobby, the mod imports a copy of the original save in that slot. It stores co-op progress separately in `save\SeamlessSave` and leaves your original Steam Cloud saves untouched. To keep making progress on a co-op save by yourself, launch through `PlayCoop.exe` and play solo. Launching from your Steam Library uses your original saves.
+
+Steam achievements are on by default. Each player can toggle them independently under **Multiplayer (多人游戏)**. The setting returns to **On** when you first launch a new Workshop version or replace the full package manually. Daily Challenge leaderboards stay disabled.
+
+Both installation methods use the same co-op saves. The Workshop launch log is at `%LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log`. For a manual installation, check `Dead Cells\SeamlessCoop\logs\launch.log`. To uninstall, close the game, then unsubscribe or remove the manual installation folder. Keep `save\SeamlessSave` to use your co-op progress again.
+
+## Playing together
+
+### Who should host if your progress differs?
+
+To help a friend earn a rune, **let the player who needs it host**. To explore a later route, **let someone who has opened it host**. The host's world determines the map, difficulty and story branches that depend on world progress. Everyone keeps their own co-op save. Joining a lobby doesn't copy past unlocks to teammates.
+
+The game checks each ability separately. Two players can have the same number of Boss Stem Cells and still differ in whether they can climb walls with the Spider Rune.
+
+| Party | During the run | Back in your own world |
+| --- | --- | --- |
+| A guest joins a more advanced host. Only the host can climb. | The guest can borrow the Spider Rune and climb alongside the host. | If the guest only borrowed the rune, they lose the ability to climb when they leave. |
+| A guest joins a less advanced host. Only the guest can climb. | The guest can still climb. The host can't borrow the guest's rune. | The guest keeps the ability. If the party helps the host earn the Spider Rune during this run, the host keeps it too. |
+| Both players have the same progress. | If both have the rune, both can climb. If neither has it, you can go find it together. | You keep any rune you already had. If both of you needed it, one pickup unlocks it permanently for both. |
+
+**Borrowing a rune lasts for the current run and doesn't trigger its Steam achievement.** You can still unlock a borrowed rune permanently if you earn it during the run. If the event that awards it is gone from the host's world, have the player who needs the rune host the next run.
+
+- **Six runes can be borrowed.** These are the Vine Rune, Teleportation Rune (rub the teleportation stones), Ram Rune (break floors), Spider Rune (climb walls), Homunculus Rune (detach your head) and Explorer's Rune (reveal the map).
+- **Temporary access** covers the Castle's Outskirts drawbridge, the Giant's door in the Prisoners' Quarters, the Cavern entrance in the Graveyard, the door that takes the Shipwreck Key, the dock teleporters and the entrance to Richter Mode. Using a route the host already opened gives you temporary access. If you unlock a route together during the run, everyone keeps it.
+- **Random gear comes from your own pool of unlocked items.** A guest who has progressed further can still find their own unlocks in a less advanced host's world. If the host doesn't have starting weapon sets in the Prisoners' Quarters, everyone can choose from the regular starting weapons.
+
+### How do you enter the Undying Shores and unlock the door permanently?
+
+**Everyone can enter if the host has already unlocked the door or someone solves the puzzle during this run.** To unlock the entrance permanently on your own co-op save, wear the **Cultist Outfit**, reach the door alive and solve the puzzle yourself. Hosts and guests can each solve it, even if a teammate has already opened the door.
+
+| Situation | How to enter this run | Who keeps the unlock? |
+| --- | --- | --- |
+| You're a guest who has unlocked the door, but the host hasn't. | Reach the door alive and vote in any outfit. Living teammates who haven't unlocked it still need someone to solve the puzzle this run. | You keep your unlock. Others don't inherit it. |
+| Neither of you has unlocked the door. Both arrive in the Cultist Outfit. | Take turns solving the puzzle, then each cast a vote. | Both of you. |
+| Neither of you has unlocked it. Only one wears the Cultist Outfit. | Once the player in the outfit solves the puzzle, the other can also vote at the door. Either player can host. | Only the player who solved the puzzle. |
+| The host has unlocked it, but you haven't. | You can vote immediately in a regular outfit. Arrive in the Cultist Outfit to trigger your own puzzle. | You gain the permanent unlock only if you solve it yourself. |
+| You go down before reaching the door. | When all survivors vote to enter, you go through with them and revive. The same applies to a downed host. | Being carried through grants no new unlock, even in the Cultist Outfit. |
+
+Every living player must confirm at the entrance. If you see a message saying you can't enter, that interaction doesn't count as a vote. Interact again after a teammate solves the puzzle. If the only survivor is a guest who has unlocked the door, their vote alone can bring all downed teammates through.
+
+### How do you earn Boss Stem Cells?
+
+**How many you own** depends on your co-op save. **How many are active** depends on the difficulty the host chose for this run. For example, if you join a five-cell (5 BC) run with zero Boss Stem Cells, you still own zero when you enter the lobby.
+
+#### The first four cells are shared by number as you earn them
+
+In a regular run, you can earn the first four cells by defeating **the Hand of the King, the Queen or Dracula's final form**. The game checks each cell against the current difficulty and the cells you already own.
+
+| Active cells | Cells that meet the difficulty requirement |
+| --- | --- |
+| 0 | 1st |
+| 1 | 1st and 2nd |
+| 2 | 1st through 3rd |
+| 3, 4 or 5 | 1st through 4th |
+
+**When someone earns a new cell during the run, teammates missing that same numbered cell unlock it too.** Cells you already have don't count twice. If you meet the requirements for several cells, you can catch up by more than one in a single run.
+
+Here are examples for a party that defeats the Hand of the King and picks up the drop. Assume everyone meets the base game's reward conditions.
+
+| Party | Difficulty | What can you earn? |
+| --- | --- | --- |
+| Guest owns 0, host owns 5 | 5 BC | The guest can earn up to the first four cells. The host keeps all five. |
+| Guest owns 4, host owns 0 | 0 BC | The host can earn the first cell. The guest keeps all four. |
+| Both own the first 2 | 2 BC | Both can earn the third cell. |
+| Both own the first 2 | 1 BC | Both already own the two eligible cells, so each stays at two. |
+
+#### The fifth cell depends on individual eligibility when the Giant falls
+
+The host's world determines which defeat scene the party sees. To receive the fifth cell, **you must already own the first four, still need the fifth and defeat the Giant at 4 or 5 BC**. Anyone can land the final blow. The base game's restrictions still apply. This reward is disabled with an Aspect equipped and in training, Boss Rush and scoring modes.
+
+| Cells you own before the fight | Difficulty | Cells you own after defeating the Giant |
+| --- | --- | --- |
+| 0 | 5 BC | 0 |
+| First 3 | 4 BC | 3 |
+| First 4 | 3 BC | 4 |
+| First 4 | 4 or 5 BC | 5 |
+| All 5 | 4 or 5 BC | 5 |
+
+If the host already has the fifth cell, the party may see the usual defeat scene. Eligible teammates still get a fifth cell next to their own character. Even if everyone sees the Giant hand over a cell, only eligible players can collect it. The fifth cell is saved only for the player who receives it.
+
+**What if you beat the Giant before collecting the first four?** Suppose you join a 5 BC run with zero cells, defeat the Giant and later earn the first four from the Hand of the King. You won't receive the fifth retroactively. Bring those four cells into a future run and defeat the Giant again at 4 or 5 BC.
+
+### Which progress is shared and which is personal?
+
+| Progress | How it works in co-op |
+| --- | --- |
+| Story and endings | Major story events you complete together are recorded in each player's save. For example, a player with zero cells who helps defeat the Collector gets that story progress too. The Collector doesn't drop a Boss Stem Cell. |
+| Clears and rewards | Clears and win streaks are tracked separately. Rewards that require a particular outfit or another personal condition depend on each player's own state. |
+| Gear blueprints | When one player picks up a blueprint, the whole party carries it. Once delivered, everyone can invest cells at the Collector. If the party wipes before delivery, everyone loses the blueprint. |
+| The Collector | You decide how to spend your cells. Each player's investment is saved separately. You permanently unlock an item when you finish paying for it. |
+| Legendary Forge | The `+`, `++` and `S` tiers each track the cells you put in. Even if you leave mid-run or switch hosts, choose the same co-op save to keep investing where you left off. The current difficulty still sets the investment cap. |
+| Exploration and combat records | Biomes visited, routes discovered, kill counts and Boss Rush unlocks are tracked per player. |
+
+### Passing gear and supplies to friends
+
+Chests, shops and enemy drops roll random gear separately for each player. Once you **swap out or drop a piece of gear**, teammates in the same biome can pick it up. There's only one copy of each item you drop.
+
+If you find a bow that suits a friend's build, pick it up first, then swap it out or drop it from your backpack. The bow keeps its level and affixes. Your friend can use it for this run even if they haven't permanently unlocked it.
+
+**Dropped food and flask refills** can go straight to a teammate. Everyone's original drops are preserved. If an enemy would drop one piece of food for each of three players, all three pieces appear on the ground. Split them up or leave all three for one friend. Each piece can be used or recycled once. The player who uses or recycles it gets the effect. Food retains properties such as infection or curses.
+
+Supplies bought in a shop belong to the buyer. After you defeat a Mimic, the item you paid for is still yours. You can share the extra drop.
+
+### Revive now or save a flask charge?
+
+- **Revive on the spot.** Stand near your teammate and hold the interact button to spend one charge from your own flask and revive them.
+- **Take the exit together.** If the exit is close, all surviving players can confirm at the same exit. Downed teammates return with half health in the next biome.
+
+You can spectate while waiting for help. Defeating the final boss also brings downed teammates back for the ending. Skipping the ending or manually restarting a run requires everyone's approval. Downed players get a vote too.
+
+### Cutscenes and endings
+
+The Hand of the King's entrance, the Queen's opening dialogue and last words, and the Collector's special dialogue reflect each player's identity at the time. Players wearing the King or White King outfit, or those who have possessed the King during this run, may see different scenes from teammates in regular outfits. The Queen keeps separate records of whether she has met you as the King and in your usual form.
+
+Dracula recognizes specific outfits, including Alucard and Richter. Your save tracks which versions of his entrance you've seen. You can skip a version once you've watched it yourself. If you finish first, you can move around while the others watch or skip their scenes. The fight starts when everyone is ready.
+
+After defeating the Collector, you see the ending for your own identity. Outfit rewards follow the base game's conditions for each player. If you finish first, you wait for the rest of the party to see their endings. Everyone then starts the next run together with the same new seed.
+
+### Adjusting enemy health
+
+Want to clear regular enemies faster while keeping boss fights challenging? Before the run, the host can open **Enemy health (敌人血量)**, lower **Regular enemies and elites (小怪与精英)** and leave **BOSS** at its default. **These settings apply to both normal and custom co-op runs.** Enemy attack power stays the same.
+
+Each field takes a **whole number from 0 to 200**. This is the percentage of the enemy's original single-player health added for each extra player. Set a category to **0%** to keep its original health at any party size.
+
+For example, in a three-player party, set regular enemies and elites to **50%** and leave bosses at **150%**. There are two extra players. An enemy with 100 base HP will have 200 HP, and a boss with 1,000 base HP will have 4,000 HP.
+
+| Enemy type | Default per extra player | 2 players | 3 players | 4 players | 5 players | 6 players |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Regular enemies and elites | +80% | 1.8× | 2.6× | 3.4× | 4.2× | 5× |
+| Bosses | +150% | 2.5× | 4× | 5.5× | 7× | 8.5× |
+
+The settings screen previews total health. Select **Save and return (保存并返回)** so everyone can see both bonuses in the lobby. To go back to the values in the table, select **Restore defaults (恢复默认)** and save.
+
+**What happens when you change hosts?** Each computer saves its own hosting preferences across all co-op save slots. You use your friend's values when joining their lobby. The next time you host, your own saved values return.
+
+### Who do enemies target?
+
+Enemies choose targets based on distance and recent damage dealt to them. The longer a boss chases one player, the easier it becomes for another to draw its attention. Step in to give a wounded friend time to retreat and drink from their flask.
+
+### Co-op Custom Mode
+
+**Each player chooses what gear can drop for them. The host sets the rules for the party.** For example, a host practicing melee can exclude bows while a friend playing a ranged build excludes melee weapons. Both can play at the host's chosen 3 BC difficulty. Everyone in the lobby can use Custom Mode without first earning the Customization Rune.
+
+#### How to start a custom run
+
+1. **Everyone selects a save slot first.** Each co-op slot has its own gear exclusion list. To reuse your previous choices, just select **Ready (准备)**.
+2. **Guests** open **Custom gear pool (自定装备池)** and uncheck any items they don't want to roll. Changes save automatically when you return to the lobby. Opening the gear pool clears your ready status, so select **Ready (准备)** again after making changes.
+3. **The host** must also select **Ready (准备)**. Once everyone is ready, the host selects **Custom co-op (自定合作)**, chooses their own gear and the party's rules in the game's Custom Mode menu, then starts the run from that screen. The host can also configure these settings early. Returning to the lobby saves them. Trying to start before everyone is ready brings up a prompt. Once the party is ready, reopen **Custom co-op (自定合作)** to start.
+
+#### Which settings are personal and which follow the host?
+
+| Setting | How it works |
+| --- | --- |
+| Melee weapons, ranged weapons, shields, deployables, grenades and other skills | The host and each guest filter their own gear. You can exclude items you've unlocked. A slot you haven't customized uses your entire unlocked pool. |
+| Difficulty and resources | The host sets the active Boss Stem Cell count, starting gold, flask capacity, Forge level and related options. Guests can join a higher difficulty while keeping their own number of earned Boss Stem Cells. |
+| Combat and drops | The host sets available mutations, how many you can choose, curse stacks from Cursed Chests, unlimited ammo, colorless gear and affix options for everyone. |
+| Fixed seed | The host can turn this off or enter a value from `1` to `999999`. A fixed seed applies only to the initial run. After a unanimous restart vote or a clear, everyone starts together on a new seed. Other rules and personal exclusion lists carry over. |
+
+**Can you still pick up gear you've excluded if a teammate gives it to you?** Yes. Even if you exclude a particular bow, a teammate may still find it in a chest, in a shop or as an enemy drop. Once they pick it up and swap it out or drop it, you can use it for the run, even if you haven't unlocked it. Delivering its blueprint lets everyone invest. You unlock the bow permanently when you finish paying for it yourself. A blueprint alone doesn't put an item in your random gear pool.
+
+**What if you change hosts, switch slots or play a normal run?** Your personal list is stored locally in `save\SeamlessSave` for each co-op slot. Keep the same slot to reuse the list in another lobby or when you become the host. Changing slots loads that slot's choices. The new host chooses the world rules for the next run. Any rules you previously saved as a host stay on your computer. Co-op settings are saved separately from solo Custom Mode presets.
+
+For a normal run, everyone readies up and the host selects **Start co-op (开始合作)**. Normal runs keep the lobby's enemy health settings and temporarily disable Custom Mode world rules and personal gear exclusions. Select **Custom co-op (自定合作)** again to reuse your saved settings.
+
+## Building from source
+
+On Windows, open PowerShell 7 in the project root and run the following commands.
+
+```powershell
+& ./build/Bootstrap.ps1
+& ./build/Pack.ps1
+& ./.work/dotnet/dotnet.exe test tests -c Release
+```
+
+The [bootstrap script](build/Bootstrap.ps1) downloads and verifies .NET SDK 11.0.101 and DCCM v35.16.4. The [packaging script](build/Pack.ps1) writes the full package and its SHA-256 checksum file to `dist`.
+
+## Credits and licenses
+
+This unofficial, community-made mod requires a separate installation of Dead Cells on Steam. The game and trademarks belong to their respective owners.
+
+- The project's original code is available under the [MIT License](LICENSE).
+- The [synchronization module](src/Sync), some tests and translation resources are adapted from [DeadCellsMultiplayerMod](https://github.com/vaiserYT/DeadCellsMultiplayerMod/tree/10d895ba389368f57e496b0b6ec7a9c06dd91984). The [upstream MIT license and copyright notice](licenses/Sync-MIT.txt) are preserved.
+- The mod loads through [Dead Cells Core Modding](https://github.com/dead-cells-core-modding/core/releases/tag/v35.16.4). See [third-party sources and licenses](licenses/Sources.txt) for the other components.

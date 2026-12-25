@@ -326,6 +326,33 @@ public sealed partial class NetNode
         // _log.Information("[NetNode] Sent boss rune {BossRune}", bossRune);
     }
 
+    private AssistRules _assist = AssistRules.Default;
+    internal AssistRules Assist => Volatile.Read(ref _assist);
+    internal string AssistLine => RunLaunchWireCodec.BuildAssistLine(Assist);
+
+    internal void PublishAssist(AssistRules rules)
+    {
+        if (!IsHost || _disposed || !rules.Valid) return;
+        var previous = Assist;
+        var next = rules with { Revision = previous.Revision + 1 };
+        Volatile.Write(ref _assist, next);
+        if (HasAnyConnection()) SendRaw(RunLaunchWireCodec.BuildAssistLine(next));
+    }
+
+    // The initial room message, the launch snapshot, and live updates
+    // can arrive in any order. Only publish data here, never touch the VM.
+    internal void ReceiveAssist(AssistRules rules)
+    {
+        if (_role != NetRole.Client || _disposed || !rules.Valid) return;
+        while (true)
+        {
+            var current = Assist;
+            if (rules.Revision <= current.Revision) return;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _assist, rules, current), current)) break;
+        }
+        LobbySession.RequestLobbyMenuRefresh();
+    }
+
     // One immutable pair per connection. Joining another player's room never
     // touches the host preferences stored on this machine.
     private EnemyHealthRules _enemyHealth = EnemyHealthRules.Default;

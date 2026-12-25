@@ -53,6 +53,8 @@ public sealed class LaunchProtocolReplayTests
             Assert.True(RunLaunchCoordinator.TryAcceptRemoteDescriptor(run, out var ack, out _), ack.Error);
             var changed = run with { EnemyHealth = new EnemyHealthRules(80, 150, 1) };
             Assert.False(RunLaunchCoordinator.TryAcceptRemoteDescriptor(changed, out _, out _));
+            var changedAssist = run with { Assist = run.Assist with { EnemyHealth = .5, Revision = 1 } };
+            Assert.False(RunLaunchCoordinator.TryAcceptRemoteDescriptor(changedAssist, out _, out _));
             Assert.True(RunLaunchCoordinator.TryAcceptRemoteDescriptor(run, out _, out var fresh));
             Assert.False(fresh);
         }
@@ -65,8 +67,13 @@ public sealed class LaunchProtocolReplayTests
     [Fact]
     public void CommitLine_RoundTripsDescriptor()
     {
-        var descriptor = CreateDescriptor() with { EnemyHealth = new EnemyHealthRules(0, 200, 3) };
+        var descriptor = CreateDescriptor() with
+        {
+            EnemyHealth = new EnemyHealthRules(0, 200, 3),
+            Assist = new AssistRules(true, true, false, true, false, true, true, .525, .75, .4, 2)
+        };
         Assert.False((descriptor with { EnemyHealth = new EnemyHealthRules(0, 201, 3) }).TryValidate(out _));
+        Assert.False((descriptor with { Assist = descriptor.Assist with { EnemyDamage = double.NaN } }).TryValidate(out _));
 
         var line = RunLaunchWireCodec.BuildCommitLine(descriptor);
         Assert.StartsWith("RUNCOMMIT|", line, StringComparison.Ordinal);
@@ -75,6 +82,19 @@ public sealed class LaunchProtocolReplayTests
             error);
         Assert.NotNull(decoded);
         Assert.Equal(descriptor, decoded);
+    }
+
+    [Fact]
+    public void AssistRoomUpdatesRequireValidNativeValuesAndARevision()
+    {
+        var rules = new AssistRules(true, true, true, false, true, false, true, .2, 1, .6, 4);
+        static string Payload(AssistRules r) => RunLaunchWireCodec.BuildAssistLine(r)["ASSIST|".Length..];
+        Assert.True(RunLaunchWireCodec.TryDecodeAssist(Payload(rules), out var copy));
+        Assert.Equal(rules, copy);
+        Assert.False(RunLaunchWireCodec.TryDecodeAssist(Payload(rules with { Revision = 0 }), out _));
+        Assert.False(RunLaunchWireCodec.TryDecodeAssist(Payload(rules with { EnemyHealth = .19 }), out _));
+        Assert.False(RunLaunchWireCodec.TryDecodeAssist(Payload(rules with { TrapDamage = 1.1 }), out _));
+        Assert.False(RunLaunchWireCodec.TryDecodeAssist("invalid", out _));
     }
 
     [Fact]

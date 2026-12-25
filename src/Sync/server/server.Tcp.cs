@@ -258,6 +258,8 @@ public sealed partial class NetNode
 
                     if (EnemyHealth is { Revision: > 0 } health)
                         await SendLineToClientSafe(connection, $"HPMULT|{health.Payload}\n").ConfigureAwait(false);
+                    if (Assist.Revision > 0)
+                        await SendLineToClientSafe(connection, AssistLine + "\n").ConfigureAwait(false);
 
                     if (!string.IsNullOrWhiteSpace(cachedRunReadyPayload))
                         await SendLineToClientSafe(connection, $"{RunLaunchWireCodec.ReadyTag}|{cachedRunReadyPayload}\n").ConfigureAwait(false);

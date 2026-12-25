@@ -120,7 +120,7 @@ internal static class KingWeaponHooks
         };
         Hook_Hero.onFatalFallDamage += (orig, hero) =>
         {
-            if (IsBorrowedHero(hero)) return;
+            if (IsBorrowedHero(hero) || WorldSync.IsEntityDownedForCombat(hero)) return;
             orig(hero);
             FatalFallRecovery.AfterDamage(hero);
         };

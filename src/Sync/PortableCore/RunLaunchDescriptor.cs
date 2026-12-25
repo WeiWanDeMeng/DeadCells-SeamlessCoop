@@ -46,6 +46,7 @@ internal sealed record RunLaunchDescriptor(
     string TargetArena) // real: concrete entry arena id
 {
     public EnemyHealthRules EnemyHealth { get; init; } = EnemyHealthRules.Default;
+    public AssistRules Assist { get; init; } = AssistRules.Default;
 
     public bool TryValidate(out string error)
     {
@@ -72,6 +73,8 @@ internal sealed record RunLaunchDescriptor(
             return Fail("Difficulty cannot be negative.", out error);
         if (EnemyHealth is not { Valid: true })
             return Fail("Invalid enemy health rules.", out error);
+        if (Assist is not { Valid: true })
+            return Fail("Invalid assist mode rules.", out error);
         if (BossCells < 0)
             return Fail("BossCells cannot be negative.", out error);
         if (SaveSlot < 0)

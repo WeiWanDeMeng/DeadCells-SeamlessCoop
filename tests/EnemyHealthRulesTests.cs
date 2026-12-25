@@ -7,6 +7,18 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public sealed class EnemyHealthRulesTests
 {
     [Theory]
+    [InlineData(false, 150)]
+    [InlineData(true, 175)]
+    public void AssistChangesTheBasePoolOnceBeforeThePartyBonus(bool boss, int expected)
+    {
+        var assist = AssistRules.Default with { Enabled = true, EnemyHealth = .5 };
+        var bonuses = new EnemyHealthRules(100, 125);
+        var multiplier = BossSyncConstants.GetBaseHpMultiplier(boss, 3, bonuses);
+        Assert.Equal(expected, assist.PreviewPercent(bonuses, boss, 3));
+        Assert.Equal((expected, expected * 2), BossSyncConstants.ScaleLife(100, 50, 100, multiplier));
+    }
+
+    [Theory]
     [InlineData(1, 200, 200, 100, 100)]
     [InlineData(2, 1, 199, 101, 299)]
     [InlineData(3, 0, 200, 100, 500)]

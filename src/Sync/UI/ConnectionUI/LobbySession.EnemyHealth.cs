@@ -36,8 +36,9 @@ internal static partial class LobbySession
             int players = Math.Max(2, 1 + NetNode.ConnectedClientCount);
             UiBegin();
             UiInfo("敌人血量", 0xF7FC65);
-            UiInfo("每多一名玩家，按原版血量增加", 0xABBBD0);
-            UiInfo($"{players} 人时总血量    小怪 {draft.Percent(false, players)}%    BOSS {draft.Percent(true, players)}%", 0x59D5FF);
+            var assist = net.Assist;
+            UiInfo($"辅助模式血量 {100 * assist.EnemyHealth:0.#}%    每多一人按此基数增加", 0xABBBD0);
+            UiInfo($"{players} 人预计血量    小怪 {assist.PreviewPercent(draft, false, players):0.##}%    BOSS {assist.PreviewPercent(draft, true, players):0.##}%", 0x59D5FF);
             UiInfo(error ?? "选择下方数值，输入 0 到 200 的整数", error == null ? 0xABBBD0 : 0xFF9090);
             UiButton($"小怪与精英    +{draft.Regular}%", () => Edit(false), "每多一人，普通怪和精英怪增加的血量");
             UiButton($"BOSS    +{draft.Boss}%", () => Edit(true), "每多一人，BOSS 增加的血量");

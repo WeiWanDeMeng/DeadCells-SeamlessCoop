@@ -1,5 +1,7 @@
 using Bytes = dc.haxe.io.Bytes;
 using ModCore.Utilities;
+using System.Text.Json;
+using SeamlessCoop.KingHead;
 using SaveIO = dc.tool.Hook__File;
 using IO = System.IO.File;
 
@@ -9,6 +11,67 @@ namespace SeamlessCoop;
 // reader once for a vanilla slot, including when its only copy lives in Steam Cloud.
 internal static class LocalSlots
 {
+    // The native slot may not exist yet for someone who has only joined
+    // friends. Keep the two personal choices independent of the saved world.
+    internal readonly record struct Outfit(string Body, string Head)
+    {
+        internal static Outfit Read(dc.User user) => new(
+            user.heroSkin?.ToString() ?? "PrisonerDefault",
+            user.heroHeadSkin?.ToString() ?? "BaseFlame");
+
+        internal bool Valid => Body is { Length: > 0 and <= 128 } && Head is { Length: > 0 and <= 128 } &&
+            dc.Cdb.Class.getSkinInfo(Body.AsHaxeString())?.item?.ToString() == Body &&
+            HeadSkinData.Find(Head) != null;
+
+        internal void Apply(dc.User user)
+        {
+            user.heroSkin = Body.AsHaxeString();
+            user.heroHeadSkin = Head.AsHaxeString();
+        }
+    }
+
+    private static int _outfitSlot = -1;
+    private static Outfit? _outfit;
+
+    internal static string OutfitPath(int slot) =>
+        Path.ChangeExtension(LobbySession.GetMultiplayerSaveLivePath(slot), ".outfit.json");
+
+    internal static Outfit? SelectedOutfit()
+    {
+        if (!LobbySession.ShouldUseMultiplayerSaveStore() || WorldSync.customHeads == null) return null;
+        int slot = LobbySession.ResolveSaveSlotNumber(null);
+        if (_outfitSlot == slot) return _outfit;
+        _outfit = null;
+        _outfitSlot = slot;
+        try
+        {
+            string file = OutfitPath(slot);
+            if (IO.Exists(file) && new FileInfo(file).Length <= 2048)
+            {
+                var look = JsonSerializer.Deserialize<Outfit>(IO.ReadAllBytes(file));
+                if (look.Valid) _outfit = look;
+            }
+        }
+        catch (Exception ex)
+        {
+            WorldSync.Instance?.Logger.Warning(ex, "[Seamless] Could not read outfit for slot {Slot}", slot + 1);
+        }
+        return _outfit;
+    }
+
+    internal static void SaveOutfit(int slot, Outfit look)
+    {
+        _outfitSlot = slot;
+        _outfit = look;
+        Store(OutfitPath(slot), JsonSerializer.SerializeToUtf8Bytes(look));
+    }
+
+    internal static void ClearOutfit(int slot)
+    {
+        if (_outfitSlot == slot) _outfitSlot = -1;
+        IO.Delete(OutfitPath(slot));
+    }
+
     // The title may display a slot before the game's first Save.tryLoad. Materialise
     // the copy now so a new co-op run cannot be the first writer to an existing slot.
     internal static void ImportSelected()
@@ -60,14 +123,21 @@ internal static class LocalSlots
         {
             if (name == null || TrySlot(name.ToString(), out _)) return;
             if (!Resolve(name, out var file, out var source)) { orig(name); return; }
-            if (TrySlot(source, out int slot))
+            bool deletingSlot = TrySlot(source, out int slot);
+            if (deletingSlot)
             {
                 // Do this only on a confirmed game delete, never as the confirmation dialog opens.
                 Store(file + ".empty", []);
+                ClearOutfit(slot);
                 SharedProgress.ClearSlot(slot);
                 MUser.ClearCoopId(slot);
             }
             IO.Delete(file);
+            // SaveChoice.onDelete may only have opened a confirmation. Refresh
+            // the lobby after the actual delete, outside the file callback.
+            if (deletingSlot && slot == LobbySession.ResolveSaveSlotNumber(null))
+                MainThreadPump.EnqueueCriticalMainThreadCoalesced("save:refresh-after-delete",
+                    LobbySession.NotifyMultiplayerSaveSlotChanged);
         };
     }
 

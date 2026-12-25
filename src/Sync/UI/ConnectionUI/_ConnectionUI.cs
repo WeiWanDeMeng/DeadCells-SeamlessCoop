@@ -395,9 +395,13 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                     return;
                 }
 
-                var user = TryResolveLocalUser(out _);
-                if (user != null)
-                    RememberLocalHeroSkinFromUser(user, "saveSlotChanged");
+                // An empty slot has no User. The title screen can still point
+                // to a deleted character or to the previous slot. A guest's
+                // per-slot outfit, if present, takes priority over these defaults.
+                _cachedLocalSkinInfo = null;
+                RememberLocalHeroSkin("PrisonerDefault", "emptySlot");
+                RememberLocalHeroHeadSkin("BaseFlame");
+                _preferCachedLocalHeroSkinForSlot = true;
             }
             catch
             {
@@ -409,6 +413,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
             try
             {
                 InvalidateLocalHeroSkinCacheIfSlotChanged();
+                if (LocalSlots.SelectedOutfit() is { } outfit) return outfit.Body;
 
                 if (_preferCachedLocalHeroSkinForSlot &&
                     _cachedLocalHeroSkinSlot == ResolveCurrentSaveSlot() &&
@@ -659,6 +664,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
             try
             {
                 InvalidateLocalHeroSkinCacheIfSlotChanged();
+                if (LocalSlots.SelectedOutfit() is { } outfit) return outfit.Head;
 
                 if (_preferCachedLocalHeroSkinForSlot &&
                     _cachedLocalHeroSkinSlot == ResolveCurrentSaveSlot() &&

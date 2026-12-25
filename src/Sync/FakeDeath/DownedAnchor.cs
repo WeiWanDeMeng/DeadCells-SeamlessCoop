@@ -35,6 +35,12 @@ internal static class DownedAnchor
         hazard || !Valid(x, y) || (width > 0 && x >= width * MobFoot.Cell) ||
         (height > 0 && y >= height * MobFoot.Cell);
 
+    // lastStablePt names the cell occupied by the hero, not the tile below.
+    // Verify the actual surface in case the platform has since disappeared.
+    internal static bool TryFallReturn<T>(T terrain, int cx, int cy, out MobFoot floor)
+        where T : struct, IMobTerrain =>
+        MobPlacement.Surface(terrain, new MobFoot(cx, cy, .5, 1), out floor);
+
     internal static bool TryAtDeath<T>(T terrain, double x, double y, bool hazard, bool onLift,
         out double landingY) where T : struct, IMobTerrain
     {

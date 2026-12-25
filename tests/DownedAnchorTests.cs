@@ -37,6 +37,17 @@ public sealed class DownedAnchorTests
     }
 
     [Fact]
+    public void FatalFallUsesCurrentPlatformHeightAndRejectsRemovedOrBlockedGround()
+    {
+        Assert.True(DownedAnchor.TryFallReturn(new Grid(50, 1.125), 10, 49, out var floor));
+        Assert.Equal(252, floor.X);
+        Assert.Equal(1203, floor.Y);
+        Assert.False(DownedAnchor.TryFallReturn(new Grid(60), 10, 49, out _));
+        Assert.False(DownedAnchor.TryFallReturn(new Grid(50, Blocked: 49), 10, 49, out _));
+        Assert.False(DownedAnchor.TryFallReturn(new Grid(50), -1, 49, out _));
+    }
+
+    [Fact]
     public void LiftRiderIsNotProjectedOntoTheFloorBelowTheDeck()
     {
         Assert.True(DownedAnchor.TryAtDeath(new Grid(50), 247, 1155.8, false, true, out var y));

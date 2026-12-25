@@ -40,9 +40,6 @@ namespace SeamlessCoop
         private static long _nextBossRuneHudRefreshTickMs;
         private const long BossRuneHudRefreshDurationMs = 3000;
         private const long BossRuneHudRefreshIntervalMs = 150;
-        private static bool _origHeroCosmeticsCaptured;
-        private static string? _origHeroSkin;
-        private static string? _origHeroHeadSkin;
         private static NetNode? _lastHeroSkinSyncNet;
         private static string? _lastHeroSkinSyncPayload;
         private static NetNode? _lastHeroHeadSkinSyncNet;
@@ -127,6 +124,12 @@ namespace SeamlessCoop
                 return;
             }
 
+            // Main.getGame reloads User from disk. Guest saves are deliberately
+            // blocked, and even a host may have just changed clothes. Capture
+            // the local selections only when the launch actually goes ahead.
+            if (launch is LaunchMode.NewGame && net is { IsAlive: true })
+                SharedProgress.SaveOutfit(Game.Class.ME?.user);
+            CoopAssist.Tick();
             orig(self, launch, loading, duration);
         }
 
@@ -422,7 +425,7 @@ namespace SeamlessCoop
                     _log?.Warning("[NetMod] Remote boss rune not received yet");
                 }
 
-                CaptureOriginalUserData(self, allowReplaceWhenBetter: true);
+                CaptureOriginalUserData(self);
             }
 
             if (expectedBossRushLaunch)
@@ -645,8 +648,6 @@ namespace SeamlessCoop
                 restored = true;
             }
 
-            ApplyHeroCosmetics(user, _origHeroSkin, _origHeroHeadSkin);
-
             if (clearRemote)
             {
                 _hasRemoteBossRune = false;
@@ -657,9 +658,6 @@ namespace SeamlessCoop
                 }
                 ClearPendingBossRuneReloadState();
                 RestoreLocalSerializerSyncIfCaptured();
-                _origHeroCosmeticsCaptured = false;
-                _origHeroSkin = null;
-                _origHeroHeadSkin = null;
                 _origBossRuneCaptured = false;
                 _origBossRune = 0;
                 _lastHeroSkinSyncNet = null;
@@ -671,18 +669,8 @@ namespace SeamlessCoop
             return restored;
         }
 
-        public static void CaptureOriginalUserData(User user, bool allowReplaceWhenBetter = false)
+        public static void CaptureOriginalUserData(User user)
         {
-            if (user != null &&
-                (!_origHeroCosmeticsCaptured ||
-                 (allowReplaceWhenBetter &&
-                  (string.IsNullOrWhiteSpace(_origHeroSkin) || string.IsNullOrWhiteSpace(_origHeroHeadSkin)))))
-            {
-                _origHeroCosmeticsCaptured = true;
-                _origHeroSkin = CleanSkin(user.heroSkin?.ToString());
-                _origHeroHeadSkin = CleanSkin(user.heroHeadSkin?.ToString());
-            }
-
             if (user != null && !_origBossRuneCaptured)
             {
                 _origBossRuneCaptured = true;
@@ -1722,18 +1710,6 @@ namespace SeamlessCoop
             catch
             {
             }
-        }
-
-        private static void ApplyHeroCosmetics(User? user, string? heroSkin, string? heroHeadSkin)
-        {
-            if (user == null)
-                return;
-
-            if (!string.IsNullOrWhiteSpace(heroSkin))
-                user.heroSkin = heroSkin.AsHaxeString();
-
-            if (!string.IsNullOrWhiteSpace(heroHeadSkin))
-                user.heroHeadSkin = heroHeadSkin.AsHaxeString();
         }
 
         private static int ToInt(object? value)

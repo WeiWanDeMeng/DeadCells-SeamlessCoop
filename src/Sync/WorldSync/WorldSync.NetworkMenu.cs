@@ -57,6 +57,7 @@ namespace SeamlessCoop
             {
                 if (ReferenceEquals(LobbySession.NetRef, node)) LobbySession.NetRef = null;
                 Interlocked.CompareExchange(ref _net, null, node);
+                CoopAssist.Leave(node);
             }
         }
 
@@ -79,6 +80,7 @@ namespace SeamlessCoop
             LobbySession.NetRef = _net;
             _netRole = NetRole.Host;
             _net?.PublishEnemyHealth(LobbySession.LoadHostHealth());
+            CoopAssist.Publish(_net);
             LobbySession.SetRole(_netRole);
             ConnectionUI.NotifyConnectionsChanged();
         }

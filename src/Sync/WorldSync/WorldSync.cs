@@ -474,8 +474,10 @@ namespace SeamlessCoop
             Hook_Boot.onExit += OnBootExit;
             Hook_Game.pause += Hook_Game_pause;
             EndingSync.Install();
+            CoopAssist.Install();
             InstallRestartVote();
             InstallRescuePriority();
+            Hook_Hero.checkContinueMode += Hook_Hero_checkContinueMode;
             Hook_Hero.kill += Hook_Hero_kill;
             Hook_Hero.onDie += Hook_Hero_onDie;
             Hook_Hero.onDamage += Hook_Hero_onDamage;
@@ -818,7 +820,7 @@ namespace SeamlessCoop
             orig(self, v);
             try { _ConnectionUI.RememberLocalHeroSkinFromUser(self, "unserialize"); } catch { }
             if (_netRole == NetRole.Client)
-                GameDataSync.CaptureOriginalUserData(self, allowReplaceWhenBetter: true);
+                GameDataSync.CaptureOriginalUserData(self);
         }
 
         private void Hook_Game_onDispose(Hook_Game.orig_onDispose orig, dc.pr.Game self)
@@ -1344,6 +1346,7 @@ namespace SeamlessCoop
             PumpSteamCallbacksForOverlay();
             MainThreadPump.ProcessMainThreadQueue();
             PlayPopupWindowGuard.Tick();
+            CoopAssist.Tick();
             CheckRemoteKingRenderSafety("frame");
             LobbySession.TickMenu(dt);
             TickPartyDefeat();

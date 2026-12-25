@@ -322,9 +322,19 @@ namespace SeamlessCoop
             var terrain = CurrentTerrain(hero);
             var map = hero._level?.map;
             var reason = "death";
+            // The delayed pit hit can land many cells below the playable area.
+            // Use the platform vanilla chose at the lip of this fall.
+            bool falling = Ghost.FatalFallRecovery.IsFalling(hero);
+            hazard |= falling;
+            if (falling && hero.lastStablePt is { } point &&
+                DownedAnchor.TryFallReturn(terrain, point.cx, point.cy, out var platform))
+            {
+                downedX = platform.X;
+                downedY = platform.Y;
+                reason = "fall-return";
+            }
             // A normal lethal hit owns its location even on the very first frame in a room.
-            // The old ordering preferred history, then another player, before testing this.
-            if (DownedAnchor.TryAtDeath(terrain, deathX, deathY, hazard, IsLiftRider(hero), out var floorY))
+            else if (DownedAnchor.TryAtDeath(terrain, deathX, deathY, hazard, IsLiftRider(hero), out var floorY))
             {
                 downedY = floorY;
                 if (floorY != deathY) reason = "landing";

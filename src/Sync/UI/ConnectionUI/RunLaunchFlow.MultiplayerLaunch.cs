@@ -313,7 +313,14 @@ namespace SeamlessCoop
                 return;
 
             GameDataSync.SendBossRune(user, net);
-            GameDataSync.SendCurrentHeroCosmetics(user, net, force: true);
+            // The title's User can still contain the outfit from the last
+            // native save, before this host played as a guest.
+            if (LocalSlots.SelectedOutfit() is { } look)
+            {
+                net.SendHeroSkin(look.Body);
+                net.SendHeroHeadSkin(look.Head);
+            }
+            else GameDataSync.SendCurrentHeroCosmetics(user, net, force: true);
         }
 
         internal static User? TryResolveContinueUser(TitleScreen? screen)

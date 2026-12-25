@@ -1,9 +1,9 @@
 [h1]无缝联机 · 2–6 人 Steam 好友合作[/h1]
 中文 / English below
-进度不同也能组队。各自选档，从被囚者的牢房出发，分头探路、交换装备，在出口会合，一起打 BOSS。
+各自选档，进度不同也能组队。分头探路、交换装备，在出口会合，一起打 BOSS。
 
 [b]仅限 Steam 版《死亡细胞》 / Windows x64 / build 23762174 / MOD {version}[/b]
-工坊版和 GitHub 版互通。请统一游戏和 MOD 版本，建议 DLC 一致。内置 DCCM 35.16.4 和运行时，无需另订框架或替换文件。
+工坊与 GitHub 版互通。游戏和 MOD 版本须一致，建议 DLC 相同。内置 DCCM 35.16.4 和运行时，无需另订框架。
 
 [h2]启动[/h2]
 Steam 库启动原版。联机请各自运行启动器。
@@ -13,21 +13,21 @@ Steam 库启动原版。联机请各自运行启动器。
 3. 首次可创建桌面快捷方式。等待缓存生成，见 DCCM 提示按空格。
 
 [h2]组队[/h2]
-登录 Steam，加房主为好友，开启游戏内 Steam 界面。
+登录 Steam，加房主好友，开启 Steam 界面。
 1. 房主点「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在联机版主菜单接受。
 2. 也可复制房主发来的房间号，点「多人游戏」→「加入好友」→「从剪贴板加入」。
 3. 全员「选择存档」并「准备」后，房主点「开始合作」。
 每次从第一关开始，无法中途加入，解散后不能续玩。
 
 [h2]存档与成就[/h2]
-首次选档导入原版同栏解锁进度，不带入关卡和装备。两版共用游戏目录下的 save\SeamlessSave，不改原版云存档。换版或卸载请保留该目录。用 PlayCoop.exe 玩单人也能积累联机进度。
+首次选档导入原版同栏解锁进度，不带入关卡和装备。两版共用 save\SeamlessSave，换版或卸载请保留。原版云存档不变。PlayCoop.exe 单人也能推进联机存档。
 
 Steam 成就默认开启，可在「多人游戏」各自关闭，工坊更新后恢复开启。每日挑战排行榜关闭。
 
 [h2]谁开房？[/h2]
-地图、难度和剧情分支随房主，共同主线进度各自保存。想补符文，让缺符文的人开房。想探路，让已开通的人开房。
+地图、难度和剧情随房主，主线进度各自保存。补符文让缺的人开房，探路让已开通的人开房。
 [list]
-[*]仅房主有蜘蛛符文，队友本局可借用爬墙。借用不解锁符文或成就，本局拿到仍能永久保留。
+[*]仅房主有蜘蛛符文，队友本局可借用。借用不解锁符文或成就，本局取得可保留。
 [*]仅队友有，房主无法借用。
 [*]都没有，一人取得，两人永久解锁。
 [/list]
@@ -35,7 +35,7 @@ Steam 成就默认开启，可在「多人游戏」各自关闭，工坊更新�
 
 [h2]掉落与进度[/h2]
 [list]
-[*]宝箱、商店和怪物按个人解锁池出装备。捡起弓再换下或从背包丢出，同房间队友可拾取，保留等级和词条。
+[*]宝箱、商店和怪物按个人解锁池出装备。换下或从背包丢出的装备保留等级和词条，同房间队友可捡。
 [*]掉落的食物和血瓶补给可分享，份数不变，每份仅可使用或回收一次。商店补给归买家。
 [*]图纸全队携带，交付前团灭会丢失，交付后人人可投。收藏家和传奇铸造所各自投资、解锁。
 [/list]
@@ -43,9 +43,11 @@ Steam 成就默认开启，可在「多人游戏」各自关闭，工坊更新�
 靠近队友按住交互键，花一口血瓶救人。存活玩家都在同一出口确认后，倒地队友下关半血复活。
 倒地可观战，按 Esc 发起或确认重开。手动重开和跳过结局需全员同意，包括倒地玩家。
 
-[h2]血量与自定合作[/h2]
-房主开局前调「敌人血量」。每多一人，小怪与精英默认加原版血量的 80%，BOSS 加 150%。三人时分别为 2.6 倍和 4 倍。两项可分别设为 0%–200%，0% 保持原版。普通和自定均生效，攻击力不变。
+[h2]辅助模式与血量[/h2]
+敌人生命值、敌人和陷阱伤害、减速、招架和陷阱辅助、地图揭示、拟态魔设置跟随房主。自动攻击和自动破门各自选择，离房恢复个人设置。
+开局锁定辅助模式的敌人生命值。以此为基础，每多一人，小怪与精英默认加 80%，BOSS 加 150%。房主开局前可各调 0%–200%，普通和自定均生效。0% 表示不随人数增加。
 
+[h2]自定合作[/h2]
 无需自定符文。队友在「自定装备池」取消勾选不想随机到的装备，返回后准备。全员准备后，房主点「自定合作」，选个人装备池及全队难度、初始金币、变异限制。个人排除列表随栏位保存，换房主仍生效。
 
 [h2]帮助[/h2]
@@ -54,10 +56,10 @@ Steam 成就默认开启，可在「多人游戏」各自关闭，工坊更新�
 非官方 MOD，需另装《死亡细胞》。游戏及商标归各自权利人所有。
 
 [h1]Seamless Co-op for 2–6 Steam friends[/h1]
-Different progress? Bring your saves to Prisoners' Quarters, split up, trade gear, regroup at exits and fight bosses.
+Play together at any progress level. Split up, trade gear, regroup at exits and fight bosses.
 
 [b]Dead Cells on Steam only / Windows x64 / build 23762174 / mod {version}[/b]
-Workshop and GitHub builds work together. Match game and mod versions, ideally DLC too. DCCM 35.16.4 and runtime included. No extra subscriptions or file swaps.
+Workshop and GitHub builds work together. Match game and mod versions, ideally DLC too. DCCM 35.16.4 and runtime included. No extra subscriptions.
 
 [h2]Launch[/h2]
 Steam's Play button runs vanilla. Use the launcher for co-op.
@@ -67,21 +69,21 @@ Steam's Play button runs vanilla. Use the launcher for co-op.
 3. First launch offers a desktop shortcut. Allow time for caching. Press Space at the DCCM prompt.
 
 [h2]Team up[/h2]
-Sign in to Steam, add the host and enable Steam Overlay.
-1. Host via Multiplayer (多人游戏) → 创建好友房间 → 邀请 Steam 好友. Accept invites on the modded main menu.
-2. Or copy the host's code and join via Multiplayer → 加入好友 → 从剪贴板加入.
+Sign in, add the host and enable Steam Overlay.
+1. Host via 多人游戏 → 创建好友房间 → 邀请 Steam 好友. Accept invites on the modded main menu.
+2. Or copy the host's code and join via 多人游戏 → 加入好友 → 从剪贴板加入.
 3. All pick slots (选择存档) and ready up (准备). The host selects 开始合作.
 Runs start in the first biome. No late joins or resuming after disbanding.
 
 [h2]Saves and achievements[/h2]
-Each slot imports vanilla unlocks once, excluding gear and level. Cloud saves stay intact. Both builds use save\SeamlessSave in the game folder. Keep it when switching or uninstalling. Solo via PlayCoop.exe also advances co-op saves.
+Slots import vanilla unlocks once, excluding gear and level. Cloud saves stay intact. Keep save\SeamlessSave across installs. Both builds and solo via PlayCoop.exe use it.
 
 Steam achievements start enabled. Opt out in Multiplayer. Workshop updates reset them to on. Daily Challenge rankings stay off.
 
 [h2]Who hosts?[/h2]
-The host sets the map, difficulty and story path. All keep shared story progress. Pick a host who needs the rune or has the route open.
+The host sets the map, difficulty and story. All keep progress. Pick a host who needs the rune or has the route open.
 [list]
-[*]Only the host has the Spider Rune? Guests can climb this run without the unlock or achievement. Find it to keep it.
+[*]Only the host has the Spider Rune? Guests can borrow it without unlocking it or its achievement. Find it to keep it.
 [*]Only guests have it? They alone can climb.
 [*]Neither has it? One pickup unlocks it for both.
 [/list]
@@ -89,7 +91,7 @@ The host sets the map, difficulty and story path. All keep shared story progress
 
 [h2]Loot and progress[/h2]
 [list]
-[*]Chests, shops and enemies roll from your unlocked gear. Swap out a bow or drop it from your backpack to share it in the same room, level and affixes intact.
+[*]Chests, shops and mobs use your unlocks. Gear you swap out or drop from your pack keeps its level and affixes for teammates in the room.
 [*]Share dropped food and flask refills. Same drop counts. Use or recycle each once. Shop supplies stay with buyers.
 [*]A wipe costs the team undelivered blueprints. After delivery all can invest. Collector and Legendary Forge investments and unlocks are personal.
 [/list]
@@ -97,9 +99,11 @@ The host sets the map, difficulty and story path. All keep shared story progress
 Hold Interact nearby to revive for one flask charge. If all survivors confirm the same exit, fallen players return at half HP next biome.
 While down, spectate or press Esc to propose or approve a restart. Manual restarts and ending skips need all votes, including yours.
 
-[h2]HP and Custom Mode[/h2]
-Hosts set 敌人血量 before normal or custom runs. Each extra player adds 80% base HP to mobs and elites, 150% to bosses by default (2.6x and 4x for three). Set each to 0%–200%. Zero keeps base HP. Damage is unchanged.
+[h2]Assist Mode and HP[/h2]
+The host sets enemy HP, enemy and trap damage, slower enemies, parry and trap assists, map reveal and mimic rules. Auto-attack and automatic door breaking stay personal. Your settings return on leaving.
+Assist Mode HP locks at launch. Each extra player adds 80% of that base to mobs and elites, 150% to bosses. Hosts can set each bonus to 0%–200% before normal or custom runs. Zero keeps the base HP.
 
+[h2]Custom Mode[/h2]
 No Customization Rune needed. Guests uncheck unwanted gear in 自定装备池, return and ready up. When all are ready, the host sets their pool, team difficulty, starting gold and mutation limits in 自定合作. Exclusions follow each slot across hosts.
 
 [h2]Help[/h2]

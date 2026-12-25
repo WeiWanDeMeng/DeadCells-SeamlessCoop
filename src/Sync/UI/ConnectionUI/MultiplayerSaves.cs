@@ -227,19 +227,7 @@ namespace SeamlessCoop
             if (_multiplayerSaveMenuKind == MultiplayerSaveMenuKind.OriginalSourceSelection)
                 return;
 
-            int? deletedMultiplayerSlot = null;
-            if (_multiplayerSaveMenuKind == MultiplayerSaveMenuKind.MultiplayerSlots &&
-                TryGetSelectedSaveSlot(self, out var selectedSlot))
-            {
-                deletedMultiplayerSlot = selectedSlot;
-            }
-
             orig(self);
-
-            if (deletedMultiplayerSlot.HasValue)
-            {
-                NotifyMultiplayerSaveSlotChanged();
-            }
         }
 
         internal static void Hook_SaveChoice_onDispose(Hook_SaveChoice.orig_onDispose orig, SaveChoice self)
@@ -938,9 +926,10 @@ namespace SeamlessCoop
                 var path = GetAbsoluteSavePath(targetRelativePath);
                 var journal = System.IO.Path.ChangeExtension(path, ".progress");
                 // Manual imports may replace a slot. Keep a recoverable copy of its complete state.
-                foreach (var file in new[] { path, journal, journal + ".bak" })
+                foreach (var file in new[] { path, journal, journal + ".bak", LocalSlots.OutfitPath(targetSlot) })
                     if (System.IO.File.Exists(file)) System.IO.File.Copy(file, file + ".before-import", true);
                 dc.tool.File.Class.saveBytes.Invoke(MakeHLString(targetRelativePath), sourceBytes);
+                LocalSlots.ClearOutfit(targetSlot);
                 if (sourceSlot != targetSlot) SharedProgress.ClearSlot(targetSlot);
                 MUser.ClearCoopId(targetSlot);
                 return true;

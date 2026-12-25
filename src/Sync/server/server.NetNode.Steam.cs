@@ -715,6 +715,8 @@ public sealed partial class NetNode
             await SendLineToSteamClientSafe(connection, localHpLine).ConfigureAwait(false);
         if (EnemyHealth is { Revision: > 0 } health)
             await SendLineToSteamClientSafe(connection, $"HPMULT|{health.Payload}\n").ConfigureAwait(false);
+        if (Assist.Revision > 0)
+            await SendLineToSteamClientSafe(connection, AssistLine + "\n").ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(cachedRunReadyPayload))
             await SendLineToSteamClientSafe(connection, $"{RunLaunchWireCodec.ReadyTag}|{cachedRunReadyPayload}\n").ConfigureAwait(false);
     }

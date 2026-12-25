@@ -842,6 +842,13 @@ public sealed partial class NetNode
             return true;
         }
 
+        if (line.StartsWith("ASSIST|", StringComparison.Ordinal))
+        {
+            if (_role == NetRole.Client && RunLaunchWireCodec.TryDecodeAssist(line["ASSIST|".Length..], out var rules))
+                ReceiveAssist(rules!);
+            return true;
+        }
+
         if (line.StartsWith("HPMULT|", StringComparison.Ordinal))
         {
             if (_role == NetRole.Client && EnemyHealthRules.TryRead(line["HPMULT|".Length..], out var health))

@@ -62,6 +62,18 @@ namespace SeamlessCoop
             orig(self);
         }
 
+        private bool Hook_Hero_checkContinueMode(Hook_Hero.orig_checkContinueMode orig, Hero self, AttackData attack)
+        {
+            // Assist Mode calls onHeroDie, then writes life=0, onDieDone and a long
+            // death timer *after* our downed conversion. Its continue cinematic
+            // never runs in co-op to undo those writes. Decline that one branch
+            // before it starts so the hit follows the usual co-op kill path.
+            // Native death-prevention perks are checked before this call.
+            if (!_startingDefeatCine && CanConvertLocalHeroDeathToFakeDeath(self, _net))
+                return false;
+            return orig(self, attack);
+        }
+
         private void Hook_Hero_kill(Hook_Hero.orig_kill orig, Hero self)
         {
             var net = _net;
@@ -651,6 +663,7 @@ namespace SeamlessCoop
         {
             if (hero != null && _localDownedGravityCaptured)
             {
+                Ghost.FatalFallRecovery.LeaveDownedState(hero);
                 try { hero.hasGravity = _localDownedOriginalHasGravity; } catch { }
                 try { hero.cancelVelocities(); } catch { }
                 // Dodge.prepare re-arms a buffered press while controls are locked.

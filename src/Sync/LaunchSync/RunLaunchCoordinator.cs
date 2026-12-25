@@ -163,7 +163,8 @@ internal static class RunLaunchCoordinator
         string? bossSequence = null,
         ulong modifiers = 0UL,
         string? targetArena = null,
-        EnemyHealthRules? enemyHealth = null)
+        EnemyHealthRules? enemyHealth = null,
+        AssistRules? assist = null)
     {
         lock (Sync)
         {
@@ -227,7 +228,8 @@ internal static class RunLaunchCoordinator
                 modifiers,
                 targetArena ?? string.Empty)
             {
-                EnemyHealth = enemyHealth ?? EnemyHealthRules.Default
+                EnemyHealth = enemyHealth ?? EnemyHealthRules.Default,
+                Assist = assist ?? AssistRules.Default
             };
 
             if (!descriptor.TryValidate(out var validationError))
@@ -890,6 +892,7 @@ internal static class RunLaunchCoordinator
             current.Difficulty != incoming.Difficulty ||
             current.BossCells != incoming.BossCells ||
             current.EnemyHealth != incoming.EnemyHealth ||
+            current.Assist != incoming.Assist ||
             current.BossRush != incoming.BossRush ||
             current.DlcFlags != incoming.DlcFlags ||
             current.SaveSlot != incoming.SaveSlot ||

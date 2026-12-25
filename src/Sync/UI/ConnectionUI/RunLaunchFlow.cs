@@ -45,6 +45,7 @@ internal static partial class LobbySession
         // door (BossRushDoor.bossRushType); TargetArena carries the concrete entry arena id.
         var route = string.IsNullOrWhiteSpace(bossRushType) ? string.Empty : bossRushType.Trim();
 
+        CoopAssist.LockForLaunch(NetRef);
         return RunLaunchCoordinator.CreateOrReuseHostDescriptor(
             seed,
             sequence,
@@ -57,7 +58,8 @@ internal static partial class LobbySession
             saveSlot: ResolveSaveSlotNumber(null),
             route: route,
             targetArena: initialLevelId,
-            enemyHealth: NetRef?.EnemyHealth);
+            enemyHealth: NetRef?.EnemyHealth,
+            assist: NetRef?.Assist);
     }
 
     internal static int ReadBossCellsForLaunch()
@@ -188,7 +190,10 @@ internal static partial class LobbySession
             out var isNewCommit);
 
         if (accepted)
+        {
             localNet?.ReceiveEnemyHealth(descriptor.EnemyHealth);
+            localNet?.ReceiveAssist(descriptor.Assist);
+        }
 
         // ACK immediately from the receive path. The host waits on a worker so Steam packet polling stays alive.
         localNet?.SendRunLaunchAck(ack, flush: true);

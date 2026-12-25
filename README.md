@@ -6,7 +6,7 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 1.9.17 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.17/SeamlessCoop-1.9.17-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.17/SeamlessCoop-1.9.17-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 1.9.18 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.18/SeamlessCoop-1.9.18-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.18/SeamlessCoop-1.9.18-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 安装与开局
 
@@ -23,13 +23,15 @@
    **启动后按键时听到系统提示音？** 按一下 `Win` 键打开开始菜单，或按 `Alt+Tab` 切到其他窗口，再切回游戏即可。
 
 3. 房主在「多人游戏」中选择「创建好友房间」，邀请 Steam 好友。队友在联机版主菜单接受邀请。若用房间号加入，房主点「复制房间号」并发给队友。队友复制后点「多人游戏」→「加入好友」→「从剪贴板加入」。
-4. 房主可以在房间里调整[敌人血量](#房主如何调整敌人血量)。每个人在「选择存档」中选好栏位。全员点「准备」后，房主点「开始合作」开普通局，或按[联机自定模式](#联机自定模式)的步骤开自定局。
+4. 房主可以在开局前确认[辅助模式](#辅助模式跟随谁)和房间里的[敌人血量加成](#房主如何调整敌人血量)。每个人在「选择存档」中选好栏位。全员点「准备」后，房主点「开始合作」开普通局，或按[联机自定模式](#联机自定模式)的步骤开自定局。
 
 **每次组队都从第一关开新局。** 开局后房间锁定，暂不支持中途加入或跨会话续玩同一局。
 
 ### 存档与成就
 
 首次在房间内选中原版存档所在的栏位时，MOD 会自动导入一份副本。联机进度单独保存在 `save\SeamlessSave`，不回写原版 Steam 云存档。想独自继续积累联机进度，可以从 `PlayCoop.exe` 启动单人游戏。从 Steam 库正常启动则使用原版存档。
+
+服装和头部按联机存档栏位保存。做客机时换好的造型，重开或下次自己建房时仍会保留。删除栏位后从默认造型开始，重新导入时采用导入存档里的造型。
 
 Steam 成就默认开启，每人可在「多人游戏」中单独切换。工坊版首次启动新版本或手动完整替换安装包后，开关恢复默认。每日挑战排行榜保持关闭。
 
@@ -151,7 +153,7 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 
 想让小怪更容易清掉，同时保留 BOSS 战的难度？房主可以在开局前点 **「敌人血量」**，单独调低「小怪与精英」，保留「BOSS」的默认值。**普通合作和自定合作都生效**，敌人的攻击力保持不变。
 
-两项都可以输入 **0 到 200 的整数**，表示每多一名玩家，额外增加多少百分比的单人原版血量。设为 **0%** 时，无论几人组队，这类敌人都保留原版血量。
+两项都可以输入 **0 到 200 的整数**，表示每多一名玩家，额外增加多少百分比的单人血量。单人血量已经计入房主的辅助模式设置。设为 **0%** 时，人数不会额外增加这类敌人的血量。
 
 例如三人组队，把「小怪与精英」设为 **50%**，「BOSS」保留 **150%**。队伍比单人多了两人，原本 100 血的小怪就有 200 血，原本 1,000 血的 BOSS 就有 4,000 血。
 
@@ -160,9 +162,22 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 | 小怪与精英 | +80% | 1.8 倍 | 2.6 倍 | 3.4 倍 | 4.2 倍 | 5 倍 |
 | BOSS | +150% | 2.5 倍 | 4 倍 | 5.5 倍 | 7 倍 | 8.5 倍 |
 
-设置界面会预览总血量。点 **「保存并返回」**，所有队友都能在房间里看到两项加成。想用回表中的数值，点「恢复默认」后再保存。
+表中是人数带来的倍率。设置界面会预览叠加辅助模式后的总血量百分比。点 **「保存并返回」**，所有队友都能在房间里看到两项加成。想用回表中的数值，点「恢复默认」后再保存。
 
 **换房主后用谁的设置？** 每台电脑单独保存自己的房主设置，所有联机存档栏位共用。加入好友的房间时跟随好友的设置，下一次自己建房时仍会用回自己保存的数值。
+
+### 辅助模式跟随谁
+
+**客机加入房间后临时使用房主的世界设置。** 主动离房或房主断开后，客机自动恢复入房前的辅助模式设置，下次自己建房也会用回自己的设置。
+
+| 选项 | 联机时如何生效 |
+| --- | --- |
+| 敌人生命值 | 房主在开局前设置。开始合作后全员锁定，房主也无法在战斗中调整。 |
+| 敌人伤害、陷阱伤害、敌人减速、招架和陷阱辅助、地图揭示、拟态魔设置 | 跟随房主。房主调整后，退出辅助模式菜单时同步给队友。 |
+| 自动攻击、自动破门 | 各自选择，互不影响。 |
+| 死亡后继续 | 联机时沿用倒地、救援和团灭重开规则。 |
+
+游戏先应用辅助模式的「敌人生命值」，再乘以房间设置的人数倍率。例如三人局中，房主设为 50%，使用默认加成，小怪和精英的血量约为原版单人的 130%，BOSS 约为 200%。即使房主重置或关闭辅助模式，当前敌人和后续生成的敌人仍沿用开局时的血量倍率。想换倍率，请退出房间重新设置。
 
 ### 敌人会追谁
 
@@ -223,7 +238,7 @@ Team up with Steam friends in a party of **2–6 players**. Bring your own saves
 
 **This mod supports only the Steam version of Dead Cells on Windows x64.** The supported game build is `23762174`.
 
-**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 1.9.17 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.17/SeamlessCoop-1.9.17-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.17/SeamlessCoop-1.9.17-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
+**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 1.9.18 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.18/SeamlessCoop-1.9.18-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v1.9.18/SeamlessCoop-1.9.18-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
 
 ## Getting started
 
@@ -240,13 +255,15 @@ Team up with Steam friends in a party of **2–6 players**. Bring your own saves
    **Hearing a system beep when you press a key?** Press `Win` to open the Start menu or `Alt+Tab` to switch to another window, then switch back to the game.
 
 3. The host opens **Multiplayer (多人游戏)**, selects **Create a friends lobby (创建好友房间)** and invites Steam friends. Accept the invitation from the modded main menu. To join by code instead, have the host select **Copy room code (复制房间号)** and send it to you. Copy the code, then select **Multiplayer (多人游戏) → Join friends (加入好友) → Join from clipboard (从剪贴板加入)**.
-4. The host can adjust [enemy health](#adjusting-enemy-health) in the lobby. Once everyone has chosen a slot under **Select save (选择存档)** and clicked **Ready (准备)**, the host can select **Start co-op (开始合作)** for a normal run or follow the [co-op Custom Mode instructions](#co-op-custom-mode).
+4. Before starting, the host can check [Assist Mode](#whose-assist-mode-settings-apply) and the lobby's [enemy health bonuses](#adjusting-enemy-health). Once everyone has chosen a slot under **Select save (选择存档)** and clicked **Ready (准备)**, the host can select **Start co-op (开始合作)** for a normal run or follow the [co-op Custom Mode instructions](#co-op-custom-mode).
 
 **Every session starts a new run in the first biome.** The lobby locks when the run starts. Players can't join mid-run or resume that run in another session.
 
 ### Saves and achievements
 
 The first time you select a slot in the lobby, the mod imports a copy of the original save in that slot. It stores co-op progress separately in `save\SeamlessSave` and leaves your original Steam Cloud saves untouched. To keep making progress on a co-op save by yourself, launch through `PlayCoop.exe` and play solo. Launching from your Steam Library uses your original saves.
+
+Each co-op slot remembers your outfit and head. Changes you make as a guest carry over when you restart or host your own game later. Deleting a slot resets your appearance to the defaults. Importing a save uses the outfit and head from that save.
 
 Steam achievements are on by default. Each player can toggle them independently under **Multiplayer (多人游戏)**. The setting returns to **On** when you first launch a new Workshop version or replace the full package manually. Daily Challenge leaderboards stay disabled.
 
@@ -368,7 +385,7 @@ After defeating the Collector, you see the ending for your own identity. Outfit 
 
 Want to clear regular enemies faster while keeping boss fights challenging? Before the run, the host can open **Enemy health (敌人血量)**, lower **Regular enemies and elites (小怪与精英)** and leave **BOSS** at its default. **These settings apply to both normal and custom co-op runs.** Enemy attack power stays the same.
 
-Each field takes a **whole number from 0 to 200**. This is the percentage of the enemy's original single-player health added for each extra player. Set a category to **0%** to keep its original health at any party size.
+Each field takes a **whole number from 0 to 200**. Each extra player adds this percentage of the enemy's single-player health, including the host's Assist Mode setting. At **0%**, party size adds no extra health for that category.
 
 For example, in a three-player party, set regular enemies and elites to **50%** and leave bosses at **150%**. There are two extra players. An enemy with 100 base HP will have 200 HP, and a boss with 1,000 base HP will have 4,000 HP.
 
@@ -377,9 +394,22 @@ For example, in a three-player party, set regular enemies and elites to **50%** 
 | Regular enemies and elites | +80% | 1.8× | 2.6× | 3.4× | 4.2× | 5× |
 | Bosses | +150% | 2.5× | 4× | 5.5× | 7× | 8.5× |
 
-The settings screen previews total health. Select **Save and return (保存并返回)** so everyone can see both bonuses in the lobby. To go back to the values in the table, select **Restore defaults (恢复默认)** and save.
+The table shows the party size multipliers. The settings screen previews the total health percentage with Assist Mode applied. Select **Save and return (保存并返回)** so everyone can see both bonuses in the lobby. To go back to the values in the table, select **Restore defaults (恢复默认)** and save.
 
 **What happens when you change hosts?** Each computer saves its own hosting preferences across all co-op save slots. You use your friend's values when joining their lobby. The next time you host, your own saved values return.
+
+### Whose Assist Mode settings apply?
+
+**Guests temporarily use the host's world settings.** When guests leave or the host disconnects, their original Assist Mode settings return automatically. They keep their own settings the next time they host.
+
+| Option | How it works in co-op |
+| --- | --- |
+| Enemy health | The host sets it before starting. Once co-op begins, it locks for everyone, including the host during combat. |
+| Enemy damage, trap damage, slower enemies, parry and trap assists, map reveal and mimic settings | Everyone follows the host. Changes sync when the host closes the Assist Mode menu. |
+| Auto-attack and automatic door breaking | Each player chooses independently. |
+| Continue after death | Co-op rules for knockdowns, revives and party wipes still apply. |
+
+The game applies Assist Mode's enemy health setting first, then the party size multiplier. For example, in a party of three with 50% health and the default bonuses, regular enemies and elites have about 130% of their original solo health and bosses have about 200%. Even if the host resets or disables Assist Mode, existing enemies and future spawns keep the starting multiplier. To change it, leave the lobby and adjust the setting before hosting again.
 
 ### Who do enemies target?
 

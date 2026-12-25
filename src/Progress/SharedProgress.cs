@@ -19,6 +19,7 @@ internal static class SharedProgress
         user != null && _remoteWorldOwner != null && _remoteWorldOwner.TryGetTarget(out var client) &&
         ReferenceEquals(user, client);
     private static int _slot;
+    private static LocalSlots.Outfit _lastOutfit;
     private static Unlocks? _saved;
     private static ProgressBook? _book;
     private static NetNode? _session;
@@ -167,6 +168,7 @@ internal static class SharedProgress
             _book = null;
             _session = net;
             _slot = LobbySession.ResolveSaveSlotNumber(null);
+            LocalSlots.SelectedOutfit()?.Apply(user);
             if (net is { IsHost: false }) _remoteWorldOwner = new WeakReference<User>(user);
             _profile = new GameProfile(user);
             _publishedLoan = _visitedLoan = null;
@@ -203,6 +205,7 @@ internal static class SharedProgress
         if (!ReferenceEquals(_profile?.User, user) || !ReferenceEquals(net, _session))
             Prepare(user, net);
         if (_saved == null || _profile == null || _ready) return;
+        _lastOutfit = LocalSlots.Outfit.Read(user);
         _ready = true;
         _scanAt = 0;
         Sample();
@@ -304,6 +307,22 @@ internal static class SharedProgress
             Sample(checkpoint: true, localOnly: localOnly);
     }
 
+    // Observe the selected User only. A preview, a teammate's model or a
+    // costume with a built-in head must never replace the personal choices.
+    internal static void SaveOutfit(User? user)
+    {
+        if (!_ready || user == null || !ReferenceEquals(user, _profile?.User) ||
+            !LobbySession.ShouldUseMultiplayerSaveStore() || _slot != LobbySession.ResolveSaveSlotNumber(null)) return;
+        try
+        {
+            var look = LocalSlots.Outfit.Read(user);
+            if (look == _lastOutfit || !look.Valid) return;
+            LocalSlots.SaveOutfit(_slot, look);
+            _lastOutfit = look;
+        }
+        catch (Exception ex) { Report(ex); }
+    }
+
     private static void Sample(bool checkpoint = false, bool localOnly = false)
     {
         // The main thread can still read this user's own totals after the
@@ -317,6 +336,7 @@ internal static class SharedProgress
         {
             _applying = true;
             if (_slot != LobbySession.ResolveSaveSlotNumber(null)) return;
+            SaveOutfit(_profile.User);
             if (node is { IsHost: false }) ApplyLoans();
             // BeginRetry increments the attempt after User.newGame preparation.
             // Reissue the initial access snapshot once with the new identity.

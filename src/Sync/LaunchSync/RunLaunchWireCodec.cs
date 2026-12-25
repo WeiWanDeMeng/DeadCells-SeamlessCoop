@@ -22,6 +22,11 @@ internal static class RunLaunchWireCodec
     internal static string BuildCommitLine(RunLaunchDescriptor descriptor) =>
         BuildLine(CommitTag, descriptor);
 
+    internal static string BuildAssistLine(AssistRules rules) => BuildLine("ASSIST", rules);
+
+    internal static bool TryDecodeAssist(string payload, out AssistRules? rules) =>
+        TryDecode(payload, out rules, out _) && rules is { Valid: true, Revision: > 0 };
+
     internal static string BuildAckLine(RunLaunchAck ack) =>
         BuildLine(AckTag, ack);
 

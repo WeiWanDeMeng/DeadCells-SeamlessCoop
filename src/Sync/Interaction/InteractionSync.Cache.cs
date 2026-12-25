@@ -14,6 +14,8 @@ public partial class InteractionSync
         public readonly List<Teleport> Teleports = new();
         public readonly List<Portal> Portals = new();
         public readonly List<BreakableGround> Grounds = new();
+        public readonly List<HiddenBlock> SecretWalls = new();
+        public readonly List<HiddenGroundBlock> SecretFloors = new();
         public readonly List<PressurePlate> PressurePlates = new();
         public readonly List<dc.en.inter.button.Button> Buttons = new();
         public readonly List<TreasureChest> TreasureChests = new();
@@ -32,6 +34,8 @@ public partial class InteractionSync
             Teleports.Clear();
             Portals.Clear();
             Grounds.Clear();
+            SecretWalls.Clear();
+            SecretFloors.Clear();
             PressurePlates.Clear();
             Buttons.Clear();
             TreasureChests.Clear();

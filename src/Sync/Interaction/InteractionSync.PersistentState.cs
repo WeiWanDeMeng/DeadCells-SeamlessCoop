@@ -10,7 +10,7 @@ namespace SeamlessCoop.Interaction;
 
 public partial class InteractionSync
 {
-    private enum FixtureKind { Chest, Vine, Teleport, Ground, ShowPortal, ClosePortal }
+    private enum FixtureKind { Chest, Vine, Teleport, Ground, SecretWall, SecretFloor, ShowPortal, ClosePortal }
 
     private sealed class RoomChanges
     {
@@ -85,7 +85,7 @@ public partial class InteractionSync
         bool broken = ev.Action is "die" or "state_broken" || ev.Action == "damage" && ev.Broken;
         bool keyUsed = ev.Action.StartsWith(KeyOpenPrefix, StringComparison.Ordinal);
         bool hostState = ev.UserId == WorldSync.MultiplayerHostAssignedId &&
-                         ev.Action is PlateDoorOpen or EntryOpen or EntryClosed;
+                         ev.Action is PlateDoorOpen or EntryOpen or EntryClosed or TumulusOpen;
         if (!broken && !keyUsed && !hostState) return;
         if (!IsFinitePosition(ev.X, ev.Y) || FindFixtureLayer(here, ev.LevelId) is not { } other) return;
         var changes = _waitingFixtures.GetOrCreateValue(other).Doors;
@@ -121,6 +121,8 @@ public partial class InteractionSync
             case FixtureKind.Vine: net.SendInterVineLadder(x, y, key); break;
             case FixtureKind.Teleport: net.SendInterTeleport(x, y, key); break;
             case FixtureKind.Ground: net.SendInterBreakableGround(x, y, key); break;
+            case FixtureKind.SecretWall: net.SendInterBreakableGround(x, y, key, BreakableKind.SecretWall); break;
+            case FixtureKind.SecretFloor: net.SendInterBreakableGround(x, y, key, BreakableKind.SecretFloor); break;
             case FixtureKind.ShowPortal: net.SendInterPortal(x, y, "show", key); break;
             case FixtureKind.ClosePortal: net.SendInterPortal(x, y, "close", key); break;
         }
@@ -169,6 +171,8 @@ public partial class InteractionSync
                 FixtureKind.Vine => FixtureAt<VineLadder>(level, x, y),
                 FixtureKind.Teleport => FixtureAt<Teleport>(level, x, y),
                 FixtureKind.Ground => FixtureAt<BreakableGround>(level, x, y),
+                FixtureKind.SecretWall => FixtureAt<HiddenBlock>(level, x, y),
+                FixtureKind.SecretFloor => FixtureAt<HiddenGroundBlock>(level, x, y),
                 _ => FixtureAt<Portal>(level, x, y)
             };
             switch (_replayingFixture)
@@ -176,6 +180,8 @@ public partial class InteractionSync
                 case TreasureChest { isOpen: false } chest: chest.open(WorldSync.me!); break;
                 case VineLadder { used: false } vine: vine.activate(); break;
                 case Teleport { opened: false } teleport: teleport.open(); break;
+                case HiddenGroundBlock { life: > 0, item: not null, spr: not null } floor: floor.kill(); break;
+                case HiddenBlock { life: > 0, item: not null, spr: not null } wall: wall.kill(); break;
                 case BreakableGround { life: > 0 } block: block.kill(); break;
                 case Portal portal:
                     ApplyRiftPortal(portal, kind == FixtureKind.ClosePortal);
@@ -246,9 +252,14 @@ public partial class InteractionSync
         var now = System.Environment.TickCount64;
         if (now - _lastPersistentInteractionHeartbeatMs < DoorStateHeartbeatMs) return;
         _lastPersistentInteractionHeartbeatMs = now;
+        BroadcastTumulusDoors(net, level);
         var room = FixtureRoom(level);
         if (room.Length == 0) return;
         var cache = GetInteractionCache(level);
+        foreach (var wall in cache.SecretWalls)
+            if (!wall.destroyed && wall.life <= 0 && wall.item == null) SendFixture(net, wall, FixtureKind.SecretWall, room);
+        foreach (var floor in cache.SecretFloors)
+            if (!floor.destroyed && floor.life <= 0 && floor.item == null) SendFixture(net, floor, FixtureKind.SecretFloor, room);
         BroadcastLatchedButtons(cache.Buttons);
         BroadcastLatchedButtons(cache.TriggerButtons);
         foreach (var vine in cache.VineLadders)

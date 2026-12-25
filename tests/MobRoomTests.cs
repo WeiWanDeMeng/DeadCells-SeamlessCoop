@@ -1,3 +1,4 @@
+using SeamlessCoop.Interaction;
 using SeamlessCoop.Mobs.MobsSynchronization;
 using Xunit;
 
@@ -18,6 +19,59 @@ public partial class NetworkReplayTests
         const string key = "Cemetery#983345678@190803567";
         string line = $"{kind}|23|42|{key}";
         Assert.Equal(line, Receive(host, line, 2)?.TrimEnd());
+    }
+
+    [Theory]
+    [InlineData("", BreakableKind.Ground)]
+    [InlineData("|1", BreakableKind.SecretWall)]
+    [InlineData("|2", BreakableKind.SecretFloor)]
+    public void BreakableRelayKeepsRoomAndDoesNotChangeKind(string suffix, BreakableKind kind)
+    {
+        using var host = Peer(1);
+        using var other = Peer(3);
+        const string room = "Tumulus#17306@485";
+        var packet = $"INTERBREAK|64|32|{room}{suffix}";
+        var relay = Receive(host, packet, 2);
+        Assert.Equal(packet, relay?.TrimEnd());
+        Receive(other, relay!);
+        foreach (var peer in new[] { host, other })
+        {
+            Assert.True(peer.TryConsumeInterBreakableGroundEvents(out var events));
+            var cell = Assert.Single(events);
+            Assert.Equal((kind, room, 64d, 32d), (cell.Kind, cell.LevelId, cell.X, cell.Y));
+            NetNode.ReleaseConsumedList(events);
+        }
+    }
+
+    [Theory]
+    [InlineData("23|42|Tumulus#9@0|3")]
+    [InlineData("23|42|Tumulus#9@0|1|2")]
+    [InlineData("23|42|Tumulus#9@0|1|2|0")]
+    [InlineData("23|42|Tumulus#9@0|2|2|1")]
+    [InlineData("23|42||1")]
+    [InlineData("23.5|42|Tumulus#9@0|1")]
+    public void InvalidBreakDoesNotOpenAnOrdinaryFloor(string payload)
+    {
+        using var host = Peer(1);
+        Assert.Null(Receive(host, "INTERBREAK|" + payload, 2));
+        Assert.False(host.TryConsumeInterBreakableGroundEvents(out _));
+    }
+
+    [Fact]
+    public void SharedWallHitsBelongToTheActualAttacker()
+    {
+        using var host = Peer(1);
+        using var other = Peer(3);
+        var wire = Receive(host, "INTERBREAK|23|42|PrisonStart#3@0|1|1|2", 2);
+        Assert.Equal("INTERBREAK|23|42|PrisonStart#3@0|1|2|2", wire?.TrimEnd());
+        Receive(other, wire!);
+        foreach (var peer in new[] { host, other })
+        {
+            Assert.True(peer.TryConsumeInterBreakableGroundEvents(out var events));
+            var hit = Assert.Single(events);
+            Assert.Equal((BreakableKind.SecretWall, 2, 2), (hit.Kind, hit.UserId, hit.WallHits));
+            NetNode.ReleaseConsumedList(events);
+        }
     }
 
     [Theory]

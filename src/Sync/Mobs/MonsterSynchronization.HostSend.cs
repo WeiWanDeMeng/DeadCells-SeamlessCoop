@@ -692,6 +692,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (!prepared || self is OldMobSkill || WorldSync.SameRuntimeObject(self, _shurikenChain))
                 return prepared;
 
+            // OldSkill.prepare still returns true if its on-start callback
+            // interrupts the wind-up (a blocked automaton dash or a bat
+            // losing its target). Don't send that cue or force its release
+            // when a guest is reconstructing the missing wind-up.
+            if (ownerMob != null && HasPlainCharge(ownerMob) && self is { chargeMaxF: > 0, chargeF: < 0 } &&
+                net is { IsAlive: true, HasRemote: true } && IsPlainCharge(ownerMob, self.id?.ToString()))
+                return false;
+
             if (!IsHost(net))
                 return true;
 

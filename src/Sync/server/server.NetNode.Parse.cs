@@ -1085,23 +1085,37 @@ public sealed partial class NetNode
         return true;
     }
 
-    private static bool TryParseInterBreakableGroundPayload(string payload, out InterBreakableGroundEvent ev)
+    private static bool TryParseInterBreakableGroundPayload(string payload, int? sender, out InterBreakableGroundEvent ev)
     {
         ev = default;
         if (string.IsNullOrWhiteSpace(payload))
             return false;
 
         var parts = payload.Split('|');
-        if (parts.Length < 2)
+        if (parts.Length is not (3 or 4 or 6) || string.IsNullOrWhiteSpace(parts[2]))
             return false;
 
-        if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x))
+        if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var x))
             return false;
-        if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y))
+        if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var y))
             return false;
 
-        var levelId = parts.Length >= 3 ? (parts[2] ?? string.Empty) : string.Empty;
-        ev = new InterBreakableGroundEvent(x, y, levelId);
+        byte kind = 0;
+        if (parts.Length >= 4 &&
+            (!byte.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out kind) ||
+             kind > (byte)BreakableKind.SecretFloor))
+            return false;
+        int user = 0, hits = 0;
+        if (parts.Length == 6)
+        {
+            if (kind != (byte)BreakableKind.SecretWall ||
+                !int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out user) ||
+                !int.TryParse(parts[5], NumberStyles.None, CultureInfo.InvariantCulture, out hits) || hits <= 0)
+                return false;
+            user = sender ?? user;
+            if (!CoopParty.IsPlayer(user)) return false;
+        }
+        ev = new InterBreakableGroundEvent(x, y, parts[2], (BreakableKind)kind, user, hits);
         return true;
     }
 

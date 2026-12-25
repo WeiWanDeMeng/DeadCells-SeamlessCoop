@@ -126,6 +126,12 @@ public partial class InteractionSync
                     case Portal portal:
                         CachedInteractionLevelData.Portals.Add(portal);
                         break;
+                    case HiddenGroundBlock floor:
+                        CachedInteractionLevelData.SecretFloors.Add(floor);
+                        break;
+                    case HiddenBlock wall:
+                        CachedInteractionLevelData.SecretWalls.Add(wall);
+                        break;
                     case BreakableGround ground:
                         CachedInteractionLevelData.Grounds.Add(ground);
                         break;
@@ -185,6 +191,10 @@ public partial class InteractionSync
             return (IReadOnlyList<T>)(object)cache.Portals;
         if (typeof(T) == typeof(BreakableGround))
             return (IReadOnlyList<T>)(object)cache.Grounds;
+        if (typeof(T) == typeof(HiddenBlock))
+            return (IReadOnlyList<T>)(object)cache.SecretWalls;
+        if (typeof(T) == typeof(HiddenGroundBlock))
+            return (IReadOnlyList<T>)(object)cache.SecretFloors;
         if (typeof(T) == typeof(PressurePlate))
             return (IReadOnlyList<T>)(object)cache.PressurePlates;
         if (typeof(T) == typeof(dc.en.inter.button.Button))

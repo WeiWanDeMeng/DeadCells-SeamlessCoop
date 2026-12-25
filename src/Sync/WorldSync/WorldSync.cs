@@ -492,6 +492,8 @@ namespace SeamlessCoop
             Hook_HeroHead.init += Hook_HeroHead_init;
             Hook_DiveAttack.onStart += Hook_DiveAttack_onStart;
             Hook_DiveAttack.onOwnerLand += Hook_DiveAttack_onOwnerLand;
+            Hook_DiveAttack.onOwnerTouch += Hook_DiveAttack_onOwnerTouch;
+            dc.en.Hook_Mob.canBeHitBy += CheckDiveHitTarget;
             Hook_HiddenTrigger.trigger += Hook_HiddenTrigger_trigger;
             Hook__HeroDeath.__constructor__ += Hook__HeroDeath__constructor__;
             Hook__HeroDeathBase.__constructor__ += Hook__HeroDeathBase__constructor__;

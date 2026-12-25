@@ -440,6 +440,13 @@ public partial class InteractionSync
                     continue;
                 }
 
+                if (ev.Action == TumulusOpen)
+                {
+                    try { ApplyTumulusDoor(level, ev); }
+                    catch (Exception ex) { _log.Warning(ex, "[InteractionSync] Cannot open guardian door at {X},{Y}", ev.X, ev.Y); }
+                    continue;
+                }
+
                 if (ev.Action.StartsWith(KeyOpenPrefix, StringComparison.Ordinal))
                 {
                     try { ApplyKeyUnlock(level, ev); }

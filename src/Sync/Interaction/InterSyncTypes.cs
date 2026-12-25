@@ -96,17 +96,27 @@ public readonly struct BossHeroTeleportEvent
     }
 }
 
+public enum BreakableKind : byte { Ground, SecretWall, SecretFloor }
+
 public readonly struct InterBreakableGroundEvent
 {
     public readonly double X;
     public readonly double Y;
     public readonly string LevelId;
 
-    public InterBreakableGroundEvent(double x, double y, string levelId = "")
+    public readonly BreakableKind Kind;
+    public readonly int UserId;
+    public readonly int WallHits;
+
+    public InterBreakableGroundEvent(double x, double y, string levelId = "", BreakableKind kind = BreakableKind.Ground,
+        int userId = 0, int wallHits = 0)
     {
         X = x;
         Y = y;
         LevelId = levelId ?? string.Empty;
+        Kind = kind;
+        UserId = userId;
+        WallHits = wallHits;
     }
 }
 

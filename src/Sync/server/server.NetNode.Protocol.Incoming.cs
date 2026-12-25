@@ -1380,7 +1380,7 @@ public sealed partial class NetNode
         if (line.StartsWith("INTERBREAK|", StringComparison.OrdinalIgnoreCase))
         {
             var payload = line["INTERBREAK|".Length..];
-            if (TryParseInterBreakableGroundPayload(payload, out var ev))
+            if (TryParseInterBreakableGroundPayload(payload, forceSenderId ? senderId : null, out var ev))
             {
                 lock (_sync)
                 {
@@ -1389,7 +1389,7 @@ public sealed partial class NetNode
                 }
 
                 if (_role == NetRole.Host && senderId.HasValue)
-                    forwardLine = $"INTERBREAK|{ev.X.ToString(CultureInfo.InvariantCulture)}|{ev.Y.ToString(CultureInfo.InvariantCulture)}|{ev.LevelId}\n";
+                    forwardLine = BreakableLine(ev) + "\n";
             }
             return true;
         }

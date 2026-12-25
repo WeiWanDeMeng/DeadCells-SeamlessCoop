@@ -1,5 +1,6 @@
 using System.Globalization;
 using SeamlessCoop;
+using SeamlessCoop.Interaction;
 using SeamlessCoop.Mobs.MobsSynchronization;
 using SeamlessCoop.PortableCore;
 
@@ -1137,7 +1138,17 @@ public sealed partial class NetNode
         SendRaw($"INTERTELEPORT|{x.ToString(CultureInfo.InvariantCulture)}|{y.ToString(CultureInfo.InvariantCulture)}|{safeLevel}");
     }
 
-    public void SendInterBreakableGround(double x, double y, string levelId = "")
+    private static string BreakableLine(InterBreakableGroundEvent ev)
+    {
+        var line = FormattableString.Invariant($"INTERBREAK|{ev.X}|{ev.Y}|{ev.LevelId}");
+        if (ev.Kind == BreakableKind.Ground) return line;
+        if (ev.WallHits > 0)
+            return FormattableString.Invariant($"{line}|{(byte)ev.Kind}|{ev.UserId}|{ev.WallHits}");
+        return FormattableString.Invariant($"{line}|{(byte)ev.Kind}");
+    }
+
+    public void SendInterBreakableGround(double x, double y, string levelId = "", BreakableKind kind = BreakableKind.Ground,
+        int wallHits = 0)
     {
         if (!HasAnyConnection())
             return;
@@ -1145,7 +1156,7 @@ public sealed partial class NetNode
             return;
 
         var safeLevel = (levelId ?? string.Empty).Replace("|", "/").Replace("\r", string.Empty).Replace("\n", string.Empty);
-        SendRaw($"INTERBREAK|{x.ToString(CultureInfo.InvariantCulture)}|{y.ToString(CultureInfo.InvariantCulture)}|{safeLevel}");
+        SendRaw(BreakableLine(new(x, y, safeLevel, kind, id, wallHits)));
     }
 
     public void SendInterBossRuneUpdateCells(double x, double y, bool add, string levelId = "")

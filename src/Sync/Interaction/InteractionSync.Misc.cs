@@ -190,7 +190,20 @@ public partial class InteractionSync
 
     private void ApplyRemoteBreakableGroundEvents(List<InterBreakableGroundEvent> events)
     {
-        foreach (var e in events) ReceiveFixture(FixtureKind.Ground, e.LevelId, e.X, e.Y);
+        foreach (var e in events)
+        {
+            if (e.WallHits > 0)
+            {
+                ReceiveWallHits(e);
+                continue;
+            }
+            ReceiveFixture(e.Kind switch
+            {
+                BreakableKind.SecretWall => FixtureKind.SecretWall,
+                BreakableKind.SecretFloor => FixtureKind.SecretFloor,
+                _ => FixtureKind.Ground
+            }, e.LevelId, e.X, e.Y);
+        }
     }
 
     private void ApplyRemoteTreasureChestEvents(List<InterTreasureChestEvent> events)

@@ -102,6 +102,7 @@ public partial class InteractionSync :
         entry.Logger.Information("\x1b[32m[[InteractionSync] Initializing InteractionSync...]\x1b[0m ");
 
         Hook_Door.init += Hook_Door_init;
+        InstallTumulusHooks();
         dc.en.inter.door.Hook_BankNpcDoor.openAndUnlock += (orig, door, duration) =>
         {
             var wasLocked = door.locked;
@@ -144,6 +145,7 @@ public partial class InteractionSync :
         Hook_Portal.show += Hook_Portal_show;
         Hook_Portal.close += Hook_Portal_close;
         Hook_BreakableGround.onDie += Hook_BreakableGround_onDie;
+        InstallSecretHooks();
         Hook_SwitchBossRune.canBeActivated += Hook_SwitchBossRune_canBeActivated;
         Hook_SwitchBossRune.close += Hook_SwitchBossRune_close;
         Hook_SwitchBossRune.updateCells += Hook_SwitchBossRune_updateCells;

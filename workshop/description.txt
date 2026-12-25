@@ -1,38 +1,112 @@
 [h1]无缝联机 · 2–6 人 Steam 好友合作[/h1]
-和朋友从被囚者的牢房出发。可以分头探索、为队友留下装备和食物，也可以一起挑战 BOSS。每个人带上自己的存档，符文和武器解锁进度可以不同。
+中文 / English below
+进度不同也能组队。各自选档，从被囚者的牢房出发，分头探路、交换装备，在出口会合，一起打 BOSS。
 
-[b]仅支持 Windows 64 位 Steam 版《死亡细胞》，游戏 build 23762174，MOD {version}。[/b]
-已内置 DCCM 35.16.4 和运行时。只需订阅本物品，无需另装框架或替换游戏文件。请通过 PlayCoop.exe 进入联机版，从 Steam 库直接启动仍是原版。
+[b]仅限 Steam 版《死亡细胞》 / Windows x64 / build 23762174 / MOD {version}[/b]
+工坊版和 GitHub 版互通。请统一游戏和 MOD 版本，建议 DLC 一致。内置 DCCM 35.16.4 和运行时，无需另订框架或替换文件。
 
-[h2]首次启动[/h2]
-[olist]
-[*]订阅后等 Steam 下载完成。在库中右键《死亡细胞》，选择「管理」→「浏览本地文件」。
-[*]从 Dead Cells 文件夹向上两级到 steamapps，打开 [b]workshop\content\588650\3861553814[/b]。
-[*]双击 [b]PlayCoop.exe[/b]，可按提示创建桌面快捷方式。首次生成缓存需要一点时间，出现 DCCM 提示时按空格继续。
-[*]所有玩家登录各自的 Steam 账号，启用游戏内界面并与房主互加好友。房主在「多人游戏」中创建好友房间，队友在联机版主菜单接受邀请，或使用房间号加入。全员选好存档并准备后，由房主开始。
-[/olist]
-同版本 GitHub 完整包和工坊版可以混合组队。建议大家安装相同的 DLC。每次组队从第一关开新局，开局后无法中途加入。
+[h2]启动[/h2]
+Steam 库启动原版。联机请各自运行启动器。
+1. 订阅下载后，在库中右键《死亡细胞》→ 管理 → 浏览本地文件。
+2. 向上两级到 steamapps，运行
+[b]workshop\content\588650\3861553814\PlayCoop.exe[/b]
+3. 首次可创建桌面快捷方式。等待缓存生成，见 DCCM 提示按空格。
 
-[h2]合作玩法[/h2]
+[h2]组队[/h2]
+登录 Steam，加房主为好友，开启游戏内 Steam 界面。
+1. 房主点「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在联机版主菜单接受。
+2. 也可复制房主发来的房间号，点「多人游戏」→「加入好友」→「从剪贴板加入」。
+3. 全员「选择存档」并「准备」后，房主点「开始合作」。
+每次从第一关开始，无法中途加入，解散后不能续玩。
+
+[h2]存档与成就[/h2]
+首次选档导入原版同栏解锁进度，不带入关卡和装备。两版共用游戏目录下的 save\SeamlessSave，不改原版云存档。换版或卸载请保留该目录。用 PlayCoop.exe 玩单人也能积累联机进度。
+
+Steam 成就默认开启，可在「多人游戏」各自关闭，工坊更新后恢复开启。每日挑战排行榜关闭。
+
+[h2]谁开房？[/h2]
+地图、难度和剧情分支随房主，共同主线进度各自保存。想补符文，让缺符文的人开房。想探路，让已开通的人开房。
 [list]
-[*]队友倒地后，可消耗一次血瓶救援。存活队友进入下一关，也能带上并复活倒地队友。
-[*]装备图纸共享，细胞投资与永久解锁各自保存。自定模式下各自设置装备池，房主选择世界规则。
-[*]房主可分别设置每增加一名队友时普通怪物和 BOSS 的额外生命值，范围为原版生命值的 0% 到 200%。
+[*]仅房主有蜘蛛符文，队友本局可借用爬墙。借用不解锁符文或成就，本局拿到仍能永久保留。
+[*]仅队友有，房主无法借用。
+[*]都没有，一人取得，两人永久解锁。
 [/list]
-首次使用对应栏位会导入原版存档副本。联机进度保存在游戏目录的 [b]save\SeamlessSave[/b]，不回写原版云存档。更换安装渠道或卸载前请保留该目录。Steam 成就默认开启，可单独关闭。每日挑战排行榜关闭。
+[b]BOSS 细胞[/b] 持有数看个人，激活数看房主。前四颗按本局新获得的编号共享。第五颗单独判定。[spoiler]先集齐前四颗，再以四或五细胞难度击败巨人。每人限领一次，沿用原版奖励限制。[/spoiler]
 
-[b]启动后按键有系统提示音？[/b] 按 Win 或 Alt+Tab 让游戏窗口失焦，再切换回来。
-启动日志位于 %LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log。
-[url=https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop]源代码、详细说明与问题反馈[/url]
+[h2]掉落与进度[/h2]
+[list]
+[*]宝箱、商店和怪物按个人解锁池出装备。捡起弓再换下或从背包丢出，同房间队友可拾取，保留等级和词条。
+[*]掉落的食物和血瓶补给可分享，份数不变，每份仅可使用或回收一次。商店补给归买家。
+[*]图纸全队携带，交付前团灭会丢失，交付后人人可投。收藏家和传奇铸造所各自投资、解锁。
+[/list]
+[h2]救援[/h2]
+靠近队友按住交互键，花一口血瓶救人。存活玩家都在同一出口确认后，倒地队友下关半血复活。
+倒地可观战，按 Esc 发起或确认重开。手动重开和跳过结局需全员同意，包括倒地玩家。
+
+[h2]血量与自定合作[/h2]
+房主开局前调「敌人血量」。每多一人，小怪与精英默认加原版血量的 80%，BOSS 加 150%。三人时分别为 2.6 倍和 4 倍。两项可分别设为 0%–200%，0% 保持原版。普通和自定均生效，攻击力不变。
+
+无需自定符文。队友在「自定装备池」取消勾选不想随机到的装备，返回后准备。全员准备后，房主点「自定合作」，选个人装备池及全队难度、初始金币、变异限制。个人排除列表随栏位保存，换房主仍生效。
+
+[h2]帮助[/h2]
+按键有提示音？用 Win 或 Alt+Tab 切出再切回。分享日志前请隐去昵称和房间号。
+
+非官方 MOD，需另装《死亡细胞》。游戏及商标归各自权利人所有。
 
 [h1]Seamless Co-op for 2–6 Steam friends[/h1]
-[b]Windows x64, Steam build 23762174, mod {version}.[/b] The package includes DCCM 35.16.4 and the runtime. Subscribe to this item alone. Keep your original game files intact.
+Different progress? Bring your saves to Prisoners' Quarters, split up, trade gear, regroup at exits and fight bosses.
 
-[olist]
-[*]Wait for the download to finish. In your Steam Library, right-click Dead Cells and select Manage → Browse local files.
-[*]Go up two folders to steamapps. Open [b]workshop\content\588650\3861553814\PlayCoop.exe[/b]. You can create a desktop shortcut on first launch. Press Space at the initial DCCM prompt. Launching from the Steam Library still starts the original game.
-[*]Enable Steam Overlay. The host creates a friends lobby from the multiplayer menu. Friends join from the modded main menu by invitation or room code. Select a slot and ready up before the host starts the run.
-[/olist]
-Use the same game and mod version across the party. Workshop and GitHub players can play together. Each session starts a fresh run. Co-op progress stays in [b]save\SeamlessSave[/b], separate from vanilla saves. Keep this folder when changing installation methods.
+[b]Dead Cells on Steam only / Windows x64 / build 23762174 / mod {version}[/b]
+Workshop and GitHub builds work together. Match game and mod versions, ideally DLC too. DCCM 35.16.4 and runtime included. No extra subscriptions or file swaps.
 
-Unofficial community mod. Requires a separately installed copy of Dead Cells. Game and trademarks belong to their respective owners.
+[h2]Launch[/h2]
+Steam's Play button runs vanilla. Use the launcher for co-op.
+1. Subscribe, let Steam download, then right-click Dead Cells in Library → Manage → Browse local files.
+2. Go up twice to steamapps. Run
+[b]workshop\content\588650\3861553814\PlayCoop.exe[/b]
+3. First launch offers a desktop shortcut. Allow time for caching. Press Space at the DCCM prompt.
+
+[h2]Team up[/h2]
+Sign in to Steam, add the host and enable Steam Overlay.
+1. Host via Multiplayer (多人游戏) → 创建好友房间 → 邀请 Steam 好友. Accept invites on the modded main menu.
+2. Or copy the host's code and join via Multiplayer → 加入好友 → 从剪贴板加入.
+3. All pick slots (选择存档) and ready up (准备). The host selects 开始合作.
+Runs start in the first biome. No late joins or resuming after disbanding.
+
+[h2]Saves and achievements[/h2]
+Each slot imports vanilla unlocks once, excluding gear and level. Cloud saves stay intact. Both builds use save\SeamlessSave in the game folder. Keep it when switching or uninstalling. Solo via PlayCoop.exe also advances co-op saves.
+
+Steam achievements start enabled. Opt out in Multiplayer. Workshop updates reset them to on. Daily Challenge rankings stay off.
+
+[h2]Who hosts?[/h2]
+The host sets the map, difficulty and story path. All keep shared story progress. Pick a host who needs the rune or has the route open.
+[list]
+[*]Only the host has the Spider Rune? Guests can climb this run without the unlock or achievement. Find it to keep it.
+[*]Only guests have it? They alone can climb.
+[*]Neither has it? One pickup unlocks it for both.
+[/list]
+[b]Boss Stem Cells[/b] Totals are personal. The host sets the active count. New cells 1–4 are shared by number. The fifth is personal. [spoiler]Own all four before beating the Giant at 4 or 5 BC. Once per player. Normal reward rules apply.[/spoiler]
+
+[h2]Loot and progress[/h2]
+[list]
+[*]Chests, shops and enemies roll from your unlocked gear. Swap out a bow or drop it from your backpack to share it in the same room, level and affixes intact.
+[*]Share dropped food and flask refills. Same drop counts. Use or recycle each once. Shop supplies stay with buyers.
+[*]A wipe costs the team undelivered blueprints. After delivery all can invest. Collector and Legendary Forge investments and unlocks are personal.
+[/list]
+[h2]Revival[/h2]
+Hold Interact nearby to revive for one flask charge. If all survivors confirm the same exit, fallen players return at half HP next biome.
+While down, spectate or press Esc to propose or approve a restart. Manual restarts and ending skips need all votes, including yours.
+
+[h2]HP and Custom Mode[/h2]
+Hosts set 敌人血量 before normal or custom runs. Each extra player adds 80% base HP to mobs and elites, 150% to bosses by default (2.6x and 4x for three). Set each to 0%–200%. Zero keeps base HP. Damage is unchanged.
+
+No Customization Rune needed. Guests uncheck unwanted gear in 自定装备池, return and ready up. When all are ready, the host sets their pool, team difficulty, starting gold and mutation limits in 自定合作. Exclusions follow each slot across hosts.
+
+[h2]Help[/h2]
+Keys beep? Switch out with Win or Alt+Tab and back. Redact names and room codes before sharing logs.
+
+Unofficial mod. Install Dead Cells separately. Game and trademarks belong to their owners.
+
+工坊启动日志 / Workshop launch log
+%LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log
+[url=https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop#readme]详细说明 / Guide[/url] · [url=https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/issues]问题反馈 / Report an issue[/url]

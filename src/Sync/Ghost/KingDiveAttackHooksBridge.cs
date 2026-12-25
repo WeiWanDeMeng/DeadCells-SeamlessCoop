@@ -23,6 +23,7 @@ public partial class WorldSync
     private const double PostRoomDiveGuardSeconds = 1.25;
 
     private static long s_lastNoCombatDiveSuppressLogTicks;
+    [ThreadStatic] private static Hero? s_landingDiver;
 
     private long _lastLocalDiveStartSendTicks;
     private long _lastLocalDiveLandSendTicks;
@@ -39,7 +40,7 @@ public partial class WorldSync
     {
         if (!IsDiveAttackHookContextValid(self, out _))
         {
-            try { self?.end(); } catch { }
+            EndAbortedDive(self);
             return;
         }
 
@@ -50,23 +51,39 @@ public partial class WorldSync
         catch (Exception ex)
         {
             Logger.Warning("[NetMod] DiveAttack.onStart failed: {Message}", ex.Message);
-            try { self?.end(); } catch { }
+            EndAbortedDive(self);
             return;
         }
 
         NotifyLocalDiveAttackStartedFromHooks(self);
     }
 
+    private static void Hook_DiveAttack_onOwnerTouch(Hook_DiveAttack.orig_onOwnerTouch orig, DiveAttack self, dc.Entity other)
+    {
+        // In-air hits run independently of onOwnerLand, including just after a room switch.
+        if (other is not Mob || !IsDiveSkillActive(self) ||
+            !IsDiveAttackHookContextValid(self, out var hero) || hero == null ||
+            IsNoCombatTransitionLevel(hero._level, out _) ||
+            !IsHeroSpriteGroupReadyForCombat(hero) || !IsEntityQuadHitSafe(hero._level, other))
+            return;
+        orig(self, other);
+    }
+
     private void Hook_DiveAttack_onOwnerLand(Hook_DiveAttack.orig_onOwnerLand orig, DiveAttack self, double high)
     {
         s_diveOnOwnerLandOrig ??= orig;
+        // landSignal is sent to *every* registered dive, even for an ordinary jump.
+        // Match vanilla's per-skill gate. The hero-wide diving affect also belongs to
+        // ForcedDiveAttack and ending the inactive skill would clear its state.
+        if (!IsDiveSkillActive(self))
+            return;
+
         if (!IsDiveAttackHookContextValid(self, out var hero))
         {
-            try { self?.end(); } catch { }
+            EndAbortedDive(self);
             return;
         }
 
-        var wasDiving = IsDiveReallyActive(self);
         bool executed;
         try
         {
@@ -75,7 +92,7 @@ public partial class WorldSync
         catch (Exception ex)
         {
             Logger.Warning("[NetMod] DiveAttack.onOwnerLand failed: {Message}", ex.Message);
-            try { self?.end(); } catch { }
+            EndAbortedDive(self);
             return;
         }
 
@@ -84,7 +101,7 @@ public partial class WorldSync
 
         try
         {
-            NotifyLocalDiveAttackLandedFromHooks(self, high, wasDiving);
+            NotifyLocalDiveAttackLandedFromHooks(self, high);
         }
         catch (Exception nex)
         {
@@ -102,6 +119,9 @@ public partial class WorldSync
         if (self == null || s_diveOnOwnerLandOrig == null)
             return false;
 
+        if (!IsDiveSkillActive(self))
+            return true;
+
         if (!IsDiveAttackHookContextValid(self, out var hero))
             return false;
 
@@ -112,9 +132,35 @@ public partial class WorldSync
         }
         catch
         {
-            try { self.end(); } catch { }
+            EndAbortedDive(self);
             return true;
         }
+    }
+
+    private static bool IsDiveSkillActive(DiveAttack? self)
+    {
+        try { return self?.cd?.fastCheck != null && self.isActive(); }
+        catch { return false; }
+    }
+
+    private static void EndAbortedDive(DiveAttack? self)
+    {
+        // HeroMainSkill.end itself dereferences both native cooldown maps.
+        try
+        {
+            if (self?.hero is not { destroyed: false } hero || !HasValidCombatCooldown(hero) ||
+                hero.affects == null || !IsDiveSkillActive(self))
+                return;
+            if (self is ForcedDiveAttack)
+            {
+                hero.removeAllAffects(11);
+                hero.ignoreGround = null;
+                if (hero.mainSkillsManager == null || hero.heroSignals == null)
+                    return;
+            }
+            self.end();
+        }
+        catch { }
     }
 
     private static bool IsDiveAttackHookContextValid(DiveAttack? self, out Hero? hero)
@@ -190,23 +236,43 @@ public partial class WorldSync
 
         // Transition/passages (T_*) are no-combat staging levels. A sublevel return can leave
         // stale Mob collision entries alive even though there are no legitimate combat targets.
-        // Let the dive animation end, but do not run vanilla area-hit resolution there.
+        // Skip only the area hit. Hero.onLand still needs the normal landing effects.
         if (IsNoCombatTransitionLevel(level, out var levelId))
         {
             LogSuppressedNoCombatDive(levelId);
-            try { self.end(); } catch { }
+            FinishDiveWithoutHit(self, hero);
             return false;
         }
 
-        // Vanilla applyHit/applyAttackResult reads spr.groupName; null crashes the HL runtime (HashlinkError).
-        if (!IsHeroSpriteGroupReadyForCombat(hero))
+        // Vanilla reads both the current sprite name and groups["rise"].anim.length.
+        // The latter may be unavailable while the hero's graphics are being recreated.
+        if (!IsHeroSpriteGroupReadyForCombat(hero) ||
+            hero.spr?.lib?.groups?.get("rise".AsHaxeString()) is not dc.libs.heaps.slib.LibGroup { anim: not null } ||
+            hero._team?.opponentsIterator == null || hero._team.opposingTeams == null ||
+            level.listCurrentQuadElements == null)
         {
-            try { self.end(); } catch { }
+            FinishDiveWithoutHit(self, hero);
             return false;
         }
 
-        WithSanitizedDiveTargets(level, () => orig(self, high));
+        var previous = s_landingDiver;
+        s_landingDiver = hero;
+        try { WithSanitizedQuadElements(level, () => orig(self, high)); }
+        finally { s_landingDiver = previous; }
         return true;
+    }
+
+    private static void FinishDiveWithoutHit(DiveAttack self, Hero hero)
+    {
+        // ForcedDiveAttack.onEnd only unregisters itself. Like the native land
+        // handler, clear the dive first, restore collisions and let the remainder
+        // of Hero.onLand skip the hard-fall stun and skill interruption.
+        hero.removeAllAffects(11);
+        hero.ignoreGround = null;
+        hero.enableRepelling();
+        hero.setAffectS(67, 0.05, HaxeProxy.Runtime.Ref<double>.Null, null);
+        hero.heroSignals?.diveAttackLandSignal?.dispatch();
+        self.end();
     }
 
     private static bool IsNoCombatTransitionLevel(Level level, out string levelId)
@@ -276,66 +342,16 @@ public partial class WorldSync
         }
     }
 
-    private readonly struct DiveTargetableSnapshot
+    private static bool CheckDiveHitTarget(Hook_Mob.orig_canBeHitBy orig, Mob self, dc.Entity by)
     {
-        public readonly dc.Entity Entity;
-        public readonly bool WasTargetable;
-
-        public DiveTargetableSnapshot(dc.Entity entity, bool wasTargetable)
-        {
-            Entity = entity;
-            WasTargetable = wasTargetable;
-        }
-    }
-
-    private static void WithSanitizedDiveTargets(Level level, Action action)
-    {
-        if (action == null)
-            return;
-
-        var disabled = new List<DiveTargetableSnapshot>();
-        try
-        {
-            ArrayObj? entities = null;
-            try { entities = level.entities; } catch { }
-            if (entities != null)
-            {
-                for (var i = 0; i < entities.length; i++)
-                {
-                    dc.Entity? entity = null;
-                    try { entity = entities.getDyn(i) as dc.Entity; } catch { }
-                    if (entity == null || IsEntityQuadHitSafe(entity))
-                        continue;
-
-                    try
-                    {
-                        var wasTargetable = entity._targetable;
-                        entity._targetable = false;
-                        disabled.Add(new DiveTargetableSnapshot(entity, wasTargetable));
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
-
-            WithSanitizedQuadElements(level, action);
-        }
-        finally
-        {
-            for (var i = disabled.Count - 1; i >= 0; i--)
-            {
-                var snapshot = disabled[i];
-                try
-                {
-                    if (!snapshot.Entity.destroyed)
-                        snapshot.Entity._targetable = snapshot.WasTargetable;
-                }
-                catch
-                {
-                }
-            }
-        }
+        // The second landing pass enumerates opponents, not level.entities.
+        // Mob.canBeHitBy reads cd.fastCheck even when _targetable is false.
+        // Guard the actual query without writing any entity's targeting flags.
+        if (s_landingDiver is { } hero && SameRuntimeObject(hero, by) &&
+            (self.destroyed || !SameRuntimeObject(hero._level, self._level) ||
+             self.affects == null || !HasValidCombatCooldown(self) || self.spr?.groupName == null))
+            return false;
+        return orig(self, by);
     }
 
     private static void WithSanitizedQuadElements(Level level, Action action)
@@ -349,7 +365,7 @@ public partial class WorldSync
         try
         {
             original = level.listCurrentQuadElements;
-            if (!TrySanitizeQuadElements(original, out sanitized))
+            if (!TrySanitizeQuadElements(level, original, out sanitized))
             {
                 action();
                 return;
@@ -365,7 +381,7 @@ public partial class WorldSync
             {
                 try
                 {
-                    if (ReferenceEquals(level.listCurrentQuadElements, sanitized))
+                    if (SameRuntimeObject(level.listCurrentQuadElements, sanitized))
                         level.listCurrentQuadElements = original!;
                 }
                 catch
@@ -375,7 +391,7 @@ public partial class WorldSync
         }
     }
 
-    private static bool TrySanitizeQuadElements(ArrayObj? source, out ArrayObj? sanitized)
+    private static bool TrySanitizeQuadElements(Level level, ArrayObj? source, out ArrayObj? sanitized)
     {
         sanitized = null;
         if (source == null)
@@ -398,7 +414,7 @@ public partial class WorldSync
 
             if (entry is dc.Entity entity)
             {
-                if (IsEntityQuadHitSafe(entity))
+                if (IsEntityQuadHitSafe(level, entity))
                 {
                     arr.array.pushDyn(entity);
                     continue;
@@ -421,14 +437,15 @@ public partial class WorldSync
     /// <summary>
     /// Skip entities whose sprite/group metadata would crash vanilla hit resolution (<c>applyAttackResult</c>).
     /// </summary>
-    private static bool IsEntityQuadHitSafe(dc.Entity entity)
+    private static bool IsEntityQuadHitSafe(Level level, dc.Entity entity)
     {
         if (entity == null)
             return false;
 
         try
         {
-            if (entity.destroyed || entity.life <= 0 || !entity._targetable)
+            if (entity.destroyed || entity.life <= 0 || !entity._targetable ||
+                !SameRuntimeObject(entity._level, level) || entity.affects == null)
                 return false;
         }
         catch
@@ -510,7 +527,7 @@ public partial class WorldSync
             RemoteAttackAction.Attack);
     }
 
-    private void NotifyLocalDiveAttackLandedFromHooks(DiveAttack? self, double high, bool wasDiving)
+    private void NotifyLocalDiveAttackLandedFromHooks(DiveAttack? self, double high)
     {
         if (_netRole == NetRole.None || self == null || me == null)
             return;
@@ -529,9 +546,6 @@ public partial class WorldSync
             return;
         if (!IsPrimaryLocalDiveAttack(self))
             return;
-        if (!wasDiving)
-            return;
-
         if (IsLocalDiveRepeat(ref _lastLocalDiveLandSendTicks, LocalDiveLandRepeatBlockSeconds))
             return;
 

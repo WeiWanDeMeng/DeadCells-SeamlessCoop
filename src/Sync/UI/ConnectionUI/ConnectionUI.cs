@@ -427,7 +427,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
         private static bool IsBackButton(PendingButton btn)
         {
             var label = btn.Label ?? string.Empty;
-            if (label == "返回" || label.IndexOf("back", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (label == Tr.Of("返回", "Back", "Назад") || label.IndexOf("back", StringComparison.OrdinalIgnoreCase) >= 0)
                 return true;
             try
             {
@@ -530,7 +530,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
 
             // Quiet edit affordance — not a second button label.
             var editHint = Assets.Class.makeText(
-                "›".AsHaxeString(),
+                ">".AsHaxeString(),
                 Tools.MultiColor.ColorFromHex("#59d5ff"),
                 false,
                 this._menuLabelRoot ?? this._menuRoot);
@@ -594,12 +594,12 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 caption = raw.Substring(0, idx).Trim();
                 value = raw.Substring(idx + 1).Trim();
                 if (string.IsNullOrEmpty(value))
-                    value = "—";
+                    value = "-";
                 return;
             }
 
             caption = !string.IsNullOrWhiteSpace(btn.Help) ? btn.Help.Trim() : "Value";
-            value = string.IsNullOrWhiteSpace(raw) ? "—" : raw.Trim();
+            value = string.IsNullOrWhiteSpace(raw) ? "-" : raw.Trim();
         }
 
         private void AttachMenuHit(PendingButton btn, double x, double y, double w, double h, bool fieldHover)
@@ -1290,7 +1290,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 return;
 
             if (LobbySession.TryCopySteamLobbyCodeFromUi())
-                MultiplayerUI.PushSystemMessage("Lobby id copied to clipboard");
+                MultiplayerUI.PushSystemMessage(LobbySession.Localize("Lobby id copied to clipboard"));
         }
 
         public static void Initialize(WorldSync entry)

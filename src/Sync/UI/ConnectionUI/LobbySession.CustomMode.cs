@@ -76,7 +76,7 @@ internal static partial class LobbySession
             _editor = null;
             screen.user = editor.PreviousUser;
             _log?.Warning(ex, "[Custom] Editor unavailable");
-            ShowConnectionErrorPopup(screen, "无法打开自定模式", "请检查当前存档栏位的联机进度。", () => ReturnToRoom(screen));
+            ShowConnectionErrorPopup(screen, Tr.Of("无法打开自定模式", "Could not open custom mode", "Не удалось открыть настройку правил"), Tr.Of("请检查当前存档栏位的联机进度。", "Check the co-op progress in the selected slot.", "Проверьте прогресс в выбранном слоте."), () => ReturnToRoom(screen));
         }
     }
 
@@ -208,7 +208,7 @@ internal static partial class LobbySession
         }
         if (!editor.Saved || ResolveSaveSlotNumber(null) != editor.Slot)
         {
-            ShowConnectionErrorPopup(screen, "自定设置未保存", "请确认当前存档栏位后重试。", () => ReturnToRoom(screen));
+            ShowConnectionErrorPopup(screen, Tr.Of("自定设置未保存", "Custom settings not saved", "Правила не сохранены"), Tr.Of("请确认当前存档栏位后重试。", "Check the selected slot and try again.", "Проверьте выбранный слот и попробуйте снова."), () => ReturnToRoom(screen));
             return;
         }
         if (!editor.Launch)
@@ -218,7 +218,7 @@ internal static partial class LobbySession
         }
         if (!AllPlayersReady())
         {
-            ShowConnectionErrorPopup(screen, "自定设置已保存", "全员准备后，请重新进入自定合作开始游戏。", () => ReturnToRoom(screen));
+            ShowConnectionErrorPopup(screen, Tr.Of("自定设置已保存", "Custom settings saved", "Правила сохранены"), Tr.Of("全员准备后，请重新进入自定合作开始游戏。", "Once everyone is ready, open custom co-op again to start.", "Когда все будут готовы, зайдите сюда снова и начните."), () => ReturnToRoom(screen));
             return;
         }
 
@@ -228,7 +228,7 @@ internal static partial class LobbySession
             // Zero is the uninitialized seed in the co-op launch protocol.
             if (profile["fixedSeed"]!.GetValue<int>() == 0)
             {
-                ShowConnectionErrorPopup(screen, "请调整固定种子", "联机种子范围为 1 至 999999，也可以关闭固定种子。", () => ReturnToRoom(screen));
+                ShowConnectionErrorPopup(screen, Tr.Of("请调整固定种子", "Change the fixed seed", "Измените сид"), Tr.Of("联机种子范围为 1 至 999999，也可以关闭固定种子。", "Use a seed from 1 to 999999, or turn the fixed seed off.", "Сид - число от 1 до 999999. Можно его отключить."), () => ReturnToRoom(screen));
                 return;
             }
             var world = CustomRules.World(profile, ItemGroup);
@@ -242,7 +242,7 @@ internal static partial class LobbySession
         catch (Exception ex)
         {
             _log?.Warning(ex, "[Custom] Failed to prepare the host rules");
-            ShowConnectionErrorPopup(screen, "无法开始自定合作", "请检查自定设置并重新准备。", () => ReturnToRoom(screen));
+            ShowConnectionErrorPopup(screen, Tr.Of("无法开始自定合作", "Could not start custom co-op", "Не удалось начать игру"), Tr.Of("请检查自定设置并重新准备。", "Check the custom settings and ready up again.", "Проверьте правила и снова нажмите готовность."), () => ReturnToRoom(screen));
         }
     }
 }

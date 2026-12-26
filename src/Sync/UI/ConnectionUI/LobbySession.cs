@@ -777,7 +777,7 @@ namespace SeamlessCoop
                 ShowConnectionErrorPopup(
                     screen,
                     GetText.Instance.GetString("Steam join failed"),
-                    join.Error ?? "Steam 连接失败",
+                    join.Error ?? Tr.Of("Steam 连接失败", "Steam connection failed", "Нет связи со Steam"),
                     () => ShowJoinTransportMenu(screen));
                 return;
             }
@@ -809,7 +809,16 @@ namespace SeamlessCoop
                 UiBegin();
                 UiInfo(title, 0xFF9090);
                 if (!string.IsNullOrWhiteSpace(details))
-                    UiInfo(details, 0xE0E0E0);
+                {
+                    // One row shrinks its text to fit, so split long details into readable rows.
+                    var line = "";
+                    foreach (var word in details.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (line.Length > 0 && line.Length + word.Length >= 48) { UiInfo(line, 0xE0E0E0); line = ""; }
+                        line = line.Length == 0 ? word : line + " " + word;
+                    }
+                    if (line.Length > 0) UiInfo(line, 0xE0E0E0);
+                }
 
                 UiButton(
                     GetText.Instance.GetString("OK"),

@@ -82,9 +82,9 @@ internal static partial class RunResume
                         try
                         {
                             _ = new Confirmation(pause,
-                                "合作进度未能保存。要保留上次保存并直接退出吗？".AsHaxeString(),
-                                new HlAction(FinishQuit), new HlAction(Stay), "直接退出".AsHaxeString(),
-                                "返回".AsHaxeString(), sound);
+                                Tr.Of("合作进度未能保存。要保留上次保存并直接退出吗？", "Could not save progress. Quit with the previous save?", "Не удалось сохранить прогресс. Выйти с прошлым сохранением?").AsHaxeString(),
+                                new HlAction(FinishQuit), new HlAction(Stay), Tr.Of("直接退出", "Quit anyway", "Выйти").AsHaxeString(),
+                                Tr.Of("返回", "Back", "Назад").AsHaxeString(), sound);
                         }
                         catch
                         {
@@ -104,7 +104,7 @@ internal static partial class RunResume
                         a.Next = 0;
                     }
                     Log?.Information("[Resume] Confirmed exit, saving {Scope}", net.IsHost ? "team" : "character");
-                    MultiplayerUI.PushSystemMessage("正在保存合作进度…", 2, 0.25);
+                    MultiplayerUI.PushSystemMessage(Tr.Of("正在保存合作进度…", "Saving co-op progress...", "Сохранение прогресса..."), 2, 0.25);
                     TickExit(a);
                 });
                 return;

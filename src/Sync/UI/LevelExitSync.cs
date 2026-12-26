@@ -1298,12 +1298,11 @@ public partial class LevelExitSync :
         EnsureReadyStateCache(net);
         _readyPlayerCounts.TryGetValue(_localDoorKey, out var ready);
         var count = BuildCounterLabel(ready, _cachedExpectedPlayerCount);
-        var chinese = Lang.Class.LANG?.ToString()?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
         if (_waitingPassage is FallToLevelTrigger)
-            return chinese ? $"等待队友跳下  {count}" : $"Waiting for the party to jump  {count}";
+            return Tr.Of($"等待队友跳下  {count}", $"Waiting for the party to jump  {count}", $"Ждем, пока все спрыгнут  {count}");
         if (WaitingOnQueenPulley)
-            return chinese ? $"等待队友踩下绳扣  {count}" : $"Waiting for the party to step on the pulley  {count}";
-        return chinese ? $"等待队友进入  {count}" : $"Waiting for the party to enter  {count}";
+            return Tr.Of($"等待队友踩下绳扣  {count}", $"Waiting for the party to step on the pulley  {count}", $"Ждем, пока все встанут на подъемник  {count}");
+        return Tr.Of($"等待队友进入  {count}", $"Waiting for the party to enter  {count}", $"Ждем, пока все войдут  {count}");
     }
 
     private void PushReachedExitMessage(int userId, Entity? target, NetNode net)
@@ -1320,11 +1319,11 @@ public partial class LevelExitSync :
 
     private static string ResolveExitDestinationName(Entity? target)
     {
-        if (target is BankEntrance) return "银行";
-        if (target is ExitToRichterCastle) return "里希特模式";
-        if (target is ExitToDeathTrigger) return "死神";
-        if (target is ExitToDookuTrigger) return "德古拉";
-        if (target is ExitToQueenTrigger) return "王后";
+        if (target is BankEntrance) return Tr.Of("银行", "the Bank", "Банк");
+        if (target is ExitToRichterCastle) return Tr.Of("里希特模式", "Richter Mode", "Режим Рихтера");
+        if (target is ExitToDeathTrigger) return Tr.Of("死神", "Death", "Смерть");
+        if (target is ExitToDookuTrigger) return Tr.Of("德古拉", "Dracula", "Дракула");
+        if (target is ExitToQueenTrigger) return Tr.Of("王后", "the Queen", "Королева");
         if (target == null)
             return Localize("next area");
 

@@ -399,7 +399,7 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
             if (string.IsNullOrWhiteSpace(displayName))
                 return "Guest";
             displayName = displayName.Trim();
-            return displayName.Length <= maxChars ? displayName : displayName[..(maxChars - 1)] + "…";
+            return displayName.Length <= maxChars ? displayName : displayName[..(maxChars - 1)] + ".";
         }
 
         private static void UpdateSlotLabel(LifeSlot slot, string displayName)
@@ -423,7 +423,7 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
             var safeLife = System.Math.Max(0, System.Math.Min(life, safeMaxLife));
             var safeLif = System.Math.Max(0, System.Math.Min(lif <= 0 ? safeLife : lif, safeMaxLife));
             var percent = safeMaxLife <= 0 ? 0 : (int)System.Math.Round((safeLife * 100.0) / safeMaxLife);
-            var status = downed ? "倒地" : $"{percent}%";
+            var status = downed ? Tr.Of("倒地", "down", "упал") : $"{percent}%";
 
             if (slot.LastLife == safeLife &&
                 slot.LastMaxLife == safeMaxLife &&

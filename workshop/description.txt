@@ -11,16 +11,6 @@ DCCM 提示时按空格。Steam 库启动原版。
 2. 加房主好友，启用 Steam 界面。「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在联机版主菜单接受，或复制房间号，在「多人游戏」→「加入好友」从剪贴板加入。
 3. 选档准备后，房主开新局点「开始合作」或「自定合作」。
 
-[h2]掉线重连与续玩[/h2]
-普通和自定局均支持。房主不变，仅限原队员。请用原 Steam 账号、各自原栏位和开局时的游戏与 MOD 版本。
-[b]房主仍在玩[/b]　客机短暂掉线回主菜单会自动尝试重连一次。重启或主动退出后，在主菜单「存档」选回原栏位，点「多人游戏」→「重新连接上局」。过场或切图时稍等。
-[b]保存退出[/b]　房主按 Esc →「退出游戏」并确认，等保存完成。失败时选「返回」，等队友结束对话或选卷轴后重试。「直接退出」沿用上次保存。
-[b]下次续玩[/b]　原房主建房，邀请至少一名原队友。各自选回原栏位并准备，房主核对时间，点「继续上局」。缺席的原队友可稍后重连。
-
-重连跟上房主关卡。存活重连或被救起有 3 秒无敌。倒地同关返回通常仍需救援，队伍过关则复活。唯一存活的客机掉线会团灭。续玩至少一人须能存活进场。
-灯塔重连同步火焰高度和侍女战斗阶段。
-各端进关和房主正常退出时保存。房主意外退出后回到最近共同保存点。每栏一局，新局首次保存后替换。重开、团灭或通关结束本局。删档或重新导入清除记录。无保存点或 BOSS Rush 无法续玩。
-
 [h2]存档与进度[/h2]
 首次选档导入原版同栏解锁，云存档不变。两版及启动器单人共用 save\SeamlessSave，请各自完整备份。成就默认开启，可在「多人游戏」单独关闭，更新后重置。每日挑战排行榜关闭。
 
@@ -37,6 +27,16 @@ BOSS 细胞激活数随房主。前四颗按新获编号共享，第五颗看个
 开局锁定辅助模式敌人生命。每多一人，小怪与精英默认 +80%，BOSS +150%。房主开局前可各调 0%–200%。
 无需自定符文。队友在「自定装备池」取消勾选后准备，房主在「自定合作」选自己的装备池及全队难度、初始金币、变异限制。排除列表按个人栏位保存。
 
+[h2]掉线重连与续玩[/h2]
+普通和自定局均支持。房主不变，仅限原队员。请用原 Steam 账号、各自原栏位和开局时的游戏与 MOD 版本。
+[b]房主仍在玩[/b]　客机短暂掉线回主菜单会自动尝试重连一次。重启或主动退出后，在主菜单「存档」选回原栏位，点「多人游戏」→「重新连接上局」。过场或切图时稍等。
+[b]保存退出[/b]　房主按 Esc →「退出游戏」并确认，等保存完成。失败时选「返回」，等队友结束对话或选卷轴后重试。「直接退出」沿用上次保存。
+[b]下次续玩[/b]　原房主建房，邀请至少一名原队友。各自选回原栏位并准备，房主核对时间，点「继续上局」。缺席的原队友可稍后重连。
+
+重连跟上房主关卡。存活重连或被救起有 3 秒无敌。倒地同关返回通常仍需救援，队伍过关则复活。唯一存活的客机掉线会团灭。续玩至少一人须能存活进场。
+灯塔重连同步火焰高度和侍女战斗阶段。
+各端进关和房主正常退出时保存。房主意外退出后回到最近共同保存点。每栏一局，新局首次保存后替换。重开、团灭或通关结束本局。删档或重新导入清除记录。无保存点或 BOSS Rush 无法续玩。
+
 非官方 MOD，需另装游戏。
 
 [h1]Seamless Co-op for 2–6 friends[/h1]
@@ -50,16 +50,6 @@ Workshop and GitHub builds work together. Match game and mod versions, ideally D
 Press Space at the DCCM prompt. Steam starts vanilla.
 2. Add the host and enable Steam Overlay. Host via 多人游戏 → 创建好友房间 → 邀请 Steam 好友. Accept on the modded main menu or copy the lobby code and use 多人游戏 → 加入好友 → 从剪贴板加入.
 3. Pick slots and ready up. Hosts start runs via 开始合作 or 自定合作.
-
-[h2]Reconnect or resume[/h2]
-Normal and custom runs require the original host, players, Steam accounts, slots and versions.
-[b]Host still playing?[/b] Guests retry once at the main menu after a brief disconnect. After quitting or relaunching, check your slot under 存档 and select 多人游戏 → 重新连接上局. Wait out cutscenes or transitions.
-[b]Save and quit[/b] The host confirms Esc → 退出游戏 and waits. If saving fails, pick 返回 and retry after dialogue or scroll selection. 直接退出 keeps the last save.
-[b]Resume later[/b] The host invites at least one original teammate to a new lobby. Pick the same slots and ready up. The host checks the time and selects 继续上局. Absent teammates can reconnect later.
-
-Rejoin in the host's biome. Rejoining alive or being revived grants 3 seconds of immunity. Downed players usually need help unless the team advanced. If a guest is the sole survivor and disconnects, the team wipes. Resuming requires a survivor.
-Lighthouse rejoins sync the fire and the Servants' phase.
-Each PC saves on biome entry and when the host quits. A host crash restores the last shared checkpoint. One run per slot, replaced on the next run's first save. Restarts, wipes and clears end it. Deleting or reimporting erases it. No resume in Boss Rush or without a checkpoint.
 
 [h2]Saves[/h2]
 First use imports vanilla unlocks. Cloud saves stay intact. Both builds and launcher solo use save\SeamlessSave. Back it up on each PC. Achievements default to on after install or update. Opt out in 多人游戏. Daily rankings stay off.
@@ -76,6 +66,16 @@ Hold Interact nearby to revive for one flask charge. All survivors confirm the s
 The host sets Assist Mode enemy HP, enemy and trap damage, slower enemies, parry and trap assists, map reveal and mimics. Auto-attack and auto-breaking doors stay personal. Settings return on exit.
 Assist HP locks at launch. Each extra player adds 80% to mobs and elites, 150% to bosses. Hosts can set each to 0%–200% before starting.
 No Customization Rune needed. Guests uncheck gear in 自定装备池 before readying up. Hosts choose their gear pool, team difficulty, starting gold and mutation limits in 自定合作. Exclusions save per slot.
+
+[h2]Reconnect or resume[/h2]
+Normal and custom runs require the original host, players, Steam accounts, slots and versions.
+[b]Host still playing?[/b] Guests retry once at the main menu after a brief disconnect. After quitting or relaunching, check your slot under 存档 and select 多人游戏 → 重新连接上局. Wait out cutscenes or transitions.
+[b]Save and quit[/b] The host confirms Esc → 退出游戏 and waits. If saving fails, pick 返回 and retry after dialogue or scroll selection. 直接退出 keeps the last save.
+[b]Resume later[/b] The host invites at least one original teammate to a new lobby. Pick the same slots and ready up. The host checks the time and selects 继续上局. Absent teammates can reconnect later.
+
+Rejoin in the host's biome. Rejoining alive or being revived grants 3 seconds of immunity. Downed players usually need help unless the team advanced. If a guest is the sole survivor and disconnects, the team wipes. Resuming requires a survivor.
+Lighthouse rejoins sync the fire and the Servants' phase.
+Each PC saves on biome entry and when the host quits. A host crash restores the last shared checkpoint. One run per slot, replaced on the next run's first save. Restarts, wipes and clears end it. Deleting or reimporting erases it. No resume in Boss Rush or without a checkpoint.
 
 Unofficial mod. Install the game separately.
 

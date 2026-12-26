@@ -1,6 +1,6 @@
 # 死亡细胞 · 无缝联机
 
-**简体中文** · [English](#dead-cells--seamless-co-op)　｜　[安装与开局](#安装与开局) · [掉线重连与续玩](#掉线重连与续玩) · [多人玩法](#多人玩法) · [从源码构建](#从源码构建) · [来源与许可](#来源与许可)
+**简体中文** · [English](#dead-cells--seamless-co-op)　｜　[安装与开局](#安装与开局) · [多人玩法](#多人玩法) · [掉线重连与续玩](#掉线重连与续玩) · [从源码构建](#从源码构建) · [来源与许可](#来源与许可)
 
 和 Steam 好友组成 **2–6 人**的小队，带上各自的存档，从被囚者的牢房一起出发。你们可以在同一关里分头找图纸、替队友挑装备，再到出口会合。掉线的队友可以回来，没打完的一局也能留到下次继续。
 
@@ -21,42 +21,6 @@
 2. 通过所选版本的 `PlayCoop.exe` 启动，首次出现 DCCM 提示时按空格继续。直接从 Steam 库启动游戏仍可游玩原版。
 3. 房主在「多人游戏」中选择「创建好友房间」，邀请 Steam 好友。队友在联机版主菜单接受邀请。若用房间号加入，房主点「复制房间号」并发给队友。队友复制后点「多人游戏」→「加入好友」→「从剪贴板加入」。
 4. **新开一局**时，房主可以先确认[辅助模式](#辅助模式跟随谁)和房间里的[敌人血量加成](#房主如何调整敌人血量)。每个人在「选择存档」中选好栏位。全员点「准备」后，房主点「开始合作」开普通局，或按[联机自定模式](#联机自定模式)的步骤开自定局。
-
-### 掉线重连与续玩
-
-**房主还在局内，客机点「重新连接上局」。房主也退出了，就由原房主重新建房，点「继续上局」。**
-
-普通合作和自定合作都支持。每人使用原来的 Steam 账号和自己上次用的联机存档栏位，保持与房主的 Steam 好友关系。队员之间的栏位编号可以不同。请使用开局时的游戏和 MOD 版本。BOSS Rush 和旧版未生成保存点的对局无法续玩。
-
-| 情况 | 怎么做 |
-| --- | --- |
-| 房主还在玩，客机掉线或游戏关闭 | 短暂掉线后，客机回到主菜单会自动尝试重连一次。重新打开游戏或主动离开后，可以在主菜单确认「存档」栏位，再点「多人游戏」→「重新连接上局」。过场或切图时稍等片刻。 |
-| 全队打算下次再玩 | 请房主按 `Esc` 选择「退出游戏」并确认，等保存完成。如果出现保存失败提示，选「返回」，等队友结束对话、选卷轴等操作后重试。选「直接退出」会沿用上次成功的保存。 |
-| 另一天继续同一局 | 原房主重新建房，邀请至少一名原队友。各自选回原栏位，全员准备后，由房主核对「继续上局」旁的时间再点击。未到的原队友以后可以通过「重新连接上局」加入。 |
-
-**找不到按钮，或者「继续上局」是灰色的？** 客机先在主菜单的「存档」里选回原栏位。房主在房间里选回开这局时使用的栏位。请确认在场的都是原队员，各自有同一局的保存记录，并且都已准备。
-
-#### 回来时队伍已经走远了怎么办？
-
-开局后只允许原队员返回，房主不能交接。客机暂离时，其他人可以继续前进。重连时会跟上房主所在的关卡。
-
-- 存活状态下重连，画面恢复后你有 **3 秒无敌**，可以先躲开附近的攻击。
-- 倒地后掉线，回到同一关通常仍需救援。队友在你离线期间带队过关，或击败国王之手后仍在王座之间，你会随队复活。获胜后才倒地的玩家仍需救援。
-- 如果唯一存活的客机掉线，留在游戏里的人都已倒地，这一局就按团灭结算。重建房间续玩时，至少要有一名到场队员能以存活状态进入游戏。
-
-**灯塔追逐战**中，重连会跟上队伍当前的楼层、火焰高度和三侍女的战斗阶段。如果原来的落脚点已经被火焰淹没，游戏会优先把你带到队友附近的安全位置。队友倒地后，存活玩家仍可继续战斗，等所有存活玩家离开已打完的平台，追逐就会继续。
-
-**里希特挑战**中，随队进入挑战的客机掉线后，可以重连并继续使用自己的里希特。没随队进入的队员请等队伍回到城堡再重连。如果全队在挑战中退出，下次续玩从城堡内的挑战入口开始，保留进入挑战前的原角色进度。
-
-#### 什么时候保存？哪些进度会保留？
-
-每关加载完成、队伍进入关卡后，游戏会在各自电脑上保存。房主正常退出时，全队还会再保存一次。房主意外退出后，重新组队会回到全队上次确认的保存点。客机进程突然中断时，最后几步操作可能还没写入本机。重连和续玩时，本局计时会与房主对齐。
-
-续玩沿用这一局的怪物和 BOSS 血量加成、辅助模式敌人生命值和自定模式规则。辅助模式中可在局内修改的选项按房主当前设置生效。已保存的个人解锁和投资进度会保留。本局投资的细胞只扣一次，其他单人对局中的投资不会扣减本局余额。
-
-**每个联机栏位只保留一局。** 「开始合作」和「自定合作」会开新局，首次保存成功后替换原记录。全员确认重开、团灭或通关会结束旧局。删除栏位或重新导入会清除该栏位的续玩记录。
-
-备份时，请每位玩家退出游戏后复制自己电脑上的整个 `save\SeamlessSave` 文件夹，包括所有以 `user_N.resume` 开头的文件。
 
 ### 存档与成就
 
@@ -241,6 +205,42 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 
 想开普通局时，全员准备后由房主点「开始合作」。普通局仍沿用房间里的「敌人血量」，暂时停用自定模式里的世界规则和个人装备排除列表。下次选「自定合作」时，可以继续使用之前保存的自定设置。
 
+## 掉线重连与续玩
+
+**房主还在局内，客机点「重新连接上局」。房主也退出了，就由原房主重新建房，点「继续上局」。**
+
+普通合作和自定合作都支持。每人使用原来的 Steam 账号和自己上次用的联机存档栏位，保持与房主的 Steam 好友关系。队员之间的栏位编号可以不同。请使用开局时的游戏和 MOD 版本。BOSS Rush 和旧版未生成保存点的对局无法续玩。
+
+| 情况 | 怎么做 |
+| --- | --- |
+| 房主还在玩，客机掉线或游戏关闭 | 短暂掉线后，客机回到主菜单会自动尝试重连一次。重新打开游戏或主动离开后，可以在主菜单确认「存档」栏位，再点「多人游戏」→「重新连接上局」。过场或切图时稍等片刻。 |
+| 全队打算下次再玩 | 请房主按 `Esc` 选择「退出游戏」并确认，等保存完成。如果出现保存失败提示，选「返回」，等队友结束对话、选卷轴等操作后重试。选「直接退出」会沿用上次成功的保存。 |
+| 另一天继续同一局 | 原房主重新建房，邀请至少一名原队友。各自选回原栏位，全员准备后，由房主核对「继续上局」旁的时间再点击。未到的原队友以后可以通过「重新连接上局」加入。 |
+
+**找不到按钮，或者「继续上局」是灰色的？** 客机先在主菜单的「存档」里选回原栏位。房主在房间里选回开这局时使用的栏位。请确认在场的都是原队员，各自有同一局的保存记录，并且都已准备。
+
+### 回来时队伍已经走远了怎么办？
+
+开局后只允许原队员返回，房主不能交接。客机暂离时，其他人可以继续前进。重连时会跟上房主所在的关卡。
+
+- 存活状态下重连，画面恢复后你有 **3 秒无敌**，可以先躲开附近的攻击。
+- 倒地后掉线，回到同一关通常仍需救援。队友在你离线期间带队过关，或击败国王之手后仍在王座之间，你会随队复活。获胜后才倒地的玩家仍需救援。
+- 如果唯一存活的客机掉线，留在游戏里的人都已倒地，这一局就按团灭结算。重建房间续玩时，至少要有一名到场队员能以存活状态进入游戏。
+
+**灯塔追逐战**中，重连会跟上队伍当前的楼层、火焰高度和三侍女的战斗阶段。如果原来的落脚点已经被火焰淹没，游戏会优先把你带到队友附近的安全位置。队友倒地后，存活玩家仍可继续战斗，等所有存活玩家离开已打完的平台，追逐就会继续。
+
+**里希特挑战**中，随队进入挑战的客机掉线后，可以重连并继续使用自己的里希特。没随队进入的队员请等队伍回到城堡再重连。如果全队在挑战中退出，下次续玩从城堡内的挑战入口开始，保留进入挑战前的原角色进度。
+
+### 什么时候保存？哪些进度会保留？
+
+每关加载完成、队伍进入关卡后，游戏会在各自电脑上保存。房主正常退出时，全队还会再保存一次。房主意外退出后，重新组队会回到全队上次确认的保存点。客机进程突然中断时，最后几步操作可能还没写入本机。重连和续玩时，本局计时会与房主对齐。
+
+续玩沿用这一局的怪物和 BOSS 血量加成、辅助模式敌人生命值和自定模式规则。辅助模式中可在局内修改的选项按房主当前设置生效。已保存的个人解锁和投资进度会保留。本局投资的细胞只扣一次，其他单人对局中的投资不会扣减本局余额。
+
+**每个联机栏位只保留一局。** 「开始合作」和「自定合作」会开新局，首次保存成功后替换原记录。全员确认重开、团灭或通关会结束旧局。删除栏位或重新导入会清除该栏位的续玩记录。
+
+备份时，请每位玩家退出游戏后复制自己电脑上的整个 `save\SeamlessSave` 文件夹，包括所有以 `user_N.resume` 开头的文件。
+
 ## 从源码构建
 
 在 Windows 上用 PowerShell 7 进入项目根目录运行以下命令。
@@ -265,7 +265,7 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 
 # Dead Cells · Seamless Co-op
 
-[简体中文](#死亡细胞--无缝联机) · **English**　｜　[Getting started](#getting-started) · [Reconnect or resume](#reconnecting-and-continuing-a-run) · [Playing together](#playing-together) · [Building from source](#building-from-source) · [Credits and licenses](#credits-and-licenses)
+[简体中文](#死亡细胞--无缝联机) · **English**　｜　[Getting started](#getting-started) · [Playing together](#playing-together) · [Reconnect or resume](#reconnecting-and-continuing-a-run) · [Building from source](#building-from-source) · [Credits and licenses](#credits-and-licenses)
 
 Team up with Steam friends in a party of **2–6 players**. Bring your own saves and set out together from the Prisoners' Quarters. Split up to hunt for blueprints, keep an eye out for gear your friends could use, then meet at the exit. Friends can reconnect if they drop out, and you can pick up an unfinished run another day.
 
@@ -286,42 +286,6 @@ Team up with Steam friends in a party of **2–6 players**. Bring your own saves
 2. Run `PlayCoop.exe` from your chosen installation. Press Space at the first DCCM prompt. Launching directly from your Steam Library still starts the original game.
 3. The host opens **Multiplayer (多人游戏)**, selects **Create a friends lobby (创建好友房间)** and invites Steam friends. Accept the invitation from the modded main menu. To join by code instead, have the host select **Copy room code (复制房间号)** and send it to you. Copy the code, then select **Multiplayer (多人游戏) → Join friends (加入好友) → Join from clipboard (从剪贴板加入)**.
 4. **For a new run**, the host can check [Assist Mode](#whose-assist-mode-settings-apply) and the lobby's [enemy health bonuses](#adjusting-enemy-health). Once everyone has chosen a slot under **Select save (选择存档)** and clicked **Ready (准备)**, the host can select **Start co-op (开始合作)** for a normal run or follow the [co-op Custom Mode instructions](#co-op-custom-mode).
-
-### Reconnecting and continuing a run
-
-**If the host is still playing, guests choose Reconnect to last run (重新连接上局). If the host has left, the original host creates a lobby and chooses Continue last run (继续上局).**
-
-Both normal and Custom Mode co-op support this. Use your original Steam account and co-op slot and stay Steam friends with the host. Players can use different slot numbers. Use the same game and mod versions you started with. Boss Rush and older runs without a checkpoint can't be resumed.
-
-| Situation | What to do |
-| --- | --- |
-| The host is still playing and a guest disconnects or closes the game | After a brief connection loss, the guest will try to reconnect once on returning to the main menu. If you relaunch the game or left on purpose, check your save slot on the main menu, then choose **Multiplayer (多人游戏) → Reconnect to last run (重新连接上局)**. Allow time for cutscenes and level transitions. |
-| Everyone wants to stop for now | The host should press `Esc`, choose **Quit (退出游戏)**, confirm and wait for the save to finish. If saving fails, choose **Back (返回)** and retry after everyone finishes any dialogue or scroll selection. **Quit anyway (直接退出)** keeps the last successful save. |
-| You want to resume another day | The original host creates a lobby and invites at least one original teammate. Everyone selects their previous slot and readies up. The host checks the time on **Continue last run (继续上局)** and selects it. Other original teammates can join later using **Reconnect to last run**. |
-
-**Missing a button, or is Continue last run greyed out?** Guests should check their slot under Saves (存档) on the main menu. The host should select their original slot in the lobby. Make sure everyone present played in the original party, has a save from that run and is ready.
-
-#### What if the party has moved on?
-
-Only original players can return after the run starts. The host stays the same. The team can keep playing while a guest is away. Returning guests catch up to the host's current biome.
-
-- If you rejoin alive, you get **3 seconds of invulnerability** once the screen fades in so you can dodge nearby attacks.
-- If you disconnect while downed and return to the same biome, you usually still need a rescue. You revive if the team moved on to the next biome while you were away, or if they defeated the Hand of the King in your absence and are still in the Throne Room. If you went down after the victory, you still need a rescue.
-- If the last surviving guest disconnects while everyone else is down, the run ends in a party wipe. To continue from a new lobby, at least one player present must be able to enter the game alive.
-
-In the **Lighthouse**, you rejoin on the party's current floor with the flames and the Servants at the same stage as the host. If fire has overtaken your old position, the game looks for a safe spot near a teammate. Survivors can keep fighting if a teammate goes down. The chase resumes once all survivors leave the cleared platform.
-
-During **Richter Mode**, guests who entered the challenge with the team can reconnect and continue as their own Richter. Anyone who missed the entrance should wait until the team returns to the castle. If everyone quits during the challenge, the team resumes at the challenge entrance in the castle with their original characters and pre-challenge progress.
-
-#### When does the game save, and what carries over?
-
-Each computer saves its part of the run once the team has loaded into a biome and again when the host quits normally. If the host's game closes unexpectedly, the team resumes from the last checkpoint everyone confirmed. If a guest's game closes abruptly, their latest actions may still be pending on disk. The run timer syncs to the host when you reconnect or resume.
-
-Resuming keeps the run's enemy and boss health bonuses, Assist Mode enemy health and Custom Mode rules. Assist Mode options that can change during a run follow the host's current settings. Each player keeps their saved unlocks and investments. Cells invested in this run are deducted only once. Spending cells in a separate solo run leaves your co-op balance untouched.
-
-**Each co-op slot holds one run.** Start co-op and Custom co-op start a new run and replace the previous checkpoint on the first successful save. A unanimous restart, party wipe or completed run ends the old attempt. Deleting or reimporting a slot clears its checkpoint.
-
-To back up a run, each player should close the game and copy their entire `save\SeamlessSave` folder, including all files starting with `user_N.resume`.
 
 ### Saves and achievements
 
@@ -505,6 +469,42 @@ Enemies choose targets based on distance and recent damage dealt to them. The lo
 **What if you change hosts, switch slots or play a normal run?** Your personal list is stored locally in `save\SeamlessSave` for each co-op slot. Keep the same slot to reuse the list in another lobby or when you become the host. Changing slots loads that slot's choices. The new host chooses the world rules for the next run. Any rules you previously saved as a host stay on your computer. Co-op settings are saved separately from solo Custom Mode presets.
 
 For a normal run, everyone readies up and the host selects **Start co-op (开始合作)**. Normal runs keep the lobby's enemy health settings and temporarily disable Custom Mode world rules and personal gear exclusions. Select **Custom co-op (自定合作)** again to reuse your saved settings.
+
+## Reconnecting and continuing a run
+
+**If the host is still playing, guests choose Reconnect to last run (重新连接上局). If the host has left, the original host creates a lobby and chooses Continue last run (继续上局).**
+
+Both normal and Custom Mode co-op support this. Use your original Steam account and co-op slot and stay Steam friends with the host. Players can use different slot numbers. Use the same game and mod versions you started with. Boss Rush and older runs without a checkpoint can't be resumed.
+
+| Situation | What to do |
+| --- | --- |
+| The host is still playing and a guest disconnects or closes the game | After a brief connection loss, the guest will try to reconnect once on returning to the main menu. If you relaunch the game or left on purpose, check your save slot on the main menu, then choose **Multiplayer (多人游戏) → Reconnect to last run (重新连接上局)**. Allow time for cutscenes and level transitions. |
+| Everyone wants to stop for now | The host should press `Esc`, choose **Quit (退出游戏)**, confirm and wait for the save to finish. If saving fails, choose **Back (返回)** and retry after everyone finishes any dialogue or scroll selection. **Quit anyway (直接退出)** keeps the last successful save. |
+| You want to resume another day | The original host creates a lobby and invites at least one original teammate. Everyone selects their previous slot and readies up. The host checks the time on **Continue last run (继续上局)** and selects it. Other original teammates can join later using **Reconnect to last run**. |
+
+**Missing a button, or is Continue last run greyed out?** Guests should check their slot under Saves (存档) on the main menu. The host should select their original slot in the lobby. Make sure everyone present played in the original party, has a save from that run and is ready.
+
+### What if the party has moved on?
+
+Only original players can return after the run starts. The host stays the same. The team can keep playing while a guest is away. Returning guests catch up to the host's current biome.
+
+- If you rejoin alive, you get **3 seconds of invulnerability** once the screen fades in so you can dodge nearby attacks.
+- If you disconnect while downed and return to the same biome, you usually still need a rescue. You revive if the team moved on to the next biome while you were away, or if they defeated the Hand of the King in your absence and are still in the Throne Room. If you went down after the victory, you still need a rescue.
+- If the last surviving guest disconnects while everyone else is down, the run ends in a party wipe. To continue from a new lobby, at least one player present must be able to enter the game alive.
+
+In the **Lighthouse**, you rejoin on the party's current floor with the flames and the Servants at the same stage as the host. If fire has overtaken your old position, the game looks for a safe spot near a teammate. Survivors can keep fighting if a teammate goes down. The chase resumes once all survivors leave the cleared platform.
+
+During **Richter Mode**, guests who entered the challenge with the team can reconnect and continue as their own Richter. Anyone who missed the entrance should wait until the team returns to the castle. If everyone quits during the challenge, the team resumes at the challenge entrance in the castle with their original characters and pre-challenge progress.
+
+### When does the game save, and what carries over?
+
+Each computer saves its part of the run once the team has loaded into a biome and again when the host quits normally. If the host's game closes unexpectedly, the team resumes from the last checkpoint everyone confirmed. If a guest's game closes abruptly, their latest actions may still be pending on disk. The run timer syncs to the host when you reconnect or resume.
+
+Resuming keeps the run's enemy and boss health bonuses, Assist Mode enemy health and Custom Mode rules. Assist Mode options that can change during a run follow the host's current settings. Each player keeps their saved unlocks and investments. Cells invested in this run are deducted only once. Spending cells in a separate solo run leaves your co-op balance untouched.
+
+**Each co-op slot holds one run.** Start co-op and Custom co-op start a new run and replace the previous checkpoint on the first successful save. A unanimous restart, party wipe or completed run ends the old attempt. Deleting or reimporting a slot clears its checkpoint.
+
+To back up a run, each player should close the game and copy their entire `save\SeamlessSave` folder, including all files starting with `user_N.resume`.
 
 ## Building from source
 

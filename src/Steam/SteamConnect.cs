@@ -52,7 +52,7 @@ internal static class SteamConnect
             if (!WorldSync.EnsureSteamApiForNetworking("lobby") || !SteamUser.BLoggedOn() ||
                 SteamUtils.GetAppID().m_AppId != 588650)
             {
-                Finish("请先登录 Steam，再通过联机启动器进入游戏。");
+                Finish(Tr.Of("请先登录 Steam，再通过联机启动器进入游戏。", "Log in to Steam and start the game with PlayCoop.exe.", "Войдите в Steam и запустите игру через PlayCoop.exe."));
                 return;
             }
             start();
@@ -60,13 +60,13 @@ internal static class SteamConnect
         catch (Exception ex)
         {
             WorldSync.Instance?.Logger.Warning(ex, "[Seamless] Steam lobby request failed");
-            Finish("Steam 连接失败，请稍后重试。");
+            Finish(Tr.Of("Steam 连接失败，请稍后重试。", "Steam connection failed, try again later.", "Нет связи со Steam, попробуйте позже."));
         }
     }
 
     internal static void Tick()
     {
-        if (Pending && Environment.TickCount64 >= _until) Finish("Steam 请求超时，请重试。");
+        if (Pending && Environment.TickCount64 >= _until) Finish(Tr.Of("Steam 请求超时，请重试。", "Steam timed out, please try again.", "Steam не ответил, попробуйте еще раз."));
     }
 
     private static void Finish(string? error)
@@ -91,14 +91,14 @@ internal static class SteamConnect
                 var lobby = new CSteamID(id);
                 if (ioError || result.m_eResult != EResult.k_EResultOK || id == 0)
                 {
-                    Finish($"创建 Steam 房间失败 ({result.m_eResult})");
+                    Finish(Tr.Of($"创建 Steam 房间失败 ({result.m_eResult})", $"Could not create a Steam lobby ({result.m_eResult})", $"Не удалось создать комнату Steam ({result.m_eResult})"));
                     return;
                 }
                 if (!SteamMatchmaking.SetLobbyData(lobby, Marker, Compatibility) ||
                     !SteamMatchmaking.SetLobbyJoinable(lobby, true))
                 {
                     LeaveLobby(id);
-                    Finish("Steam 房间初始化失败。");
+                    Finish(Tr.Of("Steam 房间初始化失败。", "Could not set up the Steam lobby.", "Ошибка настройки комнаты Steam."));
                     return;
                 }
                 _created = new HostLobbyResult { Success = true, LobbyId = id, PersonaName = Persona() };
@@ -116,7 +116,7 @@ internal static class SteamConnect
     internal static void Join(ulong id, Action<JoinLobbyResult> ready, Action<string> fail) => Begin(fail, () =>
     {
         var lobby = new CSteamID(id);
-        if (!lobby.IsLobby()) { Finish("Steam 房间编号无效。"); return; }
+        if (!lobby.IsLobby()) { Finish(Tr.Of("Steam 房间编号无效。", "Invalid Steam lobby code.", "Неверный номер комнаты Steam.")); return; }
         _enter = CallResult<LobbyEnter_t>.Create((result, ioError) =>
         {
             MainThreadPump.EnqueueMainThread(() =>
@@ -125,7 +125,7 @@ internal static class SteamConnect
                 if (ioError || result.m_ulSteamIDLobby != id ||
                     result.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
                 {
-                    Finish("加入失败，请确认好友的房间仍有空位。");
+                    Finish(Tr.Of("加入失败，请确认好友的房间仍有空位。", "Could not join. Check that the lobby still has room.", "Не удалось войти. Проверьте, есть ли место в комнате."));
                     return;
                 }
                 var owner = SteamMatchmaking.GetLobbyOwner(lobby);
@@ -134,7 +134,7 @@ internal static class SteamConnect
                     !SteamFriends.HasFriend(owner, EFriendFlags.k_EFriendFlagImmediate))
                 {
                     LeaveLobby(id);
-                    Finish("请确认房主是你的 Steam 好友，且联机包版本一致。");
+                    Finish(Tr.Of("请确认房主是你的 Steam 好友，且联机包版本一致。", "The host must be your Steam friend and use the same mod version.", "Хост должен быть в друзьях Steam, версии мода - одинаковые."));
                     return;
                 }
                 Finish(null);

@@ -1304,7 +1304,7 @@ namespace SeamlessCoop
                 ReleaseStalledBossIntro(cine);
                 RestoreViewportToLocalHero();
                 SeamlessCoop.MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(
-                    "转阶段动画已恢复，继续战斗。",
+                    Tr.Of("转阶段动画已恢复，继续战斗。", "Phase cutscene recovered, keep fighting.", "Заставка босса прервана, бой продолжается."),
                     4.0,
                     1.0);
             }

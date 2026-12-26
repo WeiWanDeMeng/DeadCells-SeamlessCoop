@@ -385,7 +385,7 @@ internal static partial class RunResume
         }
         Log?.Information("[Resume] Active seat={Seat} level={Level} map={Map} life={Life} cells={Cells} money={Money} down={Down}",
             net.id, level, map, hero.life, hero.cells, game.data.money, WorldSync.IsLocalPlayerDowned());
-        MultiplayerUI.PushSystemMessage(go.Rejoin ? "已重新连接队伍" : "已继续上次的合作", 3, 1);
+        MultiplayerUI.PushSystemMessage(go.Rejoin ? Tr.Of("已重新连接队伍", "Reconnected to the party", "Вы вернулись в команду") : Tr.Of("已继续上次的合作", "Last run resumed", "Прошлый забег продолжен"), 3, 1);
     }
 
     private static void Reconcile(Active a, ResumeNotice note)

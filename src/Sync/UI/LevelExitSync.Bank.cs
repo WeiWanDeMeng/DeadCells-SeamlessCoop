@@ -50,7 +50,7 @@ public partial class LevelExitSync
         if (net.IsHost && BankRoute(chest, null) == null)
         {
             SeamlessCoop.MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(
-                "当前没有可供银行替代的关卡，请选择其他出口。", 4.0, 1.0);
+                Tr.Of("当前没有可供银行替代的关卡，请选择其他出口。", "The Bank is unavailable right now, choose another exit.", "Банк сейчас недоступен, выберите другой выход."), 4.0, 1.0);
             return;
         }
         // A stationary player can still have the nearest ordinary exit cached

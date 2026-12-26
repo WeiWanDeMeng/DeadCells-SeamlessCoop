@@ -58,7 +58,7 @@ namespace SeamlessCoop
 
         internal static string GetMultiplayerSaveButtonLabel()
         {
-            return $"选择存档   ·   栏位 {ResolveSaveSlotNumber(null) + 1}";
+            return Tr.Of($"选择存档   ·   栏位 {ResolveSaveSlotNumber(null) + 1}", $"Select save   -   slot {ResolveSaveSlotNumber(null) + 1}", $"Выбрать сохранение   -   слот {ResolveSaveSlotNumber(null) + 1}");
         }
 
         internal static void OpenMultiplayerSlotMenu(TitleScreen screen)
@@ -382,7 +382,7 @@ namespace SeamlessCoop
         }
 
         private static string ImportTitle =>
-            $"选择原版存档，将覆盖联机栏位 {(_multiplayerSaveImportTargetSlot ?? 0) + 1} 的副本";
+            Tr.Of($"选择原版存档，将覆盖联机栏位 {(_multiplayerSaveImportTargetSlot ?? 0) + 1} 的副本", $"Which save to copy into co-op slot {(_multiplayerSaveImportTargetSlot ?? 0) + 1}?", $"Какое сохранение скопировать в слот {(_multiplayerSaveImportTargetSlot ?? 0) + 1}?");
 
         internal static void ConfigureOriginalSourceSaveChoice(SaveChoice self)
         {
@@ -706,13 +706,13 @@ namespace SeamlessCoop
                 _multiplayerSaveImportControlLabel = existing;
                 RemoveDuplicateImportControlLabels(self, existing);
                 existing.set_visible(true);
-                existing.tfLabel?.set_text(MakeHLString("导入原版存档"));
+                existing.tfLabel?.set_text(MakeHLString(Tr.Of("导入原版存档", "Import regular save", "Импорт из обычной игры")));
                 existing.reflow();
                 self.fControlLabel.reflow();
                 return;
             }
 
-            var importLabel = new ControlLabel(CreateActionArray(CopyActionCode), MakeHLString("导入原版存档"), null, null, null, null);
+            var importLabel = new ControlLabel(CreateActionArray(CopyActionCode), MakeHLString(Tr.Of("导入原版存档", "Import regular save", "Импорт из обычной игры")), null, null, null, null);
             importLabel.set_visible(true);
             importLabel.reflow();
             _multiplayerSaveImportControlLabel = importLabel;
@@ -732,7 +732,7 @@ namespace SeamlessCoop
                     continue;
 
                 var rawText = label.tfLabel?.rawText?.ToString();
-                if (string.Equals(rawText, "导入原版存档", StringComparison.Ordinal))
+                if (string.Equals(rawText, Tr.Of("导入原版存档", "Import regular save", "Импорт из обычной игры"), StringComparison.Ordinal))
                     return label;
             }
 
@@ -752,7 +752,7 @@ namespace SeamlessCoop
                     continue;
 
                 var rawText = label.tfLabel?.rawText?.ToString();
-                if (!string.Equals(rawText, "导入原版存档", StringComparison.Ordinal))
+                if (!string.Equals(rawText, Tr.Of("导入原版存档", "Import regular save", "Импорт из обычной игры"), StringComparison.Ordinal))
                     continue;
 
                 controlParent.removeChild(label);
@@ -944,7 +944,7 @@ namespace SeamlessCoop
             try
             {
                 MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(
-                    "存档操作未完成，请检查文件是否被占用，再重试。", 5, 1);
+                    Tr.Of("存档操作未完成，请检查文件是否被占用，再重试。", "Save operation failed. The file may be in use. Try again.", "Ошибка сохранения. Возможно, файл занят. Повторите."), 5, 1);
             }
             catch { }
         }

@@ -102,17 +102,17 @@ internal static class RunVotes
         string count = $"{BitOperations.PopCount((uint)votes)}/{BitOperations.PopCount((uint)party)}";
         if (kind > Finished && (!natural || Counts[kind] != null)) Counts[kind] = count;
         if (kind == Restart)
-            MultiplayerUI.PushSystemMessage(votes == 0 ? "重新开始投票已结束。" : pass ?
-                "全员已确认，即将重新开始。" : $"重新开始  {count}　按 ESC 选择「重新开始」确认", 8, 1);
+            MultiplayerUI.PushSystemMessage(votes == 0 ? Tr.Of("重新开始投票已结束。", "The restart vote has ended.", "Голосование за рестарт завершено.") : pass ?
+                Tr.Of("全员已确认，即将重新开始。", "Everyone agreed, restarting now.", "Все согласны, забег начнется заново.") : Tr.Of($"重新开始  {count}　按 ESC 选择「重新开始」确认", $"Restart  {count}  Press ESC and choose restart to agree", $"Рестарт  {count}  Чтобы согласиться: ESC и начать заново"), 8, 1);
         else if (kind == Finished)
-            MultiplayerUI.PushSystemMessage(pass ? "全队已通关，即将开始下一局。" : $"已完成结算  {count}　等待队友看完结局", 6, 1);
+            MultiplayerUI.PushSystemMessage(pass ? Tr.Of("全队已通关，即将开始下一局。", "Run complete, the next one starts soon.", "Забег пройден, скоро начнется следующий.") : Tr.Of($"已完成结算  {count}　等待队友看完结局", $"Finished  {count}  Waiting for everyone to see the ending", $"Готовы  {count}  Ждем, пока все досмотрят концовку"), 6, 1);
         else if (kind is Sewer or Pipe)
         {
             bool voted = CoopParty.IsPlayer(net.id) && (votes & (1 << (net.id - 1))) != 0;
             ShowExitProgress(kind, count, voted, pass);
         }
         else if (!natural && !pass)
-            MultiplayerUI.PushSystemMessage($"跳过本段结局  {count}　长按跳过键确认", 5, 1);
+            MultiplayerUI.PushSystemMessage(Tr.Of($"跳过本段结局  {count}　长按跳过键确认", $"Skip ending  {count}  Hold the skip button to agree", $"Пропуск концовки  {count}  Удерживайте кнопку пропуска"), 5, 1);
         if (net.IsHost && pass && kind is Restart or Finished)
         {
             RunResume.EndRun(net);
@@ -123,9 +123,9 @@ internal static class RunVotes
 
     internal static void ShowExitProgress(int kind, string? count, bool voted, bool pass)
     {
-        string action = kind == Sewer ? "进入下水道" : "进入灯塔管道";
-        MultiplayerUI.PushSystemMessage(pass ? $"全员已确认，一起{action}。" :
-            $"{action}  {count}　{(voted ? "等待队友" : "在出口互动确认")}", 6, 1);
+        string action = kind == Sewer ? Tr.Of("进入下水道", "Enter the sewers", "Вход в канализацию") : Tr.Of("进入灯塔管道", "Enter the lighthouse pipe", "Вход в трубу маяка");
+        MultiplayerUI.PushSystemMessage(pass ? Tr.Of($"全员已确认，一起{action}。", $"Everyone agreed. {action}.", $"Все согласны. {action}.") :
+            Tr.Of($"{action}  {count}　{(voted ? "等待队友" : "在出口互动确认")}", $"{action}  {count}  {(voted ? "Waiting for teammates" : "Confirm at the exit")}", $"{action}  {count}  {(voted ? "Ждем остальных" : "Подтвердите у выхода")}"), 6, 1);
     }
 
     internal static void Tick()
@@ -143,7 +143,7 @@ internal static class RunVotes
             _expires = 0;
             Ballots[Restart] = null;
             _session.SendBallot(Restart, 0, _session.RunSeats());
-            MultiplayerUI.PushSystemMessage("重新开始投票已结束。", 4, 1);
+            MultiplayerUI.PushSystemMessage(Tr.Of("重新开始投票已结束。", "The restart vote has ended.", "Голосование за рестарт завершено."), 4, 1);
         }
         for (int i = Restart; i <= LastBallot; i++)
             if (Ballots[i] is { Passed: false })

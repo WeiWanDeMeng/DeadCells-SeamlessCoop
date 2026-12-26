@@ -203,7 +203,7 @@ namespace SeamlessCoop
 
         internal static string GetReadyButtonLabel()
         {
-            return ReadSessionSnapshot().LocalReady ? "取消准备" : "准备";
+            return ReadSessionSnapshot().LocalReady ? Tr.Of("取消准备", "Cancel ready", "Отменить готовность") : Tr.Of("准备", "Ready", "Готов");
         }
 
         internal static string GetPendingLaunchSummaryLabel(TitleScreen? screen)

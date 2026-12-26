@@ -373,7 +373,7 @@ internal static class SharedProgress
                     return true;
                 });
                 if (!hadCliffPass && _book.HasCliffPass) _pendingUnlocks |= WorldGate.Cliff;
-                if (n > 0) MultiplayerUI.PushSystemMessage($"已同步 {n} 项合作进度", 3, 1);
+                if (n > 0) MultiplayerUI.PushSystemMessage(Tr.Of($"已同步 {n} 项合作进度", $"Co-op progress synced: {n}", $"Прогресс синхронизирован: {n}"), 3, 1);
             }
             if (_pendingUnlocks != WorldGate.None && VisitGates.OpenExisting(_profile.User, _pendingUnlocks))
                 _pendingUnlocks = WorldGate.None;
@@ -418,6 +418,6 @@ internal static class SharedProgress
         if (Environment.TickCount64 < _errorAt) return;
         _errorAt = Environment.TickCount64 + 8000;
         _log?.Warning(ex, "[Seamless] Could not sync local progress");
-        try { MultiplayerUI.PushSystemMessage("联机进度同步异常，请检查日志", 5, 1); } catch { }
+        try { MultiplayerUI.PushSystemMessage(Tr.Of("联机进度同步异常，请检查日志", "Progress sync failed, check the logs", "Ошибка синхронизации прогресса, проверьте логи"), 5, 1); } catch { }
     }
 }

@@ -121,7 +121,7 @@ internal static partial class EndingSync
         if (_playingInteraction || Live is not { HasRemote: true } net) return true;
         if (!net.IsHost)
         {
-            MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage("由房主带领队伍进入结局。", 4, 1);
+            MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(Tr.Of("由房主带领队伍进入结局。", "The host leads the party into the ending.", "В концовку команду ведет хост."), 4, 1);
             return false;
         }
         var game = Game.Class.ME;

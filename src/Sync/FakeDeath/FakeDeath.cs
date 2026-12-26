@@ -353,7 +353,7 @@ namespace SeamlessCoop
                         if (_rescueHold.Complete(state.UserId, state.RevivedBy, localId) && me != null)
                         {
                             TryConsumeOneFlask(me);
-                            RescueFeedback(me, "救援成功", 0x77F69B);
+                            RescueFeedback(me, Tr.Of("救援成功", "Teammate revived", "Напарник спасен"), 0x77F69B);
                         }
                         var revivedIdx = -1;
                         GhostKing? revivedClient = null;
@@ -912,7 +912,7 @@ namespace SeamlessCoop
             RestoreReviveHealth(hero);
             GiveRecoveryShield(hero);
             SendLocalDownedState(net, isDowned: false, force: true, revivedBy: reviverId);
-            RescueFeedback(hero, "得救了！", 0x77F69B);
+            RescueFeedback(hero, Tr.Of("得救了！", "You were revived!", "Вас спасли!"), 0x77F69B);
         }
 
         // Use only the native Ygdar Orus Li Ox shield. Invoking the mutation
@@ -988,7 +988,7 @@ namespace SeamlessCoop
                     return;
                 }
                 if (nearest?.UserId == target && me != null)
-                    RescueFeedback(me, "救援中断", 0xFF8474);
+                    RescueFeedback(me, Tr.Of("救援中断", "Revive interrupted", "Спасение прервано"), 0xFF8474);
             }
 
             if (me == null || nearest == null)

@@ -58,7 +58,7 @@ namespace SeamlessCoop
             RestoreReviveHealth(me);
             sync.SendLocalDownedState(net, isDowned: false, force: true);
             sync.Logger.Information("[ExitSync] carried downed player {Id} hp={Life}/{Max}", net.id, me.life, me.maxLife);
-            MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage("队友已通过出口，你已复活", 3, 1);
+            MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(Tr.Of("队友已通过出口，你已复活", "The party moved on and you were revived", "Команда прошла дальше, вы воскрешены"), 3, 1);
         }
 
         internal static bool IsRemotePlayerDowned(int userId)

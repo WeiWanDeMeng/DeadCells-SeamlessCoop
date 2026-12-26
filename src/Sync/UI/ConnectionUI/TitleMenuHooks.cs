@@ -73,6 +73,7 @@ namespace SeamlessCoop
 
             EnsureMainMenuMultiplayerButton(self);
             ProcessPendingOverlayJoinRequest(self);
+            RunResume.OnTitle();
         }
 
         internal static void ResetOriginalMainMenuUiState()

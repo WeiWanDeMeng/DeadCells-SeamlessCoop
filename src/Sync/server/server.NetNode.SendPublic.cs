@@ -406,22 +406,13 @@ public sealed partial class NetNode
         _log.Information("[NetNode] Sent LevelDesc payload");
     }
 
-    /// <summary>Drops the oldest entry once a per-level cache exceeds its bound.</summary>
-    private static void TrimHostLevelPayloadCacheLocked(Dictionary<string, string> cache)
+    // A repeated name (especially Challenge) belongs to the latest floor.
+    // Dictionary slot reuse after eviction is not chronological ordering.
+    private static void CacheLevelPart(OrderedDictionary<string, string> cache, string id, string value)
     {
-        while (cache.Count > MaxCachedHostLevelPayloads)
-        {
-            var oldest = default(string);
-            foreach (var key in cache.Keys)
-            {
-                oldest = key;
-                break;
-            }
-
-            if (oldest == null)
-                break;
-            cache.Remove(oldest);
-        }
+        cache.Remove(id);
+        cache.Add(id, value);
+        if (cache.Count > MaxCachedHostLevelPayloads) cache.RemoveAt(0);
     }
 
     public void SendLevelSeed(string levelId, double seed)
@@ -442,8 +433,7 @@ public sealed partial class NetNode
         {
             lock (_hostCacheSync)
             {
-                _cachedHostLevelSeedsByLevelId[safeId] = payload;
-                TrimHostLevelPayloadCacheLocked(_cachedHostLevelSeedsByLevelId);
+                CacheLevelPart(_cachedHostLevelSeedsByLevelId, safeId, payload);
             }
         }
 
@@ -532,8 +522,7 @@ public sealed partial class NetNode
         {
             lock (_hostCacheSync)
             {
-                _cachedHostLevelGraphsByLevelId[safeId] = json;
-                TrimHostLevelPayloadCacheLocked(_cachedHostLevelGraphsByLevelId);
+                CacheLevelPart(_cachedHostLevelGraphsByLevelId, safeId, json);
             }
         }
 
@@ -692,6 +681,7 @@ public sealed partial class NetNode
         if (string.IsNullOrWhiteSpace(payload))
             return;
 
+        if (payload == "BYE" && !IsHost) payload += "|" + _greeting.Connection.ToString("N");
         var line = payload.EndsWith('\n') ? payload : payload + "\n";
         try
         {
@@ -1103,6 +1093,7 @@ public sealed partial class NetNode
 
     public void SendInterDoor(int userId, double x, double y, string action, bool broken, string levelId)
     {
+        if (IsHost) SeamlessCoop.Interaction.InteractionSync.RecordDoor(levelId, x, y, action, broken);
         if (!HasAnyConnection())
             return;
         if (userId <= 0)

@@ -13,6 +13,9 @@ internal static class ServantStage
 
     internal static bool BringsParty(int stage) => stage is Entrance or First or Second or Third;
 
+    internal static bool IsArenaTrigger(string? id) =>
+        id == Trigger(First) || id == Trigger(Second) || id == Trigger(Third);
+
     internal static bool CrossesQueenExit(int plateY, int topY, int exitY) =>
         topY <= exitY && exitY < plateY;
 

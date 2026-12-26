@@ -160,6 +160,7 @@ public partial class LevelExitSync :
         Hook_ExitToDookuTrigger.trigger += (orig, gate, by) => HandlePassage(gate, by, () => orig(gate, by));
         HookQueenPulley();
         Hook_ExitToRichterCastle.onActivate += ActivateRichterPassage;
+        Hook_ExitToRichterCastle.get_active += (orig, gate) => !RunResume.RichterGateSpent && orig(gate);
         Hook_Portal.onActivate += Hook_Portal_onActivate;
         Hook_BossRushDoor.onActivate += Hook_BossRushDoor_onActivate;
         Hook_Level.registerEntity += Hook_Level_registerEntity;
@@ -417,7 +418,10 @@ public partial class LevelExitSync :
             return;
         }
 
-        if (WorldSync.IsMainLevelTransitionActive)
+        // Leave commits queued until the loaded seat has its own body,
+        // room and controls. Applying a rift vote in the native reader
+        // would carry the hero first, then reinstate the old corpse.
+        if (WorldSync.IsMainLevelTransitionActive || RunResume.WaitingForWorld)
             return;
 
         var currentLevel = hero._level;
@@ -536,8 +540,10 @@ public partial class LevelExitSync :
 
         if (net.IsHost)
         {
+            if (RunResume.ReturningToThisFloor(net)) return false;
             if (!PrepareAgreedExit(target))
                 return false;
+            if (target is ExitToRichterCastle && !RunResume.ReadyForRichterVisit(net)) return false;
 
             // Publish exactly one commit after every guest has the same executable seed.
             if (target is BossRushDoor door)
@@ -1126,6 +1132,9 @@ public partial class LevelExitSync :
             if (id > 0)
                 _activePlayerScratchIds.Add(id);
         }
+        if (net.IsHost)
+            for (int id = 2; id <= CoopParty.Capacity; id++)
+                if (net.WaitingForHero(id)) _activePlayerScratchIds.Remove(id);
 
         if (_activePlayerIds.SetEquals(_activePlayerScratchIds))
             return false;

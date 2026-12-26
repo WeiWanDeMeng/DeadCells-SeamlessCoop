@@ -91,7 +91,7 @@ public partial class MobsSynchronization
             return previous.Id;
 
         if (nextRuntimeSyncId < 1) nextRuntimeSyncId = 1;
-        return nextRuntimeSyncId++;
+        return AllocateId(mob);
     }
 
     private static Mob? RecoverMissingHostMobLocked(int id, int generation, int? room = null)

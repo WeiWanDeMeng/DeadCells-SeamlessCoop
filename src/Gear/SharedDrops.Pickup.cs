@@ -72,7 +72,7 @@ internal sealed partial class SharedDrops
                 orig(drop, hero, longPress);
                 return;
             }
-            if (!shared.Offer.InRoom(s._map, s._room) || !Same(drop._level, hero._level) ||
+            if (s._exchanges.Count > 0 || !shared.Offer.InRoom(s._map, s._room) || !Same(drop._level, hero._level) ||
                 s._pending != null || s._choice != null || s._settlements.Contains(shared.Offer.Id) ||
                 WorldSync.IsLocalPlayerDowned() || drop.destroyed ||
                 !longPress && drop.longPressPickup) return;
@@ -188,9 +188,10 @@ internal sealed partial class SharedDrops
         var reply = _pending with { Op = taken ? DropOp.Take : DropOp.Release };
         // Keep the result independent of the open dialog. Other items can be used while
         // this ticket is waiting for confirmation from the host.
-        if (!_net.IsHost) _settlements.Track(reply, Environment.TickCount64);
         ClearPending();
-        Submit(reply);
+        if (taken && _items.TryGetValue(reply.Id, out var item) &&
+            item.Offer.Gear is { Healing: false } && HoldExchange(reply)) return;
+        Publish(reply);
     }
 
     private void ClearPending()

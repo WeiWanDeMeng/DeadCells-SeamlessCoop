@@ -293,7 +293,12 @@ namespace SeamlessCoop
             {
                 return _session.Run(() =>
                 {
-                    if ((_role == NetRole.Host && !SteamConnect.IsMember(HostLobbyResult!.LobbyId, remote)) ||
+                    // The Steam lobby remains closed for the whole run. A
+                    // returning friend can reconnect directly only if their
+                    // authenticated Steam ID belongs to the current party.
+                    if ((_role == NetRole.Host && !SteamConnect.IsMember(HostLobbyResult!.LobbyId, remote) &&
+                         !(LobbySession.NetRef?.CanRejoinSteam(remote.m_SteamID) == true &&
+                           SteamFriends.HasFriend(remote, EFriendFlags.k_EFriendFlagImmediate))) ||
                         !SteamNetworking.AcceptP2PSessionWithUser(remote)) return false;
                     _acceptedPeers.TryAdd(remote.m_SteamID, 0);
                     return true;

@@ -829,6 +829,7 @@ namespace SeamlessCoop
                 TryUpdateDownedPositionFromCorpse(corpseX, corpseY);
             }
 
+            if (now >= _nextDownedStateSendTicks) CarryBodyToBeastArena(me);
             SnapHeroToDownedPosition(me, _localHeldX, _localHeldY, clampToGround: true);
             SendLocalDownedState(net, isDowned: true, force: false);
         }
@@ -909,8 +910,21 @@ namespace SeamlessCoop
             global::SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization.NotifyPlayerCombatStateChanged("local-player-revived");
 
             RestoreReviveHealth(hero);
+            GiveRecoveryShield(hero);
             SendLocalDownedState(net, isDowned: false, force: true, revivedBy: reviverId);
             RescueFeedback(hero, "得救了！", 0x77F69B);
+        }
+
+        // Use only the native Ygdar Orus Li Ox shield. Invoking the mutation
+        // itself would also consume it, change HP and clear status effects.
+        internal static void GiveRecoveryShield(Hero hero)
+        {
+            const int shield = 28;
+            const double seconds = 3;
+            if (hero.destroyed || hero.life <= 0 || !SameRuntimeObject(hero, me) ||
+                IsLocalPlayerDowned() || PartyDefeatActive) return;
+            if (hero.hasAffect(shield) && hero.getHighestAffectDurationS(shield) >= seconds) return;
+            hero.setAffectS(shield, seconds, Ref<double>.Null, null);
         }
 
         // On a level change while downed, vanilla assigns _team but skips

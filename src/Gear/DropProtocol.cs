@@ -31,6 +31,8 @@ internal sealed record DropEvent(Guid Session, long Run, int Map, Guid Id, DropO
     Guid Ticket = default, double X = 0, double Y = 0, GearData? Gear = null, int Attempt = 0, int Room = 0)
 {
     internal const int MaxWire = 16384;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid Exchange { get; init; }
     // ZDoor layers on the same floor can share the map seed and coordinates.
     internal bool InRoom(int map, int room) => Map == map && Room == room && room >= 0;
     internal bool Valid() => Session != Guid.Empty && Run > 0 && Attempt >= 0 && Map > 0 && Room >= 0 && Id != Guid.Empty &&
@@ -110,6 +112,7 @@ internal sealed class DropAuthority
     }
 
     private readonly Dictionary<Guid, Entry> _active = new();
+    internal bool ClaimInProgress => _active.Values.Any(item => item.Holder > 0);
     private readonly HashSet<Guid> _closed = new();
 
     internal DropEvent? Handle(int sender, DropEvent e)

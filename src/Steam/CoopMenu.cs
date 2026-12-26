@@ -24,7 +24,7 @@ internal static partial class LobbySession
             ? $"基础血量 {100 * assist.EnemyHealth:0.#}%    每多一人  小怪 +{health.Regular}%  BOSS +{health.Boss}%"
             : "正在同步敌人血量…", 0x59D5FF);
         UiInfo("首次自动沿用原版同栏进度，选档时按 X 可重新导入", 0xABBBD0);
-        UiInfo(host ? "全员选档并准备后，从第一关开始" : "选档并准备后，等待房主开始", 0xABBBD0);
+        UiInfo(host ? "全员选档并准备后，选择新开或继续合作" : "选档并准备后，等待房主开始", 0xABBBD0);
     }
 
     private static void DrawSteamMenu(TitleScreen screen, bool friends)
@@ -46,11 +46,21 @@ internal static partial class LobbySession
             else if (!friends)
             {
                 UiInfo($"2 至 {CoopParty.Capacity} 人合作   ·   各自存档   ·   共享本局新进度", 0xABBBD0);
+                ShowRejoinChoice(screen);
                 UiButton("创建好友房间", () =>
                 {
+                    RunResume.CancelAutomatic();
                     SteamConnect.Host(
-                        () => StartSteamHost(screen, SteamConnect.SteamLobbyVisibility.FriendsOnly),
-                        error => ShowConnectionErrorPopup(screen, "创建房间失败", error, () => ShowMultiplayerMenu(screen)));
+                        () =>
+                        {
+                            if (CanUseLobbyTitle(screen))
+                                StartSteamHost(screen, SteamConnect.SteamLobbyVisibility.FriendsOnly);
+                        },
+                        error =>
+                        {
+                            if (CanUseLobbyTitle(screen))
+                                ShowConnectionErrorPopup(screen, "创建房间失败", error, () => ShowMultiplayerMenu(screen));
+                        });
                     if (SteamConnect.Pending) DrawSteamMenu(screen, false);
                 }, $"创建最多 {CoopParty.Capacity} 人的 Steam 好友房间", textColor: 0x59D5FF);
                 UiButton("加入好友", () => ShowJoinTransportMenu(screen), "查看好友房间或使用 Steam 邀请");
@@ -88,11 +98,19 @@ internal static partial class LobbySession
         if (friends) RequestSteamFriendLobbyRefresh(false);
     }
 
+    // Losing the host clears the session immediately. For a few more
+    // seconds the old level still runs and the weak reference can point to
+    // the *destroyed* title screen from before the run. Never join from it.
+    internal static bool CanUseLobbyTitle(TitleScreen? screen) =>
+        !_hostDisconnectCountdownActive && !IsInActualRun() &&
+        WorldSync.SameRuntimeObject(screen, GetTitleScreen()) && screen is { destroyed: false };
+
     internal static void HandleSteamOverlayJoinRequest(ulong lobbyId)
     {
         if (lobbyId == 0 || SteamConnect.Pending || NetRef is { IsAlive: true }) return;
+        RunResume.CancelAutomatic();
         var screen = GetTitleScreen();
-        if (screen == null || IsInActualRun()) { _pendingOverlayJoinLobbyId = lobbyId; return; }
+        if (screen == null || !CanUseLobbyTitle(screen)) { _pendingOverlayJoinLobbyId = lobbyId; return; }
         _steamFriendJoinPageActive = false;
         _menuSelection = NetRole.Client;
         _menuTransport = ConnectionTransport.Steam;
@@ -102,6 +120,7 @@ internal static partial class LobbySession
             error =>
             {
                 _steamJoinLobbyResolvePending = false;
+                if (!CanUseLobbyTitle(screen)) return;
                 ShowConnectionErrorPopup(screen, "加入失败", error, () => ShowJoinTransportMenu(screen));
             });
         if (SteamConnect.Pending) DrawSteamMenu(screen, false);

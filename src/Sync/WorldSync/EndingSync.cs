@@ -50,6 +50,7 @@ internal static partial class EndingSync
             var game = Game.Class.ME;
             if (Live != null && game?.user != null)
             {
+                RunResume.EndRun(Live);
                 Started = _credits = true;
                 _doubleHero = kind is EndRunKind.CollectorKilledByKing;
                 WorldSync.Instance?.Logger.Information("[Ending] local credits {Branch} before={Runs}",

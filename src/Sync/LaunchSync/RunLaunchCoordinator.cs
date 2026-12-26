@@ -650,6 +650,32 @@ internal static class RunLaunchCoordinator
             return _remoteDescriptor;
     }
 
+    // Recovery has its own prepare/ready/commit handshake. Do not synthesize
+    // a NewGame launch or allow an old execute beacon to replay it.
+    internal static void AdoptSavedRun(RunImage image, bool host)
+    {
+        lock (Sync)
+        {
+            ResetLocked(host ? NetRole.Host : NetRole.Client, "resume");
+            var launch = image.Launch with { RunSeed = image.Stamp.Seed };
+            _pendingLaunchIntent = new(PendingLaunchAction.LoadSave, image.Custom, false);
+            if (host)
+            {
+                _hostSessionId = launch.SessionId;
+                _nextRunId = launch.RunId;
+                _hostDescriptor = launch;
+                _hostExecutedSequence = launch.Sequence;
+            }
+            else
+            {
+                _remoteDescriptor = launch;
+                _remoteExecutedSequence = _consumedRemoteSequence = launch.Sequence;
+            }
+            CommitLaunchStateLocked("resume_committed");
+            TryTransitionLocked(CoopSessionPhase.LoadingLevel, "resume_loading");
+        }
+    }
+
     /// <summary>
     /// Returns the already-committed run seed only while the coordinator is still
     /// inside an active run/load.  This is used to distinguish Dead Cells' native

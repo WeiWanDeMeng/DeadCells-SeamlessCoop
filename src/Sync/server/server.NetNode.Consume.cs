@@ -486,12 +486,12 @@ public sealed partial class NetNode
         {
             foreach (var pair in _clients)
             {
-                if (pair.Key > 0 && pair.Value.HandshakeComplete)
+                if (pair.Key > 0 && pair.Value.HandshakeComplete && !WaitingForHero(pair.Key))
                     target.Add(pair.Key);
             }
             foreach (var pair in _steamClients)
             {
-                if (pair.Key > 0 && pair.Value.HandshakeComplete)
+                if (pair.Key > 0 && pair.Value.HandshakeComplete && !WaitingForHero(pair.Key))
                     target.Add(pair.Key);
             }
         }

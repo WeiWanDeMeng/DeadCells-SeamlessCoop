@@ -138,6 +138,27 @@ namespace SeamlessCoop
             ResetArenaAnchor(me);
         }
 
+        // Both Dracula arenas share one level. The spawn is high in the air
+        // and a spectating hero has no gravity, so land the old body on the
+        // first real floor below it. Leave deaths in the lower arena alone.
+        private void CarryBodyToBeastArena(Hero hero)
+        {
+            if (_localDownedLevelId != "DookuArena" ||
+                _bodyLevel is not { boss: dc.en.mob.boss.DookuBeast { destroyed: false, ready: true } } level ||
+                !SameRuntimeObject(hero._level, level) || !_hasLocalDownedAnchor) return;
+            var body = Mobs.MobsSynchronization.MobFoot.FromPixels(_localDownedX, _localDownedY);
+            if (level.map.getRoomAt(body.Cx, body.Cy)?.name?.ToString() == "boss2" ||
+                BeastArrival(level) is not { } arrival) return;
+            var terrain = CurrentTerrain(hero);
+            for (int y = arrival.Top; y < arrival.Bottom; y++)
+            {
+                if (!DownedAnchor.TryFallReturn(terrain, arrival.X, y, out var floor)) continue;
+                DownedPlacement.Place(hero, floor.X, floor.Y);
+                ResetArenaAnchor(hero);
+                return;
+            }
+        }
+
         private void ResetArenaAnchor(Hero hero)
         {
             if (!TryGetHeroLogicalPixelPosition(hero, out var x, out var y)) return;

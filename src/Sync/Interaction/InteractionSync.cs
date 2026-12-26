@@ -93,6 +93,7 @@ public partial class InteractionSync :
 
     public InteractionSync(WorldSync entry)
     {
+        _instance = this;
         _log = entry.Logger;
         EventSystem.AddReceiver(this);
     }

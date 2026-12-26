@@ -288,6 +288,8 @@ namespace SeamlessCoop
             if (net == null || !net.IsAlive)
                 RestoreOriginalUserState(self, true);
 
+            if (net is { IsAlive: true } && (gdata is LaunchMode.NewGame || sameRunRestart || expectedBossRushLaunch))
+                RunResume.NewRun(net);
             SharedProgress.Prepare(self, net, startingRun: gdata is LaunchMode.NewGame);
             if (sameRunRestart)
             {
@@ -627,6 +629,29 @@ namespace SeamlessCoop
             return new LaunchMode.NewGame(ResolveCurrentRunIsCustom(), ResolveCurrentRunStreamEnabled());
         }
 
+        internal static int PersonalDifficulty(User user, NetNode net) =>
+            !net.IsHost && _origBossRuneCaptured ? _origBossRune : user.bossRuneActivated;
+
+        internal static void PrepareResume(RunImage image, NetNode net)
+        {
+            Seed = image.Stamp.Seed;
+            if (net.IsHost) RestoreGraphSequence(image.GraphSequence);
+            _isCustom = false;
+            _mode = image.Custom;
+            _launch = new LaunchMode.NewGame(image.Custom, false);
+            ClearRemoteSerializerState(restoreLocal: true, "resume");
+            lock (_bossRuneLock)
+            {
+                if (net.IsHost) _hostBossRune = image.BossCells;
+                else
+                {
+                    _remoteBossRune = image.BossCells;
+                    _hasRemoteBossRune = _origBossRuneCaptured = true;
+                    _origBossRune = image.PersonalBossCells;
+                }
+            }
+        }
+
         public static bool SwapToOriginalUserData(User user)
         {
             var swapped = false;
@@ -906,8 +931,11 @@ namespace SeamlessCoop
                         _localSerializerCaptured = true;
                     }
 
+                    // A guest may have allocated more objects than the host.
+                    // Reusing a live UID aliases unrelated objects on save.
+                    int floor = serializerClass.SEQ == seq ? serializerClass.UID : 0;
                     serializerClass.SEQ = seq;
-                    serializerClass.UID = uid;
+                    serializerClass.UID = System.Math.Max(floor, uid);
                     _hasRemoteSerializerValues = true;
 
                     // Consume only the packet that was actually applied. If a newer packet arrived

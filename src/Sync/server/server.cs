@@ -101,7 +101,8 @@ public sealed partial class NetNode : IDisposable
             var active = LobbySession.NetRef;
             return active == null || active._disposed
                 ? 0
-                : Volatile.Read(ref active._connectedClientCount);
+                : Math.Max(0, Volatile.Read(ref active._connectedClientCount) -
+                    System.Numerics.BitOperations.PopCount((uint)Volatile.Read(ref active._returningMask)));
         }
     }
 
@@ -213,8 +214,8 @@ public sealed partial class NetNode : IDisposable
     /// layout. Keyed by level id, every generated level stays available and the joiner finds the
     /// one it needs. Bounded so a long run cannot grow them without limit.
     /// </remarks>
-    private readonly Dictionary<string, string> _cachedHostLevelSeedsByLevelId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _cachedHostLevelGraphsByLevelId = new(StringComparer.Ordinal);
+    private readonly OrderedDictionary<string, string> _cachedHostLevelSeedsByLevelId = new(StringComparer.Ordinal);
+    private readonly OrderedDictionary<string, string> _cachedHostLevelGraphsByLevelId = new(StringComparer.Ordinal);
     private const int MaxCachedHostLevelPayloads = 12;
     private string? _cachedHostHeroSkin;
     private string? _cachedHostHeroHeadSkin;
@@ -280,6 +281,7 @@ public sealed partial class NetNode : IDisposable
         _role = role;
         _useSteamTransport = false;
         _steamHostId = new CSteamID(0);
+        _greeting = RunResume.Greeting(false, role);
 
         if (role == NetRole.Host)
         {
@@ -314,6 +316,7 @@ public sealed partial class NetNode : IDisposable
     private NetNode(ILogger log, NetRole role, CSteamID hostSteamId, int steamHostPort,
         SteamConnect.SteamLobbyVisibility steamLobbyVisibility) : this(log, role, hostSteamId)
     {
+        _greeting = RunResume.Greeting(true, role);
         if (role == NetRole.Host)
             StartSteamHost();
         else

@@ -66,10 +66,12 @@ internal static class LocalSlots
         Store(OutfitPath(slot), JsonSerializer.SerializeToUtf8Bytes(look));
     }
 
-    internal static void ClearOutfit(int slot)
+    internal static void Replace(int slot, Bytes? imported, bool clearProgress)
     {
+        RunFiles.ChangeSlot(LobbySession.GetMultiplayerSaveLivePath(slot), imported?.AsSpan().ToArray(), clearProgress);
         if (_outfitSlot == slot) _outfitSlot = -1;
-        IO.Delete(OutfitPath(slot));
+        RunResume.SlotReplaced(slot);
+        MUser.ClearCoopId(slot);
     }
 
     // The title may display a slot before the game's first Save.tryLoad. Materialise
@@ -97,6 +99,8 @@ internal static class LocalSlots
         {
             if (!Resolve(name, out string file, out var source)) return orig(name);
             if (IsCustomLaunchFile(source)) return Bytes.Create(LobbySession.CustomLaunchBytes!);
+            if (TrySlot(source, out int selected) && RunResume.TakeNative(selected) is { } resume)
+                return Bytes.Create(resume);
             if (TrySlot(source, out int slot) && slot == LobbySession.ResolveSaveSlotNumber(null) &&
                 WorldSync.TakeRichterReturn() is { } castle)
                 return Bytes.Create(castle);
@@ -127,12 +131,15 @@ internal static class LocalSlots
             if (deletingSlot)
             {
                 // Do this only on a confirmed game delete, never as the confirmation dialog opens.
-                Store(file + ".empty", []);
-                ClearOutfit(slot);
-                SharedProgress.ClearSlot(slot);
-                MUser.ClearCoopId(slot);
+                try { Replace(slot, null, true); }
+                catch (Exception ex)
+                {
+                    WorldSync.Instance?.Logger.Warning(ex, "[Seamless] Could not delete slot {Slot}", slot + 1);
+                    LobbySession.SlotChangeFailed();
+                    return;
+                }
             }
-            IO.Delete(file);
+            else IO.Delete(file);
             // SaveChoice.onDelete may only have opened a confirmation. Refresh
             // the lobby after the actual delete, outside the file callback.
             if (deletingSlot && slot == LobbySession.ResolveSaveSlotNumber(null))

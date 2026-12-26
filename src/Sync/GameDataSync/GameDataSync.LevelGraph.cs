@@ -15,6 +15,16 @@ namespace SeamlessCoop
         private static readonly object _levelGraphLock = new();
         private static readonly Dictionary<string, LevelGraphSync> _remoteLevelGraphs = new(StringComparer.Ordinal);
         private static long _nextLevelGraphSequence;
+        internal static long GraphSequence => Interlocked.Read(ref _nextLevelGraphSequence);
+
+        // After replaying a saved graph the next biome may contain another
+        // Challenge. Its sequence must be newer even in a fresh host process.
+        internal static void RestoreGraphSequence(long saved)
+        {
+            long current;
+            while ((current = GraphSequence) < saved &&
+                Interlocked.CompareExchange(ref _nextLevelGraphSequence, saved, current) != current) { }
+        }
         // Graph ordering is per level, not global. A challenge room/sublevel can legitimately
         // arrive after the next biome's graph (or vice versa) during late-join replay. A single
         // global "last sequence" incorrectly discarded valid graphs for other level ids and left

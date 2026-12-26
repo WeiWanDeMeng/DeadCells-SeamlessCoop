@@ -92,6 +92,7 @@ namespace SeamlessCoop.Ghost.GhostBase
         }
         object IHxbitSerializable<object>.GetData()
         {
+            NativeCheckpoint.SawAvatar();
             return new();
         }
 

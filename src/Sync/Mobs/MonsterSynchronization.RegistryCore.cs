@@ -478,6 +478,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             lock (Sync)
             {
+                ResumeCandidates.Clear();
                 ResetMobTrackingLocked(string.IsNullOrWhiteSpace(reason)
                     ? "full_game_dispose"
                     : reason);

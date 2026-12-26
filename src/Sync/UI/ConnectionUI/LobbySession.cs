@@ -762,6 +762,11 @@ namespace SeamlessCoop
         internal static void ApplySteamJoinResult(TitleScreen screen, bool ok, SteamConnect.JoinLobbyResult join, bool fromOverlay)
         {
             _steamJoinLobbyResolvePending = false;
+            if (!CanUseLobbyTitle(screen) || NetRef is { IsAlive: true })
+            {
+                if (ok && join.LobbyId != _steamLobbyId) SteamConnect.LeaveLobby(join.LobbyId);
+                return;
+            }
 
             if (fromOverlay)
                 _log?.Information("[NetMod][Steam] Overlay join result: ok={Ok} error={Error}", ok, join.Error ?? "(none)");

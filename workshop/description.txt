@@ -1,116 +1,84 @@
-[h1]无缝联机 · 2–6 人 Steam 好友合作[/h1]
+[h1]无缝联机 · 2–6 人好友合作[/h1]
 中文 / English below
-各自选档，进度不同也能组队。分头探路、交换装备，在出口会合，一起打 BOSS。
 
 [b]仅限 Steam 版《死亡细胞》 / Windows x64 / build 23762174 / MOD {version}[/b]
-工坊与 GitHub 版互通。游戏和 MOD 版本须一致，建议 DLC 相同。内置 DCCM 35.16.4 和运行时，无需另订框架。
+工坊与 GitHub 版互通。统一游戏和 MOD 版本，建议 DLC 相同。内置 DCCM 35.16.4。
 
-[h2]启动[/h2]
-Steam 库启动原版。联机请各自运行启动器。
-1. 订阅下载后，在库中右键《死亡细胞》→ 管理 → 浏览本地文件。
-2. 向上两级到 steamapps，运行
+[h2]启动与组队[/h2]
+1. 订阅下载后，在 Steam 库右键游戏 → 管理 → 浏览本地文件。向上两级到 steamapps，运行
 [b]workshop\content\588650\3861553814\PlayCoop.exe[/b]
-3. 首次可创建桌面快捷方式。等待缓存生成，见 DCCM 提示按空格。
+DCCM 提示时按空格。Steam 库启动原版。
+2. 加房主好友，启用 Steam 界面。「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在联机版主菜单接受，或复制房间号，在「多人游戏」→「加入好友」从剪贴板加入。
+3. 选档准备后，房主开新局点「开始合作」或「自定合作」。
 
-[h2]组队[/h2]
-登录 Steam，加房主好友，开启 Steam 界面。
-1. 房主点「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在联机版主菜单接受。
-2. 也可复制房主发来的房间号，点「多人游戏」→「加入好友」→「从剪贴板加入」。
-3. 全员「选择存档」并「准备」后，房主点「开始合作」。
-每次从第一关开始，无法中途加入，解散后不能续玩。
+[h2]掉线重连与续玩[/h2]
+普通和自定局均支持。房主不变，仅限原队员。请用原 Steam 账号、各自原栏位和开局时的游戏与 MOD 版本。
+[b]房主仍在玩[/b]　客机短暂掉线回主菜单会自动尝试重连一次。重启或主动退出后，在主菜单「存档」选回原栏位，点「多人游戏」→「重新连接上局」。过场或切图时稍等。
+[b]保存退出[/b]　房主按 Esc →「退出游戏」并确认，等保存完成。失败时选「返回」，等队友结束对话或选卷轴后重试。「直接退出」沿用上次保存。
+[b]下次续玩[/b]　原房主建房，邀请至少一名原队友。各自选回原栏位并准备，房主核对时间，点「继续上局」。缺席的原队友可稍后重连。
 
-[h2]存档与成就[/h2]
-首次选档导入原版同栏解锁进度，不带入关卡和装备。两版共用 save\SeamlessSave，换版或卸载请保留。原版云存档不变。PlayCoop.exe 单人也能推进联机存档。
+重连跟上房主关卡。存活重连或被救起有 3 秒无敌。倒地同关返回通常仍需救援，队伍过关则复活。唯一存活的客机掉线会团灭。续玩至少一人须能存活进场。
+灯塔重连同步火焰高度和侍女战斗阶段。
+各端进关和房主正常退出时保存。房主意外退出后回到最近共同保存点。每栏一局，新局首次保存后替换。重开、团灭或通关结束本局。删档或重新导入清除记录。无保存点或 BOSS Rush 无法续玩。
 
-Steam 成就默认开启，可在「多人游戏」各自关闭，工坊更新后恢复开启。每日挑战排行榜关闭。
+[h2]存档与进度[/h2]
+首次选档导入原版同栏解锁，云存档不变。两版及启动器单人共用 save\SeamlessSave，请各自完整备份。成就默认开启，可在「多人游戏」单独关闭，更新后重置。每日挑战排行榜关闭。
 
-[h2]谁开房？[/h2]
-地图、难度和剧情随房主，主线进度各自保存。补符文让缺的人开房，探路让已开通的人开房。
-[list]
-[*]仅房主有蜘蛛符文，队友本局可借用。借用不解锁符文或成就，本局取得可保留。
-[*]仅队友有，房主无法借用。
-[*]都没有，一人取得，两人永久解锁。
-[/list]
-[b]BOSS 细胞[/b] 持有数看个人，激活数看房主。前四颗按本局新获得的编号共享。第五颗单独判定。[spoiler]先集齐前四颗，再以四或五细胞难度击败巨人。每人限领一次，沿用原版奖励限制。[/spoiler]
+地图、难度和剧情随房主。队友保留自身能力，可借用房主符文，不解锁符文或成就。共同取得可永久保留。
+BOSS 细胞激活数随房主。前四颗按新获编号共享，第五颗看个人。[spoiler]先集齐四颗，再以四或五细胞击败巨人。每人一次，沿用原版奖励限制。[/spoiler]
 
-[h2]掉落与进度[/h2]
-[list]
-[*]宝箱、商店和怪物按个人解锁池出装备。换下或从背包丢出的装备保留等级和词条，同房间队友可捡。
-[*]掉落的食物和血瓶补给可分享，份数不变，每份仅可使用或回收一次。商店补给归买家。
-[*]图纸全队携带，交付前团灭会丢失，交付后人人可投。收藏家和传奇铸造所各自投资、解锁。
-[/list]
-[h2]救援[/h2]
-靠近队友按住交互键，花一口血瓶救人。存活玩家都在同一出口确认后，倒地队友下关半血复活。
-倒地可观战，按 Esc 发起或确认重开。手动重开和跳过结局需全员同意，包括倒地玩家。
+[h2]掉落与救援[/h2]
+装备各自随机。换下或丢出的装备保留等级和词条，同房间可捡。掉落补给可分享，每份限用或回收一次。商店补给归买家。
+图纸交付前团灭会丢失，交付后共享。收藏家和传奇铸造所各自投资、解锁。
+靠近长按交互，花一口血瓶救人。存活玩家确认同一出口后，倒地队友下关半血复活。手动重开和跳过结局需全员同意。
 
-[h2]辅助模式与血量[/h2]
-敌人生命值、敌人和陷阱伤害、减速、招架和陷阱辅助、地图揭示、拟态魔设置跟随房主。自动攻击和自动破门各自选择，离房恢复个人设置。
-开局锁定辅助模式的敌人生命值。以此为基础，每多一人，小怪与精英默认加 80%，BOSS 加 150%。房主开局前可各调 0%–200%，普通和自定均生效。0% 表示不随人数增加。
+[h2]联机设置[/h2]
+辅助模式的敌人生命、敌人和陷阱伤害、减速、招架和陷阱辅助、地图揭示、拟态魔随房主。自动攻击和自动破门自选，离房恢复个人设置。
+开局锁定辅助模式敌人生命。每多一人，小怪与精英默认 +80%，BOSS +150%。房主开局前可各调 0%–200%。
+无需自定符文。队友在「自定装备池」取消勾选后准备，房主在「自定合作」选自己的装备池及全队难度、初始金币、变异限制。排除列表按个人栏位保存。
 
-[h2]自定合作[/h2]
-无需自定符文。队友在「自定装备池」取消勾选不想随机到的装备，返回后准备。全员准备后，房主点「自定合作」，选个人装备池及全队难度、初始金币、变异限制。个人排除列表随栏位保存，换房主仍生效。
+非官方 MOD，需另装游戏。
 
-[h2]帮助[/h2]
-按键有提示音？用 Win 或 Alt+Tab 切出再切回。分享日志前请隐去昵称和房间号。
-
-非官方 MOD，需另装《死亡细胞》。游戏及商标归各自权利人所有。
-
-[h1]Seamless Co-op for 2–6 Steam friends[/h1]
-Play together at any progress level. Split up, trade gear, regroup at exits and fight bosses.
+[h1]Seamless Co-op for 2–6 friends[/h1]
 
 [b]Dead Cells on Steam only / Windows x64 / build 23762174 / mod {version}[/b]
-Workshop and GitHub builds work together. Match game and mod versions, ideally DLC too. DCCM 35.16.4 and runtime included. No extra subscriptions.
+Workshop and GitHub builds work together. Match game and mod versions, ideally DLC too. Includes DCCM 35.16.4.
 
-[h2]Launch[/h2]
-Steam's Play button runs vanilla. Use the launcher for co-op.
-1. Subscribe, let Steam download, then right-click Dead Cells in Library → Manage → Browse local files.
-2. Go up twice to steamapps. Run
+[h2]Start playing[/h2]
+1. Subscribe and download. Right-click Dead Cells in Steam → Manage → Browse local files. Go up twice to steamapps. Run
 [b]workshop\content\588650\3861553814\PlayCoop.exe[/b]
-3. First launch offers a desktop shortcut. Allow time for caching. Press Space at the DCCM prompt.
+Press Space at the DCCM prompt. Steam starts vanilla.
+2. Add the host and enable Steam Overlay. Host via 多人游戏 → 创建好友房间 → 邀请 Steam 好友. Accept on the modded main menu or copy the lobby code and use 多人游戏 → 加入好友 → 从剪贴板加入.
+3. Pick slots and ready up. Hosts start runs via 开始合作 or 自定合作.
 
-[h2]Team up[/h2]
-Sign in, add the host and enable Steam Overlay.
-1. Host via 多人游戏 → 创建好友房间 → 邀请 Steam 好友. Accept invites on the modded main menu.
-2. Or copy the host's code and join via 多人游戏 → 加入好友 → 从剪贴板加入.
-3. All pick slots (选择存档) and ready up (准备). The host selects 开始合作.
-Runs start in the first biome. No late joins or resuming after disbanding.
+[h2]Reconnect or resume[/h2]
+Normal and custom runs require the original host, players, Steam accounts, slots and versions.
+[b]Host still playing?[/b] Guests retry once at the main menu after a brief disconnect. After quitting or relaunching, check your slot under 存档 and select 多人游戏 → 重新连接上局. Wait out cutscenes or transitions.
+[b]Save and quit[/b] The host confirms Esc → 退出游戏 and waits. If saving fails, pick 返回 and retry after dialogue or scroll selection. 直接退出 keeps the last save.
+[b]Resume later[/b] The host invites at least one original teammate to a new lobby. Pick the same slots and ready up. The host checks the time and selects 继续上局. Absent teammates can reconnect later.
 
-[h2]Saves and achievements[/h2]
-Slots import vanilla unlocks once, excluding gear and level. Cloud saves stay intact. Keep save\SeamlessSave across installs. Both builds and solo via PlayCoop.exe use it.
+Rejoin in the host's biome. Rejoining alive or being revived grants 3 seconds of immunity. Downed players usually need help unless the team advanced. If a guest is the sole survivor and disconnects, the team wipes. Resuming requires a survivor.
+Lighthouse rejoins sync the fire and the Servants' phase.
+Each PC saves on biome entry and when the host quits. A host crash restores the last shared checkpoint. One run per slot, replaced on the next run's first save. Restarts, wipes and clears end it. Deleting or reimporting erases it. No resume in Boss Rush or without a checkpoint.
 
-Steam achievements start enabled. Opt out in Multiplayer. Workshop updates reset them to on. Daily Challenge rankings stay off.
+[h2]Saves[/h2]
+First use imports vanilla unlocks. Cloud saves stay intact. Both builds and launcher solo use save\SeamlessSave. Back it up on each PC. Achievements default to on after install or update. Opt out in 多人游戏. Daily rankings stay off.
 
-[h2]Who hosts?[/h2]
-The host sets the map, difficulty and story. All keep progress. Pick a host who needs the rune or has the route open.
-[list]
-[*]Only the host has the Spider Rune? Guests can borrow it without unlocking it or its achievement. Find it to keep it.
-[*]Only guests have it? They alone can climb.
-[*]Neither has it? One pickup unlocks it for both.
-[/list]
-[b]Boss Stem Cells[/b] Totals are personal. The host sets the active count. New cells 1–4 are shared by number. The fifth is personal. [spoiler]Own all four before beating the Giant at 4 or 5 BC. Once per player. Normal reward rules apply.[/spoiler]
+The host sets the map, difficulty and story. Guests keep their abilities and borrow host runes without unlocking them or their achievements. Runes earned together are permanent.
+The host sets active Boss Cells. Share new cells 1–4 by number. The fifth is personal. [spoiler]Own four before beating the Giant at 4 or 5 BC. Once per player. Normal reward rules apply.[/spoiler]
 
-[h2]Loot and progress[/h2]
-[list]
-[*]Chests, shops and mobs use your unlocks. Gear you swap out or drop from your pack keeps its level and affixes for teammates in the room.
-[*]Share dropped food and flask refills. Same drop counts. Use or recycle each once. Shop supplies stay with buyers.
-[*]A wipe costs the team undelivered blueprints. After delivery all can invest. Collector and Legendary Forge investments and unlocks are personal.
-[/list]
-[h2]Revival[/h2]
-Hold Interact nearby to revive for one flask charge. If all survivors confirm the same exit, fallen players return at half HP next biome.
-While down, spectate or press Esc to propose or approve a restart. Manual restarts and ending skips need all votes, including yours.
+[h2]Loot and revives[/h2]
+Gear rolls are personal. Swapped or discarded gear keeps its level and affixes for others in the room. Share dropped supplies. Use or recycle each once. Shop supplies stay with buyers.
+A wipe costs undelivered blueprints. Delivered ones are shared. Collector and Forge investments and unlocks are personal.
+Hold Interact nearby to revive for one flask charge. All survivors confirm the same exit to revive fallen players at half HP next biome. Manual restarts and ending skips need all votes.
 
-[h2]Assist Mode and HP[/h2]
-The host sets enemy HP, enemy and trap damage, slower enemies, parry and trap assists, map reveal and mimic rules. Auto-attack and automatic door breaking stay personal. Your settings return on leaving.
-Assist Mode HP locks at launch. Each extra player adds 80% of that base to mobs and elites, 150% to bosses. Hosts can set each bonus to 0%–200% before normal or custom runs. Zero keeps the base HP.
+[h2]Settings[/h2]
+The host sets Assist Mode enemy HP, enemy and trap damage, slower enemies, parry and trap assists, map reveal and mimics. Auto-attack and auto-breaking doors stay personal. Settings return on exit.
+Assist HP locks at launch. Each extra player adds 80% to mobs and elites, 150% to bosses. Hosts can set each to 0%–200% before starting.
+No Customization Rune needed. Guests uncheck gear in 自定装备池 before readying up. Hosts choose their gear pool, team difficulty, starting gold and mutation limits in 自定合作. Exclusions save per slot.
 
-[h2]Custom Mode[/h2]
-No Customization Rune needed. Guests uncheck unwanted gear in 自定装备池, return and ready up. When all are ready, the host sets their pool, team difficulty, starting gold and mutation limits in 自定合作. Exclusions follow each slot across hosts.
+Unofficial mod. Install the game separately.
 
-[h2]Help[/h2]
-Keys beep? Switch out with Win or Alt+Tab and back. Redact names and room codes before sharing logs.
-
-Unofficial mod. Install Dead Cells separately. Game and trademarks belong to their owners.
-
-工坊启动日志 / Workshop launch log
+日志 / Log
 %LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log
 [url=https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop#readme]详细说明 / Guide[/url] · [url=https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/issues]问题反馈 / Report an issue[/url]

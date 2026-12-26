@@ -5,9 +5,9 @@ public sealed partial class NetNode
 {
     private const double HandshakeTimeoutSeconds = 8.0;
 
-    private static string BuildHelloLine() => string.Create(
+    private string BuildHelloLine() => string.Create(
         CultureInfo.InvariantCulture,
-        $"HELLO|{BuildInfo.NetworkProtocolVersion}|{BuildInfo.NetworkBuild}\n");
+        $"HELLO|{BuildInfo.NetworkProtocolVersion}|{BuildInfo.NetworkBuild}|{_greeting.Encode()}\n");
 
     private static string BuildWelcomeLine() => string.Create(
         CultureInfo.InvariantCulture,
@@ -31,7 +31,8 @@ public sealed partial class NetNode
         }
 
         var parts = line.Split('|');
-        if (parts.Length != 3 || !string.Equals(parts[0], expectedTag, StringComparison.OrdinalIgnoreCase))
+        if (parts.Length != (expectedTag == "HELLO" ? 4 : 3) ||
+            !string.Equals(parts[0], expectedTag, StringComparison.OrdinalIgnoreCase))
         {
             failure = "legacy or malformed handshake";
             return false;
@@ -97,11 +98,19 @@ public sealed partial class NetNode
                 newlyCompleted = client.TryCompleteHandshake();
             }
 
+            if (newlyCompleted && _admission != null)
+                Interlocked.Or(ref _returningMask, 1 << senderId);
             _connectedClientCount = CountCompletedHostClientsLocked();
         }
 
         if (!newlyCompleted)
             return;
+
+        MainThreadPump.EnqueueCriticalMainThreadCoalesced($"run:arrive:{senderId}", () =>
+        {
+            if (IsCurrentNetworkSession() && IsHostClientHandshakeComplete(senderId))
+                RunResume.Connected(this, senderId);
+        });
 
         lock (_sync)
         {

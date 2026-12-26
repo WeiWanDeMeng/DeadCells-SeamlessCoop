@@ -39,6 +39,7 @@ public partial class MobsSynchronization
                 ? Ghost.KingWeaponSupport.WithKingContext(hero, target, () => orig(sister))
                 : orig(sister);
         InstallTowerFire();
+        Hook_AmazonBrutal.cineDashPhaseSpinning += UpdateBladesEntrance;
         // During the chase a remote target can be between platforms when
         // the teleport charges. Vanilla ignores findTPSpotBehindHero's false
         // result and can consume the initial (0,0) as a real destination.
@@ -93,6 +94,34 @@ public partial class MobsSynchronization
 
     private static bool InServantFight(AmazonBase sister) =>
         sister.inFirstBossFight || sister.inSecondBossFight || sister.inThirdBossFight;
+
+    private static void UpdateBladesEntrance(Hook_AmazonBrutal.orig_cineDashPhaseSpinning orig, AmazonBrutal sister)
+    {
+        // Only the third entrance sets this cinematic dash. A fall return
+        // can strand its wall target on a lower floor. Unlike the other two
+        // sisters, Brutal.postUpdate keeps playing the spin even over death,
+        // replacing the animation whose onEnd releases the entire party.
+        if (WorldSession == null || sister._level?.map?.id?.ToString() != "Lighthouse" ||
+            (!sister.playingDeathAnim && !sister.playingPotionAnim && sister.cineTargetWallPos != null &&
+             sister._level.game?.curCine is dc.cine.StartAmazonBrutalBossFight { destroyed: false }))
+        {
+            orig(sister);
+            return;
+        }
+
+        // Match the native landing cleanup without replaying the impact
+        // or interrupting a combat dash, a potion or a defeat animation.
+        const int cinematicDash = 511705088;
+        ClearPowerTimer(sister, cinematicDash);
+        sister.cineTargetWallPos = null;
+        if (sister.playingDeathAnim || sister.playingPotionAnim || sister.spinning || sister.dashPhase) return;
+        sister.cancelVelocities();
+        sister.move?.stop();
+        sister.hasGravity = true;
+        sister.enableAllPhysics(Ref<bool>.Null);
+        if (sister.spr?.groupName?.ToString() == "spinAtk")
+            sister.spr.get_anim()?.stopWithStateAnims();
+    }
 
     // The chase can move a sister to another floor before a slow client
     // finishes loading. The initial registry burst may then be gone, and the

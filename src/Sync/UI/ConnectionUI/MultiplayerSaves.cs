@@ -928,17 +928,25 @@ namespace SeamlessCoop
                 // Manual imports may replace a slot. Keep a recoverable copy of its complete state.
                 foreach (var file in new[] { path, journal, journal + ".bak", LocalSlots.OutfitPath(targetSlot) })
                     if (System.IO.File.Exists(file)) System.IO.File.Copy(file, file + ".before-import", true);
-                dc.tool.File.Class.saveBytes.Invoke(MakeHLString(targetRelativePath), sourceBytes);
-                LocalSlots.ClearOutfit(targetSlot);
-                if (sourceSlot != targetSlot) SharedProgress.ClearSlot(targetSlot);
-                MUser.ClearCoopId(targetSlot);
+                LocalSlots.Replace(targetSlot, sourceBytes, sourceSlot != targetSlot);
                 return true;
             }
             catch (Exception ex)
             {
                 _log?.Warning("[NetMod] Failed to import original save into multiplayer slot: {Message}", ex.Message);
+                SlotChangeFailed();
                 return false;
             }
+        }
+
+        internal static void SlotChangeFailed()
+        {
+            try
+            {
+                MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(
+                    "存档操作未完成，请检查文件是否被占用，再重试。", 5, 1);
+            }
+            catch { }
         }
 
         internal static void SetCurrentSaveSlot(int slot)

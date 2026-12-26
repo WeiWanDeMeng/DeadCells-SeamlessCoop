@@ -34,6 +34,7 @@ public partial class WorldSync
         Hook__DefaultPause.__constructor__ += (orig, pause) =>
         {
             orig(pause);
+            RunResume.WrapQuit(pause);
             if (LobbySession.NetRef is not { IsAlive: true, HasRemote: true } net ||
                 !LobbySession.IsInActualRun() || pause.btnRetry == null) return;
 

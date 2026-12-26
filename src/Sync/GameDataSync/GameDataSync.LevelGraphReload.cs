@@ -155,7 +155,7 @@ namespace SeamlessCoop
 
         private static void TryTriggerLevelReload(string graphLevelId)
         {
-            if (string.IsNullOrWhiteSpace(graphLevelId))
+            if (RunResume.Restoring || string.IsNullOrWhiteSpace(graphLevelId))
                 return;
 
             LevelReloadReason reason;

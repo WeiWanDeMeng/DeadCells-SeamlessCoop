@@ -69,6 +69,8 @@ namespace SeamlessCoop
         internal static void NotifyMultiplayerSaveSlotChanged()
         {
             InvalidateLocalContinueSaveStateCache();
+            RunResume.InvalidateMenu();
+            RunResume.AnnounceSlot();
             _ConnectionUI.RefreshLocalHeroCosmeticsForSaveSlot();
             SendCoopStateToRemote();
             SendLocalCosmeticsToRemote();

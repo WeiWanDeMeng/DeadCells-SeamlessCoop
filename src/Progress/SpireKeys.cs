@@ -19,6 +19,31 @@ internal static class SpireKeys
     // blueprint and purchase checks on their original native paths.
     internal static void Install()
     {
+        // The generator puts one reference to the blue key in each shop
+        // category. A shop without a category selector can display that
+        // very same key on multiple stands. Only the buyer's successful
+        // purchase consumes these copies. Never remove the other wares.
+        Hook_ShopBooth.onActivate += (orig, booth, hero, held) =>
+        {
+            if (booth.item?.getItemKind() is not { } kind || kind.ToString() != "STSMerchantKey" ||
+                !WorldSync.SameRuntimeObject(hero, WorldSync.me) ||
+                !SharedProgress.IsRunUser(booth._level?.game?.user) || hero.inventory is not { } inventory)
+            {
+                orig(booth, hero, held);
+                return;
+            }
+            var level = booth._level;
+            var key = booth.item;
+            if (inventory.countItemKind(kind) == 0)
+            {
+                orig(booth, hero, held);
+                if (!booth.destroyed && inventory.countItemKind(kind) == 0) return;
+            }
+            if (level?.savedEntities is not { } actors) return;
+            for (int i = actors.length - 1; i >= 0; --i)
+                if (actors.getDyn(i) is ShopBooth { destroyed: false } other &&
+                    WorldSync.SameRuntimeObject(other.item, key)) other.destroy();
+        };
         Hook_LootGen.generate += (orig, generator) =>
         {
             var previous = _keyGeneration;

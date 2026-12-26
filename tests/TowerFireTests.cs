@@ -26,6 +26,20 @@ public partial class NetworkReplayTests
         Assert.Equal(640, TowerFire.Step(640, 300, 650, false));
     }
 
+    [Theory]
+    [InlineData(1, false, 950, "Combat", true)]
+    [InlineData(2, false, 950, "Special", true)]
+    [InlineData(0, false, 950, "Combat", false)]
+    [InlineData(3, false, 950, "Combat", false)]
+    [InlineData(2, true, 950, "Combat", false)]
+    [InlineData(1, false, 950, "Boss", false)]
+    [InlineData(1, false, 950, null, false)]
+    [InlineData(1, false, 1000, "Combat", false)]
+    [InlineData(2, false, 1050, "Combat", false)]
+    public void TowerFireFollowsSurvivorsOnlyAboveAClearedArena(int chase, bool fighting, int feet,
+        string? room, bool expected) =>
+        Assert.Equal(expected, TowerFire.LeftArena(chase, fighting, 1000, feet, room));
+
     [Fact]
     public void TowerFireOnlyAcceptsNewHostSamples()
     {

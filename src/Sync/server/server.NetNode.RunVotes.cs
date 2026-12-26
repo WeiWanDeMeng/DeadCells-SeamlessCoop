@@ -4,7 +4,7 @@ using SeamlessCoop;
 public sealed partial class NetNode
 {
     // A ghost, HP sample or local camera may have disappeared during a movie.
-    // Only a completed transport handshake defines a voting seat.
+    // A reconnect is a voting seat once the hero has loaded.
     internal int RunSeats()
     {
         int seats = 1;
@@ -12,6 +12,7 @@ public sealed partial class NetNode
         {
             for (int id = 2; id <= CoopParty.Capacity; id++)
             {
+                if (WaitingForHero(id)) continue;
                 if (_useSteamTransport
                     ? _steamClients.TryGetValue(id, out var steam) && steam.HandshakeComplete
                     : _clients.TryGetValue(id, out var tcp) && tcp.HandshakeComplete)

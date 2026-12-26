@@ -133,6 +133,17 @@ internal static class CoopAssist
         _hostPreference = room.Assist.EnemyHealth;
     }
 
+    internal static void LockForResume(NetNode room, AssistRules saved)
+    {
+        // Loading a native game skips the NewGame launch hook. Preserve the
+        // host's current preference on disk, keep this run's HP for future
+        // spawns, and publish the other currently editable settings as usual.
+        LockForLaunch(room);
+        if (!ReferenceEquals(_lockedHost, room) || Main.Class.ME?.options?.assistMode is not { } data) return;
+        room.PublishAssist(room.Assist with { EnemyHealth = saved.EnemyHealth });
+        KeepRunHealth(data);
+    }
+
     // Reset, disable and re-enable in vanilla can rewrite the entire options
     // object even with no HP slider. Keep the new preference for after the
     // room, but every spawn in this run uses the same native base multiplier.

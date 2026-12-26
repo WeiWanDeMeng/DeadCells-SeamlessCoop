@@ -41,6 +41,16 @@ internal static class DownedAnchor
         where T : struct, IMobTerrain =>
         MobPlacement.Surface(terrain, new MobFoot(cx, cy, .5, 1), out floor);
 
+    // A journal has no velocity. Keep short jumps in their own column,
+    // but a long drop or a fatal fall needs a real previous foothold.
+    internal static bool UsePreviousPlatform<T>(T terrain, double x, double y, bool falling,
+        int stableX, int stableY, out MobFoot platform) where T : struct, IMobTerrain
+    {
+        platform = default;
+        return (falling || !TryFloor(terrain, x, y, true, out _)) &&
+               TryFallReturn(terrain, stableX, stableY, out platform);
+    }
+
     internal static bool TryAtDeath<T>(T terrain, double x, double y, bool hazard, bool onLift,
         out double landingY) where T : struct, IMobTerrain
     {

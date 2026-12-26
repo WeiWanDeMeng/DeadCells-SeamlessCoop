@@ -15,10 +15,27 @@ internal sealed partial class SharedDrops
     {
         internal readonly List<ItemDrop> Pending = [];
         internal readonly List<InventItem> Purchases = [];
+        internal readonly HashSet<int> PrivateDrops = [];
     }
 
     private static readonly ConditionalWeakTable<Level, HealingQueue> HealingByLevel = new();
     [ThreadStatic] private static ShopBooth? _shop;
+
+    // The mimic drops the same item reference twice. Only one copy is
+    // personal. After a load there was no shop activation in this process.
+    internal static void RestoreMimicPurchase(dc.en.ShopMimicManager manager)
+    {
+        if (manager.mob is not { destroyed: false, life: > 0 } || manager.rewards is not { length: 2 } rewards ||
+            rewards.getDyn(0) is not InventItem item || !GearItems.Healing(item)) return;
+        var queue = HealingByLevel.GetOrCreateValue(manager._level);
+        if (!queue.Purchases.Any(p => Same(p, item))) queue.Purchases.Add(item);
+    }
+
+    internal static bool IsPaidFood(ItemDrop drop) => drop._level != null &&
+        HealingByLevel.TryGetValue(drop._level, out var queue) && queue.PrivateDrops.Contains(drop.__uid);
+
+    internal static void MarkPaidFood(ItemDrop drop) =>
+        HealingByLevel.GetOrCreateValue(drop._level).PrivateDrops.Add(drop.__uid);
 
     private static void InstallHealingDrops()
     {
@@ -45,7 +62,7 @@ internal sealed partial class SharedDrops
         Hook_ItemDrop.init += (orig, drop) =>
         {
             orig(drop);
-            if (_current?._creating == true || drop.destroyed || drop.inArmory ||
+            if (RunResume.Restoring || _current?._creating == true || drop.destroyed || drop.inArmory ||
                 LobbySession.NetRef is not { IsAlive: true, HasRemote: true } || drop._level is not { } level) return;
             try
             {
@@ -62,6 +79,7 @@ internal sealed partial class SharedDrops
                 if (paid >= 0)
                 {
                     queue.Purchases.RemoveAt(paid);
+                    queue.PrivateDrops.Add(drop.__uid);
                     return;
                 }
                 // Loot from a delayed kill can land after we left the room.

@@ -115,6 +115,7 @@ internal static class RunVotes
             MultiplayerUI.PushSystemMessage($"跳过本段结局  {count}　长按跳过键确认", 5, 1);
         if (net.IsHost && pass && kind is Restart or Finished)
         {
+            RunResume.EndRun(net);
             _launching = true;
             LobbySession.QueueHostRestart(kind == Restart ? "unanimous_restart" : "ending_complete");
         }

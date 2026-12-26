@@ -30,6 +30,7 @@ internal static class SharedProgress
     private static WorldGate _ownedGates, _pendingUnlocks;
     private static bool _applying;
     private static bool _ready;
+    private static int _soloSeed, _soloRun, _soloSpent;
 
     internal static void Install(ILogger logger)
     {
@@ -135,18 +136,13 @@ internal static class SharedProgress
                 profile.Apply(key, stage);
     }
 
-    internal static void ClearSlot(int slot)
-    {
-        try { SlotJournal.Clear(Journal(slot)); }
-        catch (Exception ex) { Report(ex); }
-    }
-
     internal static void ResetSessionState()
     {
         Flush();
         _book = null;
         _profile = null;
         _session = null;
+        _soloSeed = 0;
         _saved = null;
         _ready = false;
         _heartbeatAt = _resendAt = _scanAt = 0;
@@ -167,6 +163,7 @@ internal static class SharedProgress
             _ready = false;
             _book = null;
             _session = net;
+            _soloSeed = 0;
             _slot = LobbySession.ResolveSaveSlotNumber(null);
             LocalSlots.SelectedOutfit()?.Apply(user);
             if (net is { IsHost: false }) _remoteWorldOwner = new WeakReference<User>(user);
@@ -205,6 +202,12 @@ internal static class SharedProgress
         if (!ReferenceEquals(_profile?.User, user) || !ReferenceEquals(net, _session))
             Prepare(user, net);
         if (_saved == null || _profile == null || _ready) return;
+        if (net == null && user.userStats is { } stats)
+        {
+            _soloSeed = user.game?.data?.gameSeed ?? user.mainGameData?.gameSeed ?? 0;
+            _soloRun = stats.runs;
+            _soloSpent = stats.cellsSpent;
+        }
         _lastOutfit = LocalSlots.Outfit.Read(user);
         _ready = true;
         _scanAt = 0;
@@ -398,6 +401,14 @@ internal static class SharedProgress
         {
             SlotJournal.Save(Journal(_slot), _book.Saved);
             _book.MarkWritten();
+            // Keep the existing permanent journal format. A separate record
+            // attributes only investments actually persisted in solo play.
+            if (_soloSeed > 0 && _session == null &&
+                _book.Saved.TryGetValue("w:stat.cellsSpent", out int total) && total > _soloSpent)
+            {
+                RunFiles.RememberSolo(RunFiles.PathFor(_slot), new(_soloSeed, _soloRun, _soloSpent, total));
+                _soloSpent = total;
+            }
         }
         catch (Exception ex) { Report(ex); }
     }

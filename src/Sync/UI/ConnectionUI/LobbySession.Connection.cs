@@ -123,9 +123,10 @@ namespace SeamlessCoop
                 UiBegin();
                 RoomHeading(true);
                 var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
-                var canLaunch = NetRef?.HasRemote == true && AllPlayersReady();
-                UiButton("开始合作", () => StartHostRunNormalMode(screen), "全员准备后，从第一关开始新一局", canLaunch, 0x59D5FF);
-                UiButton("自定合作", () => OpenCoopCustomMenu(screen), "设置世界规则和自己的装备池。全员准备后可在自定界面开始游戏");
+                var canLaunch = !RunResume.Negotiating && NetRef?.HasRemote == true && AllPlayersReady();
+                ShowContinueChoice(screen, canLaunch);
+                UiButton("开始合作", () => StartHostRunNormalMode(screen), "从第一关开始，新局保存后会替换本栏的合作恢复点", canLaunch, 0x59D5FF);
+                UiButton("自定合作", () => OpenCoopCustomMenu(screen), "设置世界规则和自己的装备池。新局保存后会替换本栏的合作恢复点", !RunResume.Negotiating);
                 UiButton("敌人血量", () => OpenEnemyHealthMenu(screen), "调整每多一人时小怪与 BOSS 的血量加成，普通合作和自定合作均生效");
                 UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
                 UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
@@ -196,10 +197,18 @@ namespace SeamlessCoop
 
                 UiBegin();
                 RoomHeading(false);
-                UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
-                UiButton("自定装备池", () => OpenCoopCustomMenu(screen), "仅自定合作生效。返回后自动保存，请重新准备");
-                var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
-                UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
+                if (NetRef is { DirectRejoin: true })
+                {
+                    UiInfo("正在重新连接上局…", 0x85EFB5);
+                    UiInfo("房主正在过场或切换关卡时，可能需要稍等。", 0xABBBD0);
+                }
+                else
+                {
+                    UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
+                    UiButton("自定装备池", () => OpenCoopCustomMenu(screen), "仅自定合作生效。返回后自动保存，请重新准备");
+                    var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
+                    UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
+                }
                 UiButton(
                     "离开房间",
                     () =>
@@ -322,6 +331,7 @@ namespace SeamlessCoop
             Tools.GameTrace.Event("net", "remote connected (local role={Role})", role);
             ResetHostDisconnectCountdown();
             SendUsernameToRemote();
+            RunResume.AnnounceSlot();
             SendLocalReadyState();
             SendCoopStateToRemote();
             SendLocalCosmeticsToRemote();
@@ -329,11 +339,6 @@ namespace SeamlessCoop
             if (role == NetRole.Host)
             {
                 SendCachedDataToRemote();
-                lock (Sync)
-                {
-                    if (_inActualRun)
-                        SendCachedGeneratePayload();
-                }
                 ConnectionUI.NotifyConnectionsChanged();
 
                 if (_menuSelection == NetRole.Host)
@@ -397,6 +402,7 @@ namespace SeamlessCoop
         public static void NotifyRemoteDisconnected(NetRole role)
         {
             Tools.GameTrace.Event("net", "remote disconnected (local role={Role})", role);
+            if (role == NetRole.Client && IsInActualRun()) RunResume.ConnectionLost(NetRef);
             // Clear launch ACK/queued/ready state before any reconnect can reuse this NetNode.
             // This matters when one peer restarts its process while the other peer stays alive.
             try { RunLaunchCoordinator.OnRemoteDisconnected(role); } catch { }

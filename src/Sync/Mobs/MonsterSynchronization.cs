@@ -1283,7 +1283,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             {
                 lock (Sync)
                 {
-                    if (trackedMobs.Count > 0 || currentLevel != null)
+                    if ((trackedMobs.Count > 0 || currentLevel != null) && !RunResume.SavingDepartingClient(net))
                         ResetMobTrackingLocked("pre_update_net_unavailable");
                 }
                 orig(self);

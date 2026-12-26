@@ -106,8 +106,14 @@ public partial class InteractionSync
     private void PublishFixture(Entity entity, FixtureKind kind)
     {
         var net = LobbySession.NetRef;
-        if (!IsNetReadyForSend(net) || WorldSync.SameRuntimeObject(entity, _replayingFixture) ||
+        if (net == null || WorldSync.SameRuntimeObject(entity, _replayingFixture) ||
             entity._level is not { } level) return;
+        if (!IsNetReadyForSend(net))
+        {
+            if (net.IsHost && !net.HasRemote && FixtureRoom(level) is { Length: > 0 } room)
+                NoteResult(new(room, entity.cx, entity.cy, "", (int)kind));
+            return;
+        }
         var key = FixtureRoom(level);
         if (!string.IsNullOrEmpty(key)) SendFixture(net!, entity, kind, key);
     }
@@ -115,6 +121,7 @@ public partial class InteractionSync
     private static void SendFixture(NetNode net, Entity entity, FixtureKind kind, string key)
     {
         int x = entity.cx, y = entity.cy;
+        if (net.IsHost) NoteResult(new(key, x, y, "", (int)kind));
         switch (kind)
         {
             case FixtureKind.Chest: net.SendInterTreasureChest(x, y, key); break;
@@ -132,6 +139,7 @@ public partial class InteractionSync
     {
         if (WorldSync.me?._level is not { } here ||
             FindFixtureLayer(here, key) is not { } layer || !ValidCell(layer, x, y)) return;
+        NoteResult(new(key, x, y, "", (int)kind));
         if (WorldSync.SameRuntimeObject(here, layer) && !WorldSync.IsRemoteKingTransitionActive)
         {
             ApplyFixture(layer, kind, (int)x, (int)y);

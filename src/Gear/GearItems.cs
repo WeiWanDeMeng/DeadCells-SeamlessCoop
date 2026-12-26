@@ -24,7 +24,7 @@ internal static class GearItems
         return result;
     }
 
-    private static GearRoll ReadRoll(InventItem item) =>
+    internal static GearRoll ReadRoll(InventItem item) =>
         new(item.getItemKind().ToString(), item.getRawItemLevel(), item.ammo, item.overridedMoneyValue,
             ReadAffixes(item.affixes), ReadAffixes(item.inactiveAffixes));
 
@@ -50,7 +50,7 @@ internal static class GearItems
         return true;
     }
 
-    private static void ApplyRoll(InventItem item, GearRoll gear)
+    internal static void ApplyRoll(InventItem item, GearRoll gear)
     {
         // Restore the exact lists in their original order. addAffix would change
         // ammo, propagate modifiers to paired items and run local random rolls.

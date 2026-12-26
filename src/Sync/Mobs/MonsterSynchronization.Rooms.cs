@@ -30,7 +30,23 @@ public partial class MobsSynchronization
     // those deferred registrations will run again when a ZDoor is used.
     private static readonly HashSet<Level> IndexedLayers = new(ReferenceEqualityComparer.Instance);
 
-    internal static void RestoreCastleRegistry(Level active)
+    internal static void RestoreCastleRegistry(Level active, int[]? bindings)
+    {
+        if (bindings is not { Length: > 0 } || !IsHostAuthorityForNetIds())
+        {
+            RebuildCastle(active);
+            return;
+        }
+        lock (Sync)
+        {
+            _restoringIds = UnpackBindings(bindings);
+            nextRuntimeSyncId = Math.Max(nextRuntimeSyncId, bindings[0]);
+            try { RebuildCastle(active); }
+            finally { _restoringIds = null; }
+        }
+    }
+
+    private static void RebuildCastle(Level active)
     {
         var root = active;
         if (active.isSubLevel && active.game?.subLevels is { } layers)

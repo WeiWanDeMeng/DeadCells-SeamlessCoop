@@ -474,6 +474,7 @@ namespace SeamlessCoop
             Hook_Boot.onExit += OnBootExit;
             Hook_Game.pause += Hook_Game_pause;
             EndingSync.Install();
+            RunResume.Install();
             CoopAssist.Install();
             InstallRestartVote();
             InstallRescuePriority();
@@ -742,6 +743,13 @@ namespace SeamlessCoop
             {
                 senderGenericEventId = self.genericEventId?.ToString()?.Trim();
                 try { senderWasUsed = self.used; } catch { }
+                // A local marker can fire before the queued fall return, just
+                // like a peer's entrance. The cutscene reads the hero's room
+                // again later when it computes the sisters' landing sites.
+                if (senderLevelId == "Lighthouse" && !senderWasUsed && dh is Hero climber &&
+                    ServantStage.IsArenaTrigger(senderGenericEventId) && _net is { IsAlive: true, HasRemote: true } &&
+                    Ghost.FatalFallRecovery.HasPendingReturn(climber))
+                    return;
                 if (senderGenericEventId == "roomMedusa" && dh is Hero hero &&
                     JoinActiveMedusa(self, hero)) return;
                 if (dh is Hero player && EndingSync.HandleClockTrigger(senderGenericEventId, self, player, orig))
@@ -849,6 +857,7 @@ namespace SeamlessCoop
 
         private void Hook__Save_save(Hook__Save.orig_save orig, User u, bool onlyGameData)
         {
+            if (RunResume.Restoring) return;
             // A connected client is rendering a host-authored world assembled from remote graph,
             // entity and serializer state. Persisting that reconstruction locally is unsafe: the
             // client does not own the authoritative run and transient remote identities can be
@@ -1343,6 +1352,7 @@ namespace SeamlessCoop
         {
             if (!_ready) return;
             var hitchStart = RuntimeHitchWatch.Start();
+            GameKeyboard.Tick();
             PumpSteamCallbacksForOverlay();
             MainThreadPump.ProcessMainThreadQueue();
             PlayPopupWindowGuard.Tick();
@@ -1354,6 +1364,7 @@ namespace SeamlessCoop
             SteamConnect.Tick();
             SharedProgress.Tick();
             SharedDrops.Tick();
+            RunResume.Tick();
             if (IsMainLevelTransitionActive || PartyDefeatActive)
             {
                 _pendingShieldPose = null;

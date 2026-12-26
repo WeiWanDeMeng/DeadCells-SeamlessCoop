@@ -18,6 +18,9 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
     private readonly int _attempt = net.Attempt;
     private readonly DropAuthority _authority = new();
     private readonly Queue<DropEvent> _local = new();
+    private readonly List<DropEvent> _exchanges = new();
+    private long _exchangeStarted, _exchangeRetry;
+    private bool _savingExchange;
     private readonly HashSet<int> _connected = new();
     private readonly Dictionary<Guid, GroundItem> _items = new();
     private readonly HashSet<Guid> _gone = new();
@@ -33,6 +36,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         public DropEvent Offer = offer;
         public ItemDrop? Actor = actor;
         public DropDelivery? Delivery;
+        public bool FromSave;
         public bool Failed;
         public bool Landed;
         public bool MoveWhenActive;
@@ -117,7 +121,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             var node = LobbySession.NetRef;
             if (node is not { IsAlive: true } || !LobbySession.IsInActualRun())
             {
-                _current = null;
+                if (!RunResume.SavingDepartingClient(node)) _current = null;
                 return;
             }
             if (WorldSync.IsMainLevelTransitionActive || WorldSync.me?._level is not { } level) return;
@@ -183,6 +187,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             else Apply(e);
         }
         RetryPendingRequest(now);
+        FlushExchanges(now);
         while (_local.TryDequeue(out var request)) Decide(_net.id, request);
         foreach (var ground in _items.Values)
         {
@@ -215,11 +220,56 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
 
     private void Offer(DropEvent offer, ItemDrop drop)
     {
-        _items[offer.Id] = new(offer, drop)
+        _items[offer.Id] = new(offer, drop);
+        if (offer.Gear is { Healing: false } && HoldExchange(offer)) return;
+        Publish(offer);
+    }
+
+    private bool HoldExchange(DropEvent e)
+    {
+        if (!RunResume.NeedsReceipt(_net)) return false;
+        if (_exchanges.Count == 0) _exchangeStarted = Environment.TickCount64;
+        _exchanges.Add(e);
+        return true;
+    }
+
+    // A swap can both take an item and offer its replacement. Wait for the
+    // native dialog and disposal queue to finish and save both changes once.
+    private void FlushExchanges(long now)
+    {
+        if (_exchanges.Count == 0 || now < _exchangeRetry) return;
+        Guid receipt;
+        _savingExchange = true;
+        try
         {
-            Delivery = _net.IsHost ? null : new(offer, Environment.TickCount64, [1])
-        };
-        Submit(offer);
+            if (!RunResume.TryRecordExchange(_net, out receipt))
+            {
+                _exchangeRetry = now + 150;
+                if (now - _exchangeStarted < 350) return;
+                // If the disk or native writer failed, an invalid reference
+                // blocks rollback to the old inventory until a group save.
+                receipt = Guid.NewGuid();
+                Log.Warning("[Drops] Exchange could not be saved, awaiting next joint save");
+            }
+        }
+        finally { _savingExchange = false; }
+        foreach (var e in _exchanges) Publish(e with { Exchange = receipt });
+        _exchanges.Clear();
+    }
+
+    private void Publish(DropEvent e)
+    {
+        if (!_net.IsHost)
+        {
+            if (e.Op == DropOp.Offer)
+            {
+                if (!_items.TryGetValue(e.Id, out var item)) return;
+                item.Offer = e;
+                item.Delivery = new(e, Environment.TickCount64, [1]);
+            }
+            else _settlements.Track(e, Environment.TickCount64);
+        }
+        Submit(e);
     }
 
     private GroundItem? Find(ItemDrop drop)
@@ -227,6 +277,60 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         foreach (var item in _items.Values)
             if (Same(item.Actor, drop)) return item;
         return null;
+    }
+
+    internal static bool IsShared(ItemDrop drop) => _current?.Find(drop) != null;
+
+    internal static bool CanCheckpoint(NetNode net)
+    {
+        if (_current is not { } s || !ReferenceEquals(s._net, net)) return true;
+        return s._pending == null && s._choice == null && s._backpackSwap == null && s._executing == null &&
+            (s._savingExchange || s._exchanges.Count == 0) &&
+            s._candidates.Count == 0 && s._local.Count == 0 && !s._settlements.HasPending &&
+            !s._authority.ClaimInProgress && !s._creating &&
+            (net.IsHost || !s._items.Values.Any(item => item.Delivery?.Pending == true));
+    }
+
+    // Shared actors were omitted from the native save. Keep the authoritative
+    // offer id, including distinct food rolls made at identical coordinates.
+    internal static string[] OpenOffers(NetNode net, int map)
+    {
+        var rift = NativeCheckpoint.PairedRift(map);
+        return _current is { } s && ReferenceEquals(s._net, net)
+            ? s._items.Values.Where(g => NativeCheckpoint.OnFloor(g.Offer.Map, map, rift) &&
+                    g.Actor is not { destroyed: true })
+                .Select(g => g.Offer.Pack()).ToArray() : [];
+    }
+
+    internal static void RestoreOffers(NetNode net, RunStamp stamp, int map, string[] offers)
+    {
+        var s = _current = new(net, stamp.Session, stamp.Run);
+        var rift = NativeCheckpoint.PairedRift(map);
+        foreach (var wire in offers)
+        {
+            if (DropEvent.Parse(wire) is not { Op: DropOp.Offer } e || !NativeCheckpoint.OnFloor(e.Map, map, rift) ||
+                e.Session != stamp.Session || e.Run != stamp.Run || e.Attempt != stamp.Attempt) continue;
+            if (net.IsHost) s._authority.Handle(e.Seat, e);
+            s._items.TryAdd(e.Id, new(e, null) { FromSave = true, Landed = true });
+        }
+    }
+
+    internal static void ReconcileOffers(NetNode net, RunStamp stamp, int map, string[] offers)
+    {
+        if (_current is not { } s || s._net != net || net.IsHost) return;
+        var rift = NativeCheckpoint.PairedRift(map);
+        var open = new HashSet<Guid>();
+        foreach (var wire in offers)
+        {
+            if (DropEvent.Parse(wire) is not { Op: DropOp.Offer } e || !NativeCheckpoint.OnFloor(e.Map, map, rift) ||
+                e.Session != stamp.Session || e.Run != stamp.Run || e.Attempt != stamp.Attempt) continue;
+            open.Add(e.Id);
+            s.Apply(e);
+        }
+        foreach (var (id, item) in s._items.ToArray())
+            if (item.FromSave && NativeCheckpoint.OnFloor(item.Offer.Map, map, rift) &&
+                !open.Contains(id) && s._pending?.Id != id)
+                s.Apply(item.Offer with { Op = DropOp.Gone });
     }
 
     private void Submit(DropEvent e)
@@ -252,6 +356,10 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
             if (sender != _net.id && !_connected.Contains(sender)) return;
         }
         if (_authority.Handle(sender, e) is not { } decision) return;
+        if (decision.Op == DropOp.Offer ||
+            decision.Op == DropOp.Gone && e.Op == DropOp.Take && _items.ContainsKey(e.Id))
+            RunResume.GroundChanged(_net, sender, e.Exchange);
+        decision = decision with { Exchange = default };
         _net.SendDrop(decision);
         Apply(decision);
         if (decision.Op == DropOp.Offer && _items.TryGetValue(decision.Id, out var offered))

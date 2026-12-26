@@ -356,7 +356,7 @@ namespace SeamlessCoop
                     if (s_richterDestination != null)
                     {
                         if (MultiplayerSettingsStorage.EnableMobsSync)
-                            Mobs.MobsSynchronization.MobsSynchronization.RestoreCastleRegistry(heroNow._level);
+                            Mobs.MobsSynchronization.MobsSynchronization.RestoreCastleRegistry(heroNow._level, s_richterEnemies);
                         ClearRichterReturn();
                     }
                     s_pendingMainLevelReady = false;

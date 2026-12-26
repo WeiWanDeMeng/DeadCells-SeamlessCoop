@@ -60,6 +60,7 @@ namespace SeamlessCoop.KingHead
 
         object IHxbitSerializable<object>.GetData()
         {
+            NativeCheckpoint.SawAvatar();
             return new();
         }
 

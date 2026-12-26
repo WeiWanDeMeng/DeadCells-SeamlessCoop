@@ -46,10 +46,10 @@ public sealed class CoopMod(ModInfo info) : ModBase(info)
 
 internal static class BuildInfo
 {
-    internal const string Version = "1.9.18";
+    internal const string Version = "2.0.0";
     internal const string NetworkBuild = Version;
     internal const string SourceMarker = "SeamlessCoop-" + Version;
-    internal const int NetworkProtocolVersion = 65041;
+    internal const int NetworkProtocolVersion = 65042;
 }
 
 internal static class MultiplayerSettingsStorage

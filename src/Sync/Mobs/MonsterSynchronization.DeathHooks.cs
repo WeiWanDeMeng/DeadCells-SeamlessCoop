@@ -253,6 +253,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     {
                         RememberHostDeathTombstoneLocked(self, dieSyncId, dieX, dieY, identityToken, killer, strike);
                     }
+                    RunResume.ConfirmedDeath(identityToken);
 
                     if (deathRegistration is { } entry && entry.Generation == identityToken)
                     {

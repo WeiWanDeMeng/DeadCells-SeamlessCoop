@@ -51,7 +51,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 if (nextRuntimeSyncId < 1)
                     nextRuntimeSyncId = 1;
-                var netId = nextRuntimeSyncId++;
+                var netId = AllocateId(mob);
                 s_unannouncedHostMobIds.Add(netId);
                 MobToId[mob] = netId;
                 IdToMob[netId] = mob;

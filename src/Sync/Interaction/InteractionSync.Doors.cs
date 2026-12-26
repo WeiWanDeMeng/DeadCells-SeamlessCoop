@@ -28,7 +28,11 @@ public partial class InteractionSync
         map.id?.ToString() == "ClockTower" &&
         map.getRoomAt(door.cx, door.cy)?.tplName?.ToString() == "ClockTowerEntrance";
 
-    private static bool IsLocalArenaDoor(Door door) =>
+    // Each player has a separate debt and must make their own decision to
+    // repay or break the Bank exit. A remote open bypasses repayment, and a
+    // remote onDie applies the curse and closes the local ATMs.
+    private static bool IsPersonalDoor(Door door) =>
+        door is dc.en.inter.door.BankMoneyCheckDoor ||
         door is dc.en.inter.door.BossDoor && door._level?.map?.id?.ToString() is "Swamp" or "DookuCastleHard";
 
     // HiddenTrigger closes the entrance on the local hero's crossing. Only
@@ -79,7 +83,7 @@ public partial class InteractionSync
         orig(self);
         // Arena seals are controlled by each player's entrance and the local
         // end of the fight. They must keep their native auto-close behaviour.
-        if (self == null || IsLocalArenaDoor(self))
+        if (self == null || IsPersonalDoor(self))
             return;
 
         _doorStableAnchors[self] = ComputeDoorStableAnchor(self);
@@ -120,7 +124,8 @@ public partial class InteractionSync
 
     private void TrySendDoorEvent(Door self, string action)
     {
-        if (_applyingRemoteDoorEvents || IsLocalArenaDoor(self) || action == "close" && IsEliteSeal(self))
+        if (_applyingRemoteDoorEvents || IsPersonalDoor(self) || action == "close" && IsEliteSeal(self) ||
+            self is dc.en.inter.door.BossDoor && RunResume.WaitingForWorld)
             return;
         var net = LobbySession.NetRef;
         if (!IsNetReadyForSend(net))
@@ -262,7 +267,7 @@ public partial class InteractionSync
         for (var i = 0; i < cache.Doors.Count; i++)
         {
             var door = cache.Doors[i];
-            if (door == null || IsLocalArenaDoor(door))
+            if (door == null || IsPersonalDoor(door))
                 continue;
 
             var state = GetAuthoritativeDoorState(door);
@@ -434,6 +439,7 @@ public partial class InteractionSync
             {
                 if (ev.UserId == localId)
                     continue;
+                RecordDoor(ev.LevelId, ev.X, ev.Y, ev.Action, ev.Broken);
                 if (ev.LevelId != room)
                 {
                     RememberDoorResult(level, ev);
@@ -455,7 +461,7 @@ public partial class InteractionSync
                 }
 
                 var door = FindDoorByPos(level, ev.X, ev.Y);
-                if (door == null || IsLocalArenaDoor(door))
+                if (door == null || IsPersonalDoor(door))
                     continue;
 
                 try
@@ -624,7 +630,7 @@ public partial class InteractionSync
         {
             try
             {
-                if (door == null || IsLocalArenaDoor(door) || IsDoorGone(door))
+                if (door == null || IsPersonalDoor(door) || IsDoorGone(door))
                 {
                     _scratchDoorsToRemove.Add(door!);
                     continue;

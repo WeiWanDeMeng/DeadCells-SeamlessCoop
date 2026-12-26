@@ -7,17 +7,30 @@ namespace SeamlessCoop;
 public partial class WorldSync
 {
     // Both RichterCastleExit and RichterDeath reload a save. A guest's disk slot
-    // belongs to a different world. Keep this return point in memory only
-    // and hand it to the normal reader for the committed return trip.
+    // belongs to a different world. Hand the normal reader its own castle
+    // from memory. Co-op guests can also recover it after a process exit.
     private static NetNode? s_richterOwner;
     private static byte[]? s_richterCastle;
+    private static int[]? s_richterEnemies;
     private static string? s_richterOrigin;
     private static string? s_richterDestination;
+    internal static bool ReturningFromRichterDefeat => Instance?._defeat is { Richter: true };
+
+    internal static bool EnsureRichterReturn(NetNode net, RunCopy local)
+    {
+        if (!ReferenceEquals(s_richterOwner, net) || net.IsHost || local.Image.Hosted ||
+            local.Image.Owner != net.Account || local.Image.Level != s_richterOrigin) return false;
+        if (local.Image.Downed || local.Image.Character != null || local.Image.ExitSequence != net.LastExitSequence)
+            return false;
+        s_richterCastle = local.Native;
+        return true;
+    }
 
     internal static void ClearRichterReturn()
     {
         s_richterOwner = null;
         s_richterCastle = null;
+        s_richterEnemies = null;
         s_richterOrigin = null;
         s_richterDestination = null;
     }
@@ -27,6 +40,10 @@ public partial class WorldSync
         ClearRichterReturn();
         s_richterOwner = session;
         s_richterOrigin = origin;
+        // This is a round trip to the very same native castle. An offline
+        // guest still knows each living actor by its pre-visit network id.
+        if (session.IsHost && MultiplayerSettingsStorage.EnableMobsSync && dc.pr.Game.Class.ME is { } game)
+            s_richterEnemies = Mobs.MobsSynchronization.MobsSynchronization.SaveBindings(game);
     }
 
     // Main.writeSave can defer the save until the next frame. Accept only
@@ -57,6 +74,7 @@ public partial class WorldSync
     private void CaptureRichterReturn(User user)
     {
         s_richterCastle = _Save.s_genSave(user, false).AsSpan().ToArray();
+        RunResume.KeepRichterReturn(s_richterOwner, s_richterOrigin, s_richterCastle);
         Logger.Information("[Richter] Guest checkpoint at {Level} ({Length} bytes)",
             user.mainGameData?.mainLevel?.ToString(), s_richterCastle.Length);
     }

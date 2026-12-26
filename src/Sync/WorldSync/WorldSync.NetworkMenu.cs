@@ -52,6 +52,7 @@ namespace SeamlessCoop
         internal static void ReleaseNetworkSession(NetNode? node)
         {
             if (node == null) return;
+            RunResume.Released(node);
             try { node.Dispose(); }
             finally
             {

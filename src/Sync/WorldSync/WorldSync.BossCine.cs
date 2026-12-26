@@ -136,9 +136,15 @@ namespace SeamlessCoop
         // just the first fight can strand the camera at the pier.
         internal int SyncServantEntrance(int requested)
         {
-            if (levelId != "Lighthouse") return 0;
+            if (levelId != "Lighthouse" || RunResume.WaitingForWorld) return 0;
             var game = Game.Class.ME;
-            if (game?.curCine is { destroyed: false } cine) return ServantEntrance(cine);
+            if (game?.curCine is { destroyed: false } cine)
+            {
+                int stage = ServantEntrance(cine);
+                if (stage is ServantStage.First or ServantStage.Second or ServantStage.Third)
+                    CheckServantLanding(cine, stage, finishing: false);
+                return stage;
+            }
             if (requested == 0 || game?.hero is not { destroyed: false } hero ||
                 PartyDefeatActive || IsMainLevelTransitionActive || GameHasAnyCinematic(game) ||
                 !SameRuntimeObject(hero._level, game.curLevel) || game.curLevel.map?.id?.ToString() != "Lighthouse" ||
@@ -154,7 +160,9 @@ namespace SeamlessCoop
             }
             // A pulley still owns this hero's position until the pull ends.
             // Keep the cue pending instead of snapping back to the rope.
-            if (hero.cd?.fastCheck?.exists(GameConstants.HeroControlLockCooldownKey) == true) return 0;
+            // Spectating refreshes this same lock every tick. The body must
+            // follow a party entrance without releasing the spectator's lock.
+            if (!_localFakeDead && hero.cd?.fastCheck?.exists(GameConstants.HeroControlLockCooldownKey) == true) return 0;
             // The fight constructor reads bossRoomFireStop from the manager's
             // current room. Multiple network frames can precede a fixed update.
             // Let the level activate the marker after updating that room.
@@ -164,32 +172,36 @@ namespace SeamlessCoop
 
         private void FinishServantEntrance(Hook_GameCinematic.orig_onDispose orig, GameCinematic cine)
         {
-            try
-            {
-                if (levelId != "Lighthouse" || IsMainLevelTransitionActive || PartyDefeatActive ||
-                    _net is not { IsAlive: true, HasRemote: true } ||
-                    Game.Class.ME is not { hero: { destroyed: false } hero } game ||
-                    !SameRuntimeObject(game.curCine, cine) || !SameRuntimeObject(hero._level, game.curLevel) ||
-                    game.curLevel?.map is not { } map || map.id?.ToString() != "Lighthouse") return;
-                int stage = ServantEntrance(cine);
-                if (stage is ServantStage.First or ServantStage.Second or ServantStage.Third)
-                {
-                    // A fall return can race the first frame of the cinematic.
-                    // Correct only an actual room mismatch, never a normal pose.
-                    if (ServantMarker(game.curLevel, stage) is not { used: true } marker ||
-                        map.getRoomAt(marker.cx, marker.cy) is not { } arena) return;
-                    if (!SameRuntimeObject(arena, map.getRoomAt(hero.cx, hero.cy)))
-                    {
-                        StageServantEntrance(hero, marker);
-                        return;
-                    }
-                }
-                else if (stage != ServantStage.Entrance) return;
-                // EnterLighthouse moves the hero out of the pier room and the
-                // second fight moves them past the door. Keep that landing.
-                if (_localFakeDead) ResetArenaAnchor(hero);
-            }
+            try { CheckServantLanding(cine, ServantEntrance(cine), finishing: true); }
             finally { orig(cine); }
+        }
+
+        private void CheckServantLanding(GameCinematic cine, int stage, bool finishing)
+        {
+            if (!ServantStage.BringsParty(stage) || levelId != "Lighthouse" || IsMainLevelTransitionActive ||
+                PartyDefeatActive || _net is not { IsAlive: true, HasRemote: true } ||
+                Game.Class.ME is not { hero: { destroyed: false } hero } game ||
+                !SameRuntimeObject(game.curCine, cine) || !SameRuntimeObject(hero._level, game.curLevel) ||
+                game.curLevel?.map is not { } map || map.id?.ToString() != "Lighthouse") return;
+            if (stage != ServantStage.Entrance)
+            {
+                // A return to the shaft can also occur AFTER the intro starts.
+                // Let the fall finish, then correct it before the next camera
+                // cue calculates a landing using the hero's current room.
+                var here = map.getRoomAt(hero.cx, hero.cy);
+                if (!finishing && (here?.rType?.ToString() == "Boss" || Ghost.FatalFallRecovery.HasPendingReturn(hero)))
+                    return;
+                if (ServantMarker(game.curLevel, stage) is not { used: true } marker ||
+                    map.getRoomAt(marker.cx, marker.cy) is not { } arena) return;
+                if (!SameRuntimeObject(arena, here) && (finishing ||
+                    ServantStage.FarOutside(hero.cx, hero.cy, arena.x, arena.y, arena.wid, arena.hei)))
+                {
+                    StageServantEntrance(hero, marker);
+                    return;
+                }
+            }
+            // The pier and second fight scripts both move the rescue point.
+            if (finishing && _localFakeDead) ResetArenaAnchor(hero);
         }
 
         private int _medusaGeneration;

@@ -87,15 +87,19 @@ public sealed partial class NetNode
                 await tcp.ConnectAsync(_destEp.Address, _destEp.Port, timeoutCts.Token).ConfigureAwait(false);
                 ConfigureTcpSocketKeepAlive(tcp);
                 _client = tcp;
-                _stream = tcp.GetStream();
+                // The listener assigns a seat from the first line. Publish the
+                // stream to the lobby and keepalive only after HELLO is on it.
+                var stream = tcp.GetStream();
+                var hello = Encoding.UTF8.GetBytes(BuildHelloLine());
+                await stream.WriteAsync(hello, timeoutCts.Token).ConfigureAwait(false);
+                NetTrafficDiagnostics.RecordSent(hello.Length, "HELLO|");
+                _stream = stream;
 
                 _log.Information("[NetNode] Client connected to {dest}", _destEp);
 
-                await SendLineSafe(BuildHelloLine()).ConfigureAwait(false);
-
                 // Do not report a live room until WELCOME and ID pass the compatibility
                 // handshake. The old path showed "connected" for arbitrary TCP listeners.
-                _recvTask = Task.Run(() => RecvLoop(_stream!, ct, 1, null));
+                _recvTask = Task.Run(() => RecvLoop(stream, ct, 1, null));
                 return;
             }
             catch (OperationCanceledException) { break; }
@@ -131,9 +135,16 @@ public sealed partial class NetNode
                     break;
                 }
 
-                if (!TryTakeNextUnusedClientId(out var assignedId))
+                string greeting;
+                try { greeting = await ReadGreeting(tcp.GetStream(), ct).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
                 {
-                    _log.Warning("[NetNode] Max players reached, kicking client");
+                    tcp.Dispose();
+                    continue;
+                }
+                if (!ReservePeer(greeting, 0, out var assignedId))
+                {
+                    _log.Information("[NetNode] Rejected local greeting (version, roster or capacity)");
                     try { tcp.Close(); } catch { }
                     continue;
                 }
@@ -157,6 +168,7 @@ public sealed partial class NetNode
                 // in the lobby. (The Steam path already sent WELCOME+ID before its cached state,
                 // which is why this reproduced far more readily over direct IP.)
                 await SendLineToClientSafe(connection, $"ID|{assignedId}\n").ConfigureAwait(false);
+                CompleteHostHandshake(assignedId);
 
                 if (_role == NetRole.Host)
                 {
@@ -205,6 +217,13 @@ public sealed partial class NetNode
                         cachedHasContinueSave = _cachedHostHasContinueSave;
                     }
 
+                    if (LockedForRun)
+                    {
+                        cachedGeneratePayload = cachedRunCommitPayload = cachedRunExecutePayload = cachedRunReadyPayload = null;
+                        cachedSeed = cachedSerializerSeq = null;
+                        cachedLevelSeedPayloads.Clear();
+                        cachedLevelGraphPayloads.Clear();
+                    }
                     if (cachedSerializerSeq.HasValue && cachedSerializerUid.HasValue)
                         await SendLineToClientSafe(connection, $"HXSYNC|{cachedSerializerSeq.Value}|{cachedSerializerUid.Value}\n").ConfigureAwait(false);
 
@@ -445,6 +464,8 @@ public sealed partial class NetNode
             if (!_clients.TryGetValue(sender.AssignedId, out var current) || !ReferenceEquals(current, sender))
                 return;
             _clients.Remove(sender.AssignedId);
+            _guests.Remove(sender.AssignedId);
+            FinishReturn(sender.AssignedId);
             _connectedClientCount = CountCompletedHostClientsLocked();
             hasClients = _connectedClientCount > 0;
         }

@@ -56,6 +56,16 @@ public class ServantStageTests
     }
 
     [Fact]
+    public void OnlyTheThreeFightMarkersStartArenaChoreography()
+    {
+        foreach (int stage in new[] { ServantStage.First, ServantStage.Second, ServantStage.Third })
+            Assert.True(ServantStage.IsArenaTrigger(ServantStage.Trigger(stage)));
+        foreach (int stage in new[] { ServantStage.Entrance, ServantStage.Archer, ServantStage.Blades, 0 })
+            Assert.False(ServantStage.IsArenaTrigger(ServantStage.Trigger(stage)));
+        Assert.False(ServantStage.IsArenaTrigger("roomKingsHand"));
+    }
+
+    [Fact]
     public void AllThreeBattlesAreRequiredButMidClimbIntroductionsCanBeMissed()
     {
         for (int stage = 1; stage <= ServantStage.Third; stage++)

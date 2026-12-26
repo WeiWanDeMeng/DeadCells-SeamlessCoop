@@ -133,6 +133,16 @@ public partial class MobsSynchronization
             SetGiantPlatform(hand, replica, default);
     }
 
+    internal static void ClearSavedPlatform(Hand hand)
+    {
+        // The map contains the old floor even before the first gh: update.
+        // A platform already pinned by the new host snapshot is current.
+        var replica = Fists.GetOrCreateValue(hand);
+        if (replica.State.PlatformX != 0) return;
+        replica.State = new(true, hand.groundedCX);
+        SetGiantPlatform(hand, replica, default);
+    }
+
     private static void SetGiantPlatform(Hand hand, ReplicaFist replica, GiantFistState next)
     {
         int previous = replica.State.PlatformX;

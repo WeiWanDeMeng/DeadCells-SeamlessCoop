@@ -576,18 +576,20 @@ public sealed partial class NetNode
             if (_steamClientIdsBySteam.TryGetValue(steamKey, out existingId) &&
                 _steamClients.TryGetValue(existingId, out var existingConnection))
             {
+                if (payload.StartsWith("HELLO|", StringComparison.Ordinal) &&
+                    !AcceptSteamGreeting(payload, steamKey, ref existingConnection)) return false;
                 connection = existingConnection;
                 return true;
             }
         }
 
         // Delayed movement or a heartbeat after BYE must never reclaim a seat.
-        if (!payload.StartsWith("HELLO|", StringComparison.Ordinal) || LobbySession.IsInActualRun())
+        if (!payload.StartsWith("HELLO|", StringComparison.Ordinal) || steamKey == 0)
             return false;
 
-        if (!TryTakeNextUnusedClientId(out var assignedId))
+        if (!ReservePeer(payload, steamKey, out var assignedId))
         {
-            _log.Warning("[NetNode] Max players reached, ignoring Steam client {SteamId}", steamKey);
+            _log.Information("[NetNode] Rejected Steam greeting (version, roster or capacity)");
             return false;
         }
 
@@ -676,6 +678,15 @@ public sealed partial class NetNode
             cachedHasContinueSave = _cachedHostHasContinueSave;
         }
 
+        if (LockedForRun)
+        {
+            // A reconnect loads its own checkpoint. A cached EXEC would start
+            // the original PrisonStart launch while recovery is negotiating.
+            cachedGeneratePayload = cachedRunCommitPayload = cachedRunExecutePayload = cachedRunReadyPayload = null;
+            cachedSeed = cachedSerializerSeq = null;
+            cachedLevelSeedPayloads.Clear();
+            cachedLevelGraphPayloads.Clear();
+        }
         if (cachedSerializerSeq.HasValue && cachedSerializerUid.HasValue)
             await SendLineToSteamClientSafe(connection, $"HXSYNC|{cachedSerializerSeq.Value}|{cachedSerializerUid.Value}\n").ConfigureAwait(false);
         if (cachedBossRune.HasValue)
@@ -839,6 +850,8 @@ public sealed partial class NetNode
             if (!_steamClients.TryGetValue(sender.AssignedId, out var current) || !ReferenceEquals(current, sender))
                 return;
             _steamClients.Remove(sender.AssignedId);
+            if (_guests.Remove(sender.AssignedId, out var previous)) _oldConnections.Add(previous.Connection);
+            FinishReturn(sender.AssignedId);
             _steamClientIdsBySteam.Remove(sender.SteamId.m_SteamID);
             _connectedClientCount = CountCompletedHostClientsLocked();
             hasClients = _connectedClientCount > 0;

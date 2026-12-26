@@ -34,6 +34,7 @@ public partial class MobsSynchronization
         !IsBossOwnedTransientPart(mob) && GiantOwner(mob) == null && !StoryActorProtected(mob);
 
     private static bool PersonalPanel(Hero hero) =>
+        RunResume.ProtectTransitionHero(hero) ||
         hero._level?.game is { wasModalPause: true } game && WorldSession != null &&
         WorldSync.SameRuntimeObject(game.hero, hero) &&
         (_scrollChoice is { destroyed: false } choice && WorldSync.SameRuntimeObject(choice.hero, hero) ||
@@ -43,7 +44,9 @@ public partial class MobsSynchronization
     // invokes it directly, bypassing the cinematic check in Mob.onTouch.
     private static bool SkipHeroContact(Entity target)
     {
-        if (target is not Hero hero || WorldSession == null || hero._level?.game is not { } game ||
+        if (target is not Hero hero) return false;
+        if (RunResume.ProtectTransitionHero(hero)) return true;
+        if (WorldSession == null || hero._level?.game is not { } game ||
             !WorldSync.SameRuntimeObject(game.hero, hero)) return false;
         using var scene = new CombatSceneScope(null);
         return game.hasCinematic() || PersonalPanel(hero);

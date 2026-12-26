@@ -48,6 +48,18 @@ public sealed class DownedAnchorTests
     }
 
     [Fact]
+    public void LiveRecoveryUsesTheLastPlatformOnlyOnDeepDropsOrPendingFalls()
+    {
+        var terrain = new Grid(50);
+        Assert.False(DownedAnchor.UsePreviousPlatform(terrain, 253, 1145, false, 10, 49, out _));
+        Assert.True(DownedAnchor.UsePreviousPlatform(terrain, 253, 1050, false, 10, 49, out var floor));
+        Assert.Equal(49, floor.Cy);
+        Assert.True(DownedAnchor.UsePreviousPlatform(terrain, 253, 1145, true, 10, 49, out _));
+        Assert.False(DownedAnchor.UsePreviousPlatform(terrain, 253, 1050, false, 10, 48, out _));
+        Assert.False(DownedAnchor.UsePreviousPlatform(new Grid(50, Blocked: 49), 253, 1050, true, 10, 49, out _));
+    }
+
+    [Fact]
     public void LiftRiderIsNotProjectedOntoTheFloorBelowTheDeck()
     {
         Assert.True(DownedAnchor.TryAtDeath(new Grid(50), 247, 1155.8, false, true, out var y));

@@ -37,7 +37,7 @@ namespace SeamlessCoop
                 switch (phase)
                 {
                     case "LoadingLevel":
-                        ArmMultiplayerSaveGuard();
+                        if (!RunResume.Restoring) ArmMultiplayerSaveGuard();
                         break;
                     case "Playing":
                     case "Lobby":
@@ -206,6 +206,7 @@ namespace SeamlessCoop
             try
             {
                 var sentinel = GetMultiplayerSaveGuardSentinelPath();
+                RunFiles.RecoverSlotChanges(System.IO.Path.GetDirectoryName(sentinel)!);
                 if (!System.IO.File.Exists(sentinel))
                     return;
 

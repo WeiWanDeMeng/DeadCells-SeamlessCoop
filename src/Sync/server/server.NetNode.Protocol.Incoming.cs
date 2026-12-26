@@ -107,6 +107,11 @@ public sealed partial class NetNode
 
         NetTrafficDiagnostics.RecordReceivedLine();
         NetTrafficDiagnostics.TryFlush(_log, _role.ToString());
+        if (IsHost && senderId is int seat && WaitingForHero(seat) &&
+            (IsPositionLine(line) || line.StartsWith("EXITFAST|", StringComparison.Ordinal) ||
+                line.StartsWith("EXITREADY|", StringComparison.Ordinal) ||
+                line.StartsWith("RUNV|", StringComparison.Ordinal) || line.StartsWith("MOB", StringComparison.Ordinal)))
+            return true;
         if (TryHandleMobTrafficFastPath(line, senderId))
             return true;
 
@@ -415,6 +420,12 @@ public sealed partial class NetNode
     {
         forwardLine = null;
         var forceSenderId = _role == NetRole.Host && senderId.HasValue;
+
+        if (line.StartsWith("SCRESUME|", StringComparison.Ordinal))
+        {
+            ReceiveResume(line, senderId);
+            return true;
+        }
 
         if (line.StartsWith("ID|"))
         {
@@ -1432,12 +1443,13 @@ public sealed partial class NetNode
 
         if (line.StartsWith("KICK"))
         {
+            if (!IsHost) HostClosed = true;
             return false;
         }
 
         if (line.StartsWith("BYE", StringComparison.OrdinalIgnoreCase))
         {
-            return false;
+            return !IsCurrentGoodbye(line, senderId);
         }
 
         TryHandlePlayerFrame(line, senderId, null, out forwardLine);

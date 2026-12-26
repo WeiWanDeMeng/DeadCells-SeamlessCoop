@@ -215,7 +215,7 @@ public partial class MobsSynchronization
 
     private static void TryDropReplicaFlask(Collector boss, Mob replica, int drinks)
     {
-        if (boss.phase != 4 || !boss.hasDrink || OwnsOutro(boss) || boss._level?.game?.hero == null ||
+        if (RunResume.WaitingForWorld || boss.phase != 4 || !boss.hasDrink || OwnsOutro(boss) || boss._level?.game?.hero == null ||
             WorldSync.IsLocalBossIntroCineActive()) return;
         var previous = _replayingFlask;
         try

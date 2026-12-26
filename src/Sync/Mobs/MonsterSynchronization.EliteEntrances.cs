@@ -59,6 +59,7 @@ public partial class MobsSynchronization
         internal CastleEntrance? Gate;
         internal WorldSpawnPulse? Pending;
         internal bool Cleared;
+        internal bool RestoredRoster;
 
         internal bool HasLivingGuard => Guards.Exists(static guard => guard.Alive);
 
@@ -165,7 +166,11 @@ public partial class MobsSynchronization
         var fields = s_castleSeals = new(2);
         try { fire(); }
         finally { s_castleSeals = previous; }
+        BindCastleArena(trigger, net, start, fields);
+    }
 
+    private static void BindCastleArena(HiddenTrigger trigger, NetNode net, WorldSpawnPulse start, List<ForceField> fields)
+    {
         // Both approaches share one trigger and one encounter. Capture the
         // authored boundaries before an elite pursues a player or teleports.
         var level = trigger._level;
@@ -181,7 +186,7 @@ public partial class MobsSynchronization
             Math.Max(fields[0].cx, fields[1].cx), top, top + spot.height);
         var fight = FightAt(level, room);
         // A checkpoint may restore existing entities without calling attachMob.
-        if (net.IsHost && !fight.Cleared && fight.Guards.Count == 0)
+        if (net.IsHost && !fight.Cleared && !fight.RestoredRoster && fight.Guards.Count == 0)
             for (int i = 0; i < level.entities.length; i++)
                 if (level.entities.getDyn(i) is Mob { elite: true, destroyed: false, life: > 0 } guard &&
                     EliteEntrance.GuardSpawn(guard.cx, guard.cy, room.x + spot.cx, top, spot.width, spot.height) &&

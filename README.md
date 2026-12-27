@@ -6,7 +6,7 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 2.0.0 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.0.0/SeamlessCoop-2.0.0-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.0.0/SeamlessCoop-2.0.0-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 2.1.0 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.0/SeamlessCoop-2.1.0-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.0/SeamlessCoop-2.1.0-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 安装与开局
 
@@ -14,8 +14,10 @@
 
 | 安装方式 | 首次启动 | 更新 |
 | --- | --- | --- |
-| [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814) | 订阅并等下载完成。在 Steam 库右键《死亡细胞》→ 管理 → 浏览本地文件。从游戏目录向上两级到 `steamapps`，打开 `workshop\content\588650\3861553814\PlayCoop.exe`。首次可选择创建桌面快捷方式。 | Steam 管理下载，更新完成后再启动。 |
+| [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814) | 订阅并等下载完成。在 Steam 库右键《死亡细胞》→ 管理 → 浏览本地文件。从游戏目录向上两级到 `steamapps`，打开 `workshop\content\588650\3861553814\PlayCoop.exe`。 | Steam 管理下载，更新完成后再启动。 |
 | GitHub 完整包 | 退出游戏，将整个 `SeamlessCoop` 文件夹解压到游戏目录，打开 `Dead Cells\SeamlessCoop\PlayCoop.exe`。 | 退出后完整替换旧的 `SeamlessCoop` 文件夹，保留 `save\SeamlessSave`。 |
+
+两种安装方式首次启动时都可以选择创建桌面快捷方式。**联机界面跟随游戏语言，启动器跟随 Windows 显示语言。** 两者均支持中文、英语和俄语，其他语言显示英语。
 
 1. 各自登录 Steam，与房主互加好友并启用 Steam 游戏内界面。
 2. 通过所选版本的 `PlayCoop.exe` 启动，首次出现 DCCM 提示时按空格继续。直接从 Steam 库启动游戏仍可游玩原版。
@@ -255,6 +257,8 @@ Steam 成就默认开启，每人可在「多人游戏」中单独切换。工�
 
 ## 来源与许可
 
+感谢贡献者 [ArtemNA](https://github.com/ArtemNA) 在 [PR #1](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/pull/1) 中为联机界面和启动器加入英语、俄语支持，并修复了使用西里尔字母的 Windows 系统上创建桌面快捷方式失败的问题。
+
 这是玩家制作的非官方 MOD，需要另行安装 Steam 版《死亡细胞》。游戏与商标归各自权利人所有。
 
 - 本项目新增代码采用 [MIT 许可证](LICENSE)。
@@ -271,7 +275,7 @@ Team up with Steam friends in a party of **2–6 players**. Bring your own saves
 
 **This mod supports only the Steam version of Dead Cells on Windows x64.** The supported game build is `23762174`.
 
-**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 2.0.0 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.0.0/SeamlessCoop-2.0.0-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.0.0/SeamlessCoop-2.0.0-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
+**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 2.1.0 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.0/SeamlessCoop-2.1.0-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.0/SeamlessCoop-2.1.0-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
 
 ## Getting started
 
@@ -279,13 +283,15 @@ Team up with Steam friends in a party of **2–6 players**. Bring your own saves
 
 | Installation | First launch | Updates |
 | --- | --- | --- |
-| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814) | Subscribe and wait for Steam to finish downloading. In your Steam Library, right-click Dead Cells and choose **Manage → Browse local files**. Go up two folders to `steamapps`, then run `workshop\content\588650\3861553814\PlayCoop.exe`. You can create a desktop shortcut on first launch. | Steam handles updates. Wait for the download to finish before launching. |
+| [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814) | Subscribe and wait for Steam to finish downloading. In your Steam Library, right-click Dead Cells and choose **Manage → Browse local files**. Go up two folders to `steamapps`, then run `workshop\content\588650\3861553814\PlayCoop.exe`. | Steam handles updates. Wait for the download to finish before launching. |
 | GitHub full package | Close the game. Extract the entire `SeamlessCoop` folder into the game directory, then run `Dead Cells\SeamlessCoop\PlayCoop.exe`. | Close the game and replace the entire old `SeamlessCoop` folder. Keep `save\SeamlessSave`. |
+
+Both installations offer a desktop shortcut on first launch. **The co-op interface follows the game language. The launcher follows the Windows display language.** Both support Chinese, English and Russian, with English as the fallback for other languages.
 
 1. Sign in to your own Steam account, add the host as a friend and enable the Steam Overlay.
 2. Run `PlayCoop.exe` from your chosen installation. Press Space at the first DCCM prompt. Launching directly from your Steam Library still starts the original game.
-3. The host opens **Multiplayer (多人游戏)**, selects **Create a friends lobby (创建好友房间)** and invites Steam friends. Accept the invitation from the modded main menu. To join by code instead, have the host select **Copy room code (复制房间号)** and send it to you. Copy the code, then select **Multiplayer (多人游戏) → Join friends (加入好友) → Join from clipboard (从剪贴板加入)**.
-4. **For a new run**, the host can check [Assist Mode](#whose-assist-mode-settings-apply) and the lobby's [enemy health bonuses](#adjusting-enemy-health). Once everyone has chosen a slot under **Select save (选择存档)** and clicked **Ready (准备)**, the host can select **Start co-op (开始合作)** for a normal run or follow the [co-op Custom Mode instructions](#co-op-custom-mode).
+3. The host opens **Play multiplayer**, selects **Create a friends lobby** and invites Steam friends. Accept the invitation from the modded main menu. To join by code instead, have the host select **Copy lobby code** and send it to you. Copy the code, then select **Play multiplayer → Join a friend → Join with a copied lobby code**.
+4. **For a new run**, the host can check [Assist Mode](#whose-assist-mode-settings-apply) and the lobby's [enemy health bonuses](#adjusting-enemy-health). Once everyone has chosen a slot under **Select save** and clicked **Ready**, the host can select **Start co-op** for a normal run or follow the [co-op Custom Mode instructions](#co-op-custom-mode).
 
 ### Saves and achievements
 
@@ -293,7 +299,7 @@ The first time you select a slot in the lobby, the mod imports a copy of the ori
 
 Each co-op slot remembers your outfit and head. Changes you make as a guest carry over when you restart or host your own game later. Deleting a slot resets your appearance to the defaults. Importing a save uses the outfit and head from that save.
 
-Steam achievements are on by default. Each player can toggle them independently under **Multiplayer (多人游戏)**. The setting returns to **On** when you first launch a new Workshop version or replace the full package manually. Daily Challenge leaderboards stay disabled.
+Steam achievements are on by default. Each player can toggle them independently under **Play multiplayer**. The setting returns to **On** when you first launch a new Workshop version or replace the full package manually. Daily Challenge leaderboards stay disabled.
 
 Both installation methods use the same co-op saves. The Workshop launch log is at `%LOCALAPPDATA%\DeadCells\SeamlessCoop\Workshop\logs\launch.log`. For a manual installation, check `Dead Cells\SeamlessCoop\logs\launch.log`. To uninstall, close the game, then unsubscribe or remove the manual installation folder. Keep `save\SeamlessSave` to use your co-op progress again.
 
@@ -413,7 +419,7 @@ After defeating the Collector, you see the ending for your own identity. Outfit 
 
 ### Adjusting enemy health
 
-Want to clear regular enemies faster while keeping boss fights challenging? Before the run, the host can open **Enemy health (敌人血量)**, lower **Regular enemies and elites (小怪与精英)** and leave **BOSS** at its default. **These settings apply to both normal and custom co-op runs.** Enemy attack power stays the same.
+Want to clear regular enemies faster while keeping boss fights challenging? Before the run, the host can open **Enemy health**, lower **Mobs and elites** and leave **BOSS** at its default. **These settings apply to both normal and custom co-op runs.** Enemy attack power stays the same.
 
 Each field takes a **whole number from 0 to 200**. Each extra player adds this percentage of the enemy's single-player health, including the host's Assist Mode setting. At **0%**, party size adds no extra health for that category.
 
@@ -424,7 +430,7 @@ For example, in a three-player party, set regular enemies and elites to **50%** 
 | Regular enemies and elites | +80% | 1.8× | 2.6× | 3.4× | 4.2× | 5× |
 | Bosses | +150% | 2.5× | 4× | 5.5× | 7× | 8.5× |
 
-The table shows the party size multipliers. The settings screen previews the total health percentage with Assist Mode applied. Select **Save and return (保存并返回)** so everyone can see both bonuses in the lobby. To go back to the values in the table, select **Restore defaults (恢复默认)** and save.
+The table shows the party size multipliers. The settings screen previews the total health percentage with Assist Mode applied. Select **Save and go back** so everyone can see both bonuses in the lobby. To go back to the values in the table, select **Reset to default** and save.
 
 **What happens when you change hosts?** Each computer saves its own hosting preferences across all co-op save slots. You use your friend's values when joining their lobby. The next time you host, your own saved values return.
 
@@ -451,9 +457,9 @@ Enemies choose targets based on distance and recent damage dealt to them. The lo
 
 #### How to start a custom run
 
-1. **Everyone selects a save slot first.** Each co-op slot has its own gear exclusion list. To reuse your previous choices, just select **Ready (准备)**.
-2. **Guests** open **Custom gear pool (自定装备池)** and uncheck any items they don't want to roll. Changes save automatically when you return to the lobby. Opening the gear pool clears your ready status, so select **Ready (准备)** again after making changes.
-3. **The host** must also select **Ready (准备)**. Once everyone is ready, the host selects **Custom co-op (自定合作)**, chooses their own gear and the party's rules in the game's Custom Mode menu, then starts the run from that screen. The host can also configure these settings early. Returning to the lobby saves them. Trying to start before everyone is ready brings up a prompt. Once the party is ready, reopen **Custom co-op (自定合作)** to start.
+1. **Everyone selects a save slot first.** Each co-op slot has its own gear exclusion list. To reuse your previous choices, just select **Ready**.
+2. **Guests** open **Custom gear pool** and uncheck any items they don't want to roll. Changes save automatically when you return to the lobby. Opening the gear pool clears your ready status, so select **Ready** again after making changes.
+3. **The host** must also select **Ready**. Once everyone is ready, the host selects **Custom co-op**, chooses their own gear and the party's rules in the game's Custom Mode menu, then starts the run from that screen. The host can also configure these settings early. Returning to the lobby saves them. Trying to start before everyone is ready brings up a prompt. Once the party is ready, reopen **Custom co-op** to start.
 
 #### Which settings are personal and which follow the host?
 
@@ -468,21 +474,21 @@ Enemies choose targets based on distance and recent damage dealt to them. The lo
 
 **What if you change hosts, switch slots or play a normal run?** Your personal list is stored locally in `save\SeamlessSave` for each co-op slot. Keep the same slot to reuse the list in another lobby or when you become the host. Changing slots loads that slot's choices. The new host chooses the world rules for the next run. Any rules you previously saved as a host stay on your computer. Co-op settings are saved separately from solo Custom Mode presets.
 
-For a normal run, everyone readies up and the host selects **Start co-op (开始合作)**. Normal runs keep the lobby's enemy health settings and temporarily disable Custom Mode world rules and personal gear exclusions. Select **Custom co-op (自定合作)** again to reuse your saved settings.
+For a normal run, everyone readies up and the host selects **Start co-op**. Normal runs keep the lobby's enemy health settings and temporarily disable Custom Mode world rules and personal gear exclusions. Select **Custom co-op** again to reuse your saved settings.
 
 ## Reconnecting and continuing a run
 
-**If the host is still playing, guests choose Reconnect to last run (重新连接上局). If the host has left, the original host creates a lobby and chooses Continue last run (继续上局).**
+**If the host is still playing, guests choose Reconnect to last run. If the host has left, the original host creates a lobby and chooses Continue last run.**
 
 Both normal and Custom Mode co-op support this. Use your original Steam account and co-op slot and stay Steam friends with the host. Players can use different slot numbers. Use the same game and mod versions you started with. Boss Rush and older runs without a checkpoint can't be resumed.
 
 | Situation | What to do |
 | --- | --- |
-| The host is still playing and a guest disconnects or closes the game | After a brief connection loss, the guest will try to reconnect once on returning to the main menu. If you relaunch the game or left on purpose, check your save slot on the main menu, then choose **Multiplayer (多人游戏) → Reconnect to last run (重新连接上局)**. Allow time for cutscenes and level transitions. |
-| Everyone wants to stop for now | The host should press `Esc`, choose **Quit (退出游戏)**, confirm and wait for the save to finish. If saving fails, choose **Back (返回)** and retry after everyone finishes any dialogue or scroll selection. **Quit anyway (直接退出)** keeps the last successful save. |
-| You want to resume another day | The original host creates a lobby and invites at least one original teammate. Everyone selects their previous slot and readies up. The host checks the time on **Continue last run (继续上局)** and selects it. Other original teammates can join later using **Reconnect to last run**. |
+| The host is still playing and a guest disconnects or closes the game | After a brief connection loss, the guest will try to reconnect once on returning to the main menu. If you relaunch the game or left on purpose, check your save slot on the main menu, then choose **Play multiplayer → Reconnect to last run**. Allow time for cutscenes and level transitions. |
+| Everyone wants to stop for now | The host should press `Esc`, choose **Quit**, confirm and wait for the save to finish. If saving fails, choose **Back** and retry after everyone finishes any dialogue or scroll selection. **Quit anyway** keeps the last successful save. |
+| You want to resume another day | The original host creates a lobby and invites at least one original teammate. Everyone selects their previous slot and readies up. The host checks the time on **Continue last run** and selects it. Other original teammates can join later using **Reconnect to last run**. |
 
-**Missing a button, or is Continue last run greyed out?** Guests should check their slot under Saves (存档) on the main menu. The host should select their original slot in the lobby. Make sure everyone present played in the original party, has a save from that run and is ready.
+**Missing a button, or is Continue last run greyed out?** Guests should check their slot under Saves on the main menu. The host should select their original slot in the lobby. Make sure everyone present played in the original party, has a save from that run and is ready.
 
 ### What if the party has moved on?
 
@@ -519,6 +525,8 @@ On Windows, open PowerShell 7 in the project root and run the following commands
 The [bootstrap script](build/Bootstrap.ps1) downloads and verifies .NET SDK 11.0.101 and DCCM v35.16.4. The [packaging script](build/Pack.ps1) writes the full package and its SHA-256 checksum file to `dist`.
 
 ## Credits and licenses
+
+Thank you to [ArtemNA](https://github.com/ArtemNA) for contributing English and Russian support for the co-op interface and launcher, and for fixing desktop shortcut creation on Windows systems that use Cyrillic ([PR #1](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/pull/1)).
 
 This unofficial, community-made mod requires a separate installation of Dead Cells on Steam. The game and trademarks belong to their respective owners.
 

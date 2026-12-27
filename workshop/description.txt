@@ -1,82 +1,86 @@
 [h1]无缝联机 · 2–6 人好友合作[/h1]
 中文 / English below
 
-[b]仅限 Steam 版《死亡细胞》 / Windows x64 / build 23762174 / MOD {version}[/b]
+[b]仅限 Steam 版《死亡细胞》 · Windows x64 · build 23762174 · MOD {version}[/b]
 工坊与 GitHub 版互通。统一游戏和 MOD 版本，建议 DLC 相同。内置 DCCM 35.16.4。
+界面随游戏，启动器随 Windows。支持中、英、俄文，其他语言显示英文。
 
 [h2]启动与组队[/h2]
-1. 订阅下载后，在 Steam 库右键游戏 → 管理 → 浏览本地文件。向上两级到 steamapps，运行
+1. 订阅下载。Steam 库右键游戏 → 管理 → 浏览本地文件。上两级到 steamapps，运行
 [b]workshop\content\588650\3861553814\PlayCoop.exe[/b]
-DCCM 提示时按空格。Steam 库启动原版。
-2. 加房主好友，启用 Steam 界面。「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在联机版主菜单接受，或复制房间号，在「多人游戏」→「加入好友」从剪贴板加入。
-3. 选档准备后，房主开新局点「开始合作」或「自定合作」。
+首次可建桌面快捷方式。DCCM 提示时按空格。Steam 库启动原版。
+2. 加房主好友，启用 Steam 界面。房主点「多人游戏」→「创建好友房间」→「邀请 Steam 好友」。队友在主菜单接受，或复制房间号后从「加入好友」用剪贴板加入。
+3. 全员选档准备，房主点「开始合作」或「自定合作」。
 
 [h2]存档与进度[/h2]
-首次选档导入原版同栏解锁，云存档不变。两版及启动器单人共用 save\SeamlessSave，请各自完整备份。成就默认开启，可在「多人游戏」单独关闭，更新后重置。每日挑战排行榜关闭。
+首次选档导入原版同栏解锁，云存档不变。两版及启动器单人共用 save\SeamlessSave，请各自备份。成就默认开，可在「多人游戏」关闭，更新重置。每日排行榜关闭。
 
-地图、难度和剧情随房主。队友保留自身能力，可借用房主符文，不解锁符文或成就。共同取得可永久保留。
-BOSS 细胞激活数随房主。前四颗按新获编号共享，第五颗看个人。[spoiler]先集齐四颗，再以四或五细胞击败巨人。每人一次，沿用原版奖励限制。[/spoiler]
+地图、难度和剧情随房主。队友保留自身能力。借用符文不解锁符文或成就，共同取得则永久保留。
+BOSS 细胞激活数随房主。前四颗按新获编号共享，第五颗看个人。[spoiler]集齐四颗后以四或五细胞击败巨人，每人一次，沿用原版奖励限制。[/spoiler]
 
 [h2]掉落与救援[/h2]
-装备各自随机。换下或丢出的装备保留等级和词条，同房间可捡。掉落补给可分享，每份限用或回收一次。商店补给归买家。
+装备各自随机。换下或丢出的装备保留等级和词条，同房可捡。共享掉落补给，每份限用或回收一次。商店补给归买家。
 图纸交付前团灭会丢失，交付后共享。收藏家和传奇铸造所各自投资、解锁。
-靠近长按交互，花一口血瓶救人。存活玩家确认同一出口后，倒地队友下关半血复活。手动重开和跳过结局需全员同意。
+靠近长按交互，花一口血瓶救人。存活者确认同一出口，倒地者下关半血复活。手动重开和跳过结局需全员同意。
 
 [h2]联机设置[/h2]
 辅助模式的敌人生命、敌人和陷阱伤害、减速、招架和陷阱辅助、地图揭示、拟态魔随房主。自动攻击和自动破门自选，离房恢复个人设置。
 开局锁定辅助模式敌人生命。每多一人，小怪与精英默认 +80%，BOSS +150%。房主开局前可各调 0%–200%。
-无需自定符文。队友在「自定装备池」取消勾选后准备，房主在「自定合作」选自己的装备池及全队难度、初始金币、变异限制。排除列表按个人栏位保存。
+无需自定符文。队友在「自定装备池」取消勾选再准备。房主在「自定合作」选个人装备池及全队难度、初始金币、变异限制。排除列表按个人栏位保存。
 
 [h2]掉线重连与续玩[/h2]
-普通和自定局均支持。房主不变，仅限原队员。请用原 Steam 账号、各自原栏位和开局时的游戏与 MOD 版本。
-[b]房主仍在玩[/b]　客机短暂掉线回主菜单会自动尝试重连一次。重启或主动退出后，在主菜单「存档」选回原栏位，点「多人游戏」→「重新连接上局」。过场或切图时稍等。
-[b]保存退出[/b]　房主按 Esc →「退出游戏」并确认，等保存完成。失败时选「返回」，等队友结束对话或选卷轴后重试。「直接退出」沿用上次保存。
-[b]下次续玩[/b]　原房主建房，邀请至少一名原队友。各自选回原栏位并准备，房主核对时间，点「继续上局」。缺席的原队友可稍后重连。
+普通和自定局需原房主、原队员、原 Steam 账号、各自原栏位及原游戏和 MOD 版本。
+[b]房主仍在玩[/b] 短暂掉线回主菜单自动重连一次。重启或退出后，在「存档」选回原栏位，点「多人游戏」→「重新连接上局」。过场或切图时稍等。
+[b]保存退出[/b] 房主按 Esc →「退出游戏」并确认，等待保存。失败选「返回」，等对话或选卷轴结束后重试。「直接退出」沿用上次保存。
+[b]下次续玩[/b] 原房主建房，邀请至少一名原队友。选回原栏位并准备，房主核对时间，点「继续上局」。缺席者可稍后重连。
 
-重连跟上房主关卡。存活重连或被救起有 3 秒无敌。倒地同关返回通常仍需救援，队伍过关则复活。唯一存活的客机掉线会团灭。续玩至少一人须能存活进场。
-灯塔重连同步火焰高度和侍女战斗阶段。
-各端进关和房主正常退出时保存。房主意外退出后回到最近共同保存点。每栏一局，新局首次保存后替换。重开、团灭或通关结束本局。删档或重新导入清除记录。无保存点或 BOSS Rush 无法续玩。
+重连跟上房主关卡。存活重连或获救有 3 秒无敌。倒地者同关通常仍需救援，过关复活。唯一存活的客机掉线会团灭。续玩须有存活者。
+灯塔重连同步火焰高度和侍女阶段。
+各端进关及房主正常退出时保存。房主意外退出回到最近共同保存点。每栏一局，新局首次保存后替换。重开、团灭或通关结束本局。删档或重新导入清除记录。无保存点或 BOSS Rush 无法续玩。
 
+感谢贡献者 [b]ArtemNA[/b] 加入英语和俄语界面，并修复西里尔文 Windows 无法创建桌面快捷方式的问题。
 非官方 MOD，需另装游戏。
 
 [h1]Seamless Co-op for 2–6 friends[/h1]
 
-[b]Dead Cells on Steam only / Windows x64 / build 23762174 / mod {version}[/b]
+[b]Dead Cells on Steam only · Windows x64 · build 23762174 · mod {version}[/b]
 Workshop and GitHub builds work together. Match game and mod versions, ideally DLC too. Includes DCCM 35.16.4.
+The UI follows the game and the launcher follows Windows. Chinese, Russian or English (default).
 
 [h2]Start playing[/h2]
-1. Subscribe and download. Right-click Dead Cells in Steam → Manage → Browse local files. Go up twice to steamapps. Run
+1. Subscribe and download. Right-click Dead Cells → Manage → Browse local files. Go up twice to steamapps. Run
 [b]workshop\content\588650\3861553814\PlayCoop.exe[/b]
-Press Space at the DCCM prompt. Steam starts vanilla.
-2. Add the host and enable Steam Overlay. Host via 多人游戏 → 创建好友房间 → 邀请 Steam 好友. Accept on the modded main menu or copy the lobby code and use 多人游戏 → 加入好友 → 从剪贴板加入.
-3. Pick slots and ready up. Hosts start runs via 开始合作 or 自定合作.
+Optional desktop shortcut on first launch. Press Space at the DCCM prompt. Steam starts vanilla.
+2. Add the host and enable Steam Overlay. Host via Play multiplayer → Create a friends lobby → Invite Steam friends. Accept at the menu or copy a code and use Join a friend → Join with a copied lobby code.
+3. Pick slots and ready up. The host selects Start co-op or Custom co-op.
 
 [h2]Saves[/h2]
-First use imports vanilla unlocks. Cloud saves stay intact. Both builds and launcher solo use save\SeamlessSave. Back it up on each PC. Achievements default to on after install or update. Opt out in 多人游戏. Daily rankings stay off.
+First use copies vanilla unlocks. Cloud saves stay intact. Both builds and solo via PlayCoop use save\SeamlessSave. Back it up. Achievements default on after install or update. Opt out in Play multiplayer. Daily rankings stay off.
 
-The host sets the map, difficulty and story. Guests keep their abilities and borrow host runes without unlocking them or their achievements. Runes earned together are permanent.
-The host sets active Boss Cells. Share new cells 1–4 by number. The fifth is personal. [spoiler]Own four before beating the Giant at 4 or 5 BC. Once per player. Normal reward rules apply.[/spoiler]
+Host sets map, difficulty and story. Keep your abilities. Borrowed host runes grant no unlocks or achievements. Runes earned together stay.
+Host sets active Boss Cells. Share new cells 1–4 by number. The fifth is personal. [spoiler]Own four, then beat the Giant at 4 or 5 BC. Once each. Normal reward rules apply.[/spoiler]
 
 [h2]Loot and revives[/h2]
-Gear rolls are personal. Swapped or discarded gear keeps its level and affixes for others in the room. Share dropped supplies. Use or recycle each once. Shop supplies stay with buyers.
-A wipe costs undelivered blueprints. Delivered ones are shared. Collector and Forge investments and unlocks are personal.
-Hold Interact nearby to revive for one flask charge. All survivors confirm the same exit to revive fallen players at half HP next biome. Manual restarts and ending skips need all votes.
+Gear rolls are personal. Dropped gear retains level and affixes for others in the room. Share food drops. Use or recycle once. Shop food is personal.
+Wipes cost undelivered blueprints. Delivered ones are shared. Collector and Forge progress is personal.
+Hold Interact nearby to revive for one flask charge. Survivors vote at one exit to revive allies at half HP next biome. Manual restarts and ending skips need all votes.
 
 [h2]Settings[/h2]
-The host sets Assist Mode enemy HP, enemy and trap damage, slower enemies, parry and trap assists, map reveal and mimics. Auto-attack and auto-breaking doors stay personal. Settings return on exit.
-Assist HP locks at launch. Each extra player adds 80% to mobs and elites, 150% to bosses. Hosts can set each to 0%–200% before starting.
-No Customization Rune needed. Guests uncheck gear in 自定装备池 before readying up. Hosts choose their gear pool, team difficulty, starting gold and mutation limits in 自定合作. Exclusions save per slot.
+Host sets Assist enemy HP, enemy and trap damage, slowdown, parry and trap assists, map reveal and mimics. Auto-attack and auto-break doors stay personal. Settings revert on exit.
+Assist HP locks at launch. Each extra player adds 80% to mobs and elites, 150% to bosses. Host can set each to 0%–200% beforehand.
+No Customization Rune needed. Guests uncheck items in Custom gear pool, then ready up. Hosts set their gear, team difficulty, starting gold and mutation limits in Custom co-op. Exclusions save per slot.
 
 [h2]Reconnect or resume[/h2]
-Normal and custom runs require the original host, players, Steam accounts, slots and versions.
-[b]Host still playing?[/b] Guests retry once at the main menu after a brief disconnect. After quitting or relaunching, check your slot under 存档 and select 多人游戏 → 重新连接上局. Wait out cutscenes or transitions.
-[b]Save and quit[/b] The host confirms Esc → 退出游戏 and waits. If saving fails, pick 返回 and retry after dialogue or scroll selection. 直接退出 keeps the last save.
-[b]Resume later[/b] The host invites at least one original teammate to a new lobby. Pick the same slots and ready up. The host checks the time and selects 继续上局. Absent teammates can reconnect later.
+Normal and custom runs need the original host, players, Steam accounts, slots and versions.
+[b]Host still playing?[/b] Guests retry once at the menu after a brief disconnect. After quitting or relaunching, check your slot in Saves, then Play multiplayer → Reconnect to last run. Wait out cutscenes and loading.
+[b]Save and quit[/b] Host confirms Esc → Quit and waits. On failure, pick Back and retry after dialogue or scroll selection. Quit anyway keeps the last save.
+[b]Resume later[/b] Invite at least one original teammate. Pick the same slots and ready up. Host checks the time and selects Continue last run. Others can rejoin later.
 
-Rejoin in the host's biome. Rejoining alive or being revived grants 3 seconds of immunity. Downed players usually need help unless the team advanced. If a guest is the sole survivor and disconnects, the team wipes. Resuming requires a survivor.
-Lighthouse rejoins sync the fire and the Servants' phase.
-Each PC saves on biome entry and when the host quits. A host crash restores the last shared checkpoint. One run per slot, replaced on the next run's first save. Restarts, wipes and clears end it. Deleting or reimporting erases it. No resume in Boss Rush or without a checkpoint.
+Rejoin in the host's biome. Rejoining alive or being revived grants 3 seconds of immunity. Downed players usually need help unless the team advanced. If the last survivor is a guest and disconnects, the team wipes. A survivor is needed to resume.
+Lighthouse rejoins sync fire height and Servants' phase.
+Each PC saves on biome entry and host exit. A host crash restores the last shared checkpoint. One run per slot until the next run saves. Restarts, wipes and clears end it. Deleting or reimporting erases it. No resume in Boss Rush or without a checkpoint.
 
+Thanks to [b]ArtemNA[/b] for the English and Russian UI and the desktop shortcut fix on Cyrillic Windows.
 Unofficial mod. Install the game separately.
 
 日志 / Log

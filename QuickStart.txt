@@ -1,15 +1,18 @@
-《死亡细胞》无缝联机 2.0.0
+《死亡细胞》无缝联机 2.1.0
 仅支持 Steam 版《死亡细胞》（Windows 64 位）  ·  build 23762174  ·  2 至 6 人好友房
 
 安装
-房主和队友都请使用 2.0.0。创意工坊和手动安装的玩家在版本相同时可以互联。
+房主和队友都请使用 2.1.0。创意工坊和手动安装的玩家在版本相同时可以互联。
 所有玩家各自安装相同版本的《死亡细胞》，建议启用相同的 DLC。
 两种版本均自带 DCCM 35.16.4，无需另外订阅框架，也无需替换游戏文件。
 工坊版订阅 https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814 后，等 Steam 下载完成。
 在 Steam 库右键《死亡细胞》→ 管理 → 浏览本地文件，向上两级到 steamapps 目录。
-打开 workshop\content\588650\3861553814\PlayCoop.exe，首次可选择创建桌面快捷方式。
+打开 workshop\content\588650\3861553814\PlayCoop.exe。
 手动安装版解压后，将整个 SeamlessCoop 文件夹放到 Dead Cells 目录中。
 手动安装版启动位置为 Dead Cells\SeamlessCoop\PlayCoop.exe。
+两种安装方式首次启动时均可选择创建桌面快捷方式。
+联机界面跟随游戏语言，启动器跟随 Windows 显示语言。支持中文、英语和俄语，其他语言显示英语。
+感谢贡献者 ArtemNA 提供英语和俄语界面，并修复使用西里尔字母的 Windows 系统上创建桌面快捷方式失败的问题。
 每人使用不同的 Steam 账号，与房主互加好友，在线登录并启用游戏内 Steam 界面。
 更新时请先退出游戏。工坊版由 Steam 更新，手动版替换整个 SeamlessCoop 文件夹。
 保留游戏目录下的 save\SeamlessSave 联机存档，两个版本共用此目录。

@@ -446,12 +446,11 @@ internal static partial class LobbySession
         NetRole localRole)
     {
         var remoteLabel = string.IsNullOrWhiteSpace(remoteBuild) ? "unknown" : remoteBuild.Trim();
-        var detail = string.Create(
-            CultureInfo.InvariantCulture,
-            $"Other player: {remoteLabel} (protocol {remoteProtocol}). You: {localBuild} (protocol {localProtocol}).");
+        var detail = FormatLocalized("Other player: {0} (protocol {1}). You: {2} (protocol {3}).",
+            remoteLabel, remoteProtocol, localBuild, localProtocol);
 
         MultiplayerUI.PushSystemMessage(
-            "Co-op version mismatch. Both players need the exact same mod build.",
+            Localize("Co-op version mismatch. Both players need the exact same mod build."),
             8.0,
             1.5);
         ConnectionUI.NotifyConnectionsChanged();

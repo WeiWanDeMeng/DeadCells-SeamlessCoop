@@ -174,7 +174,7 @@ internal static partial class EndingSync
         if (!cine.destroyed && cine.skipTip?.tfLabel is { } label)
         {
             var count = RunVotes.Progress(kind);
-            var text = (_requested & bit) != 0 ? "已确认跳过" : "长按投票跳过";
+            var text = (_requested & bit) != 0 ? Tr.Of("已确认跳过", "Skip confirmed", "Вы за пропуск") : Tr.Of("长按投票跳过", "Hold to vote skip", "Удерживайте для пропуска");
             if (count != null) text += "  " + count;
             if (_lastHint != text || label.text?.ToString() != text)
             {

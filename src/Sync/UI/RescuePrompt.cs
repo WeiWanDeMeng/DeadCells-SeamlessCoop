@@ -23,20 +23,20 @@ internal sealed class RescuePrompt
         Available = available;
         if (available)
         {
-            tip.addActivate("救援".AsHaxeString(), true, null);
+            tip.addActivate(Tr.Of("救援", "Revive", "Спасти").AsHaxeString(), true, null);
             if (tip.controlLabels?.length > 0 && tip.controlLabels.getDyn(0) is ControlLabel label)
             {
                 label.tfLabel.customScale = 0.8;
                 label.tfLabel.onResize();
             }
-            var cost = tip.addText("消耗 1 口血瓶".AsHaxeString(), 0xFFDB84);
+            var cost = tip.addText(Tr.Of("消耗 1 口血瓶", "Costs 1 flask charge", "Тратит 1 глоток фляги").AsHaxeString(), 0xFFDB84);
             cost.customScale = 0.7;
             cost.onResize();
             tip.f.verticalSpacing = -tip.pixel(1);
         }
         else
         {
-            var empty = tip.addText("血瓶已空".AsHaxeString(), 0xFF8474);
+            var empty = tip.addText(Tr.Of("血瓶已空", "Flask is empty", "Фляга пуста").AsHaxeString(), 0xFF8474);
             empty.customScale = 0.85;
             empty.onResize();
         }

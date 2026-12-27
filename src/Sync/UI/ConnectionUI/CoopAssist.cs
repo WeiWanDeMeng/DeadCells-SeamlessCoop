@@ -261,7 +261,7 @@ internal static class CoopAssist
             new HlFunc<bool>(() => data.modeAuto = !data.modeAuto), Ref<bool>.From(ref auto), menu.scrollerFlow);
         menu.addToggleWidget(Text("U29_AUTO_BREAK_DOORS_OPTION"), Text("U29_AUTO_BREAK_DOORS_OPTION_DESC"),
             new HlFunc<bool>(() => data.autoBreakDoors = !data.autoBreakDoors), Ref<bool>.From(ref doors), menu.scrollerFlow);
-        menu.addSeparator((Chinese ? "以下设置跟随房主" : "Host settings").AsHaxeString(), menu.scrollerFlow);
+        menu.addSeparator((Tr.Of("以下设置跟随房主", "Host settings", "Настройки хоста")).AsHaxeString(), menu.scrollerFlow);
         HealthLabel(menu, rules);
         menu.addSeparator($"{Text("U29_ENEMY_DAMAGE")}  {rules.EnemyDamage * 100:0.#}%".AsHaxeString(), menu.scrollerFlow);
         menu.addSeparator($"{Text("U29_TRAP_DAMAGE")}  {rules.TrapDamage * 100:0.#}%".AsHaxeString(), menu.scrollerFlow);
@@ -269,10 +269,10 @@ internal static class CoopAssist
 
     private static dc.String Text(string key) => Lang.Class.t.get(key.AsHaxeString(), null);
 
-    private static bool Chinese => Lang.Class.LANG?.ToString()?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+    private static string LockedAtStart => Tr.Of("开局锁定", "locked at start", "фиксируется на старте");
 
     private static void HealthLabel(dc.ui.OptionsBase menu, AssistRules rules) =>
-        menu.addSeparator($"{Text("U29_ENEMY_HEALTH")}  {rules.EnemyHealth * 100:0.#}%  ({(Chinese ? "开局锁定" : "Locked at start")})".AsHaxeString(), menu.scrollerFlow);
+        menu.addSeparator($"{Text("U29_ENEMY_HEALTH")}  {rules.EnemyHealth * 100:0.#}%  ({LockedAtStart})".AsHaxeString(), menu.scrollerFlow);
 
     private static void ApplyChanges(Hook_AssistMode.orig_applyChanges orig, AssistMode menu)
     {

@@ -251,7 +251,7 @@ namespace SeamlessCoop
                         try
                         {
                             MultiplayerModUI.lifeUI.MultiplayerUI.PushSystemMessage(
-                                "Multiplayer save was restored from backup after a crash.");
+                                LobbySession.Localize("Multiplayer save was restored from backup after a crash."));
                         }
                         catch
                         {

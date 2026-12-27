@@ -16,7 +16,7 @@ internal static class SteamAchievements
     private static ILogger _log = null!;
     private static Blockers? _blockers;
     internal static bool Enabled { get; private set; }
-    internal static string Status => _blockers == null ? "不可用" : Enabled ? "开启" : "关闭";
+    internal static string Status => _blockers == null ? Tr.Of("不可用", "unavailable", "недоступны") : Enabled ? Tr.Of("开启", "on", "включены") : Tr.Of("关闭", "off", "выключены");
 
     internal static void Initialize(ILogger log)
     {
@@ -39,7 +39,7 @@ internal static class SteamAchievements
     internal static string? Toggle()
     {
         if (_blockers == null)
-            return "成就组件未加载。请退出游戏，将完整包解压到游戏根目录，保留 plugins 和 mods 两个目录。";
+            return Tr.Of("成就组件未加载。请退出游戏，将完整包解压到游戏根目录，保留 plugins 和 mods 两个目录。", "Component not loaded. Reinstall the complete mod package.", "Модуль не загружен. Установите мод заново целиком.");
 
         var previous = Enabled;
         try
@@ -54,7 +54,7 @@ internal static class SteamAchievements
             _blockers.SetBlocked(!previous);
             Enabled = previous;
             _log.Warning(ex, "[Seamless] Cannot change Steam achievements");
-            return "无法更改设置。请检查 SeamlessCoop/config 目录是否可写。";
+            return Tr.Of("无法更改设置。请检查 SeamlessCoop/config 目录是否可写。", "Could not save. Check access to the config folder.", "Не удалось сохранить. Проверьте доступ к папке config.");
         }
     }
 
@@ -76,7 +76,7 @@ internal static class SteamAchievements
         int? color, Ref<bool> option)
     {
         if (text?.ToString() == GetText.Instance.GetString(Warning))
-            text = $"Steam 成就{Status}，每日挑战排行榜关闭。可在「多人游戏」中更改成就设置。".AsHaxeString();
+            text = Tr.Of($"Steam 成就{Status}，每日挑战排行榜关闭。可在「多人游戏」中更改成就设置。", $"Steam achievements are {Status}, daily leaderboards are off. Change this in the multiplayer menu.", $"Достижения Steam {Status}, ежедневные рекорды отключены. Изменить можно в меню совместной игры.").AsHaxeString();
         orig(self, text, color, option);
     }
 

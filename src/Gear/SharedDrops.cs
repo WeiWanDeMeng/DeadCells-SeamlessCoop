@@ -407,7 +407,7 @@ internal sealed partial class SharedDrops(NetNode net, Guid session, long run)
         {
             ClearPending();
             bool healing = _items.TryGetValue(e.Id, out var other) && other.Offer.Gear is { Healing: true };
-            MultiplayerUI.PushSystemMessage(healing ? "队友正在拾取这份补给" : "队友正在选择这件装备", 2, 0.5);
+            MultiplayerUI.PushSystemMessage(healing ? Tr.Of("队友正在拾取这份补给", "A teammate is already picking this up", "Напарник уже берет это") : Tr.Of("队友正在选择这件装备", "A teammate is already choosing this item", "Напарник уже выбирает этот предмет"), 2, 0.5);
         }
     }
 

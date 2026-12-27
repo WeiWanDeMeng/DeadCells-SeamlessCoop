@@ -11,16 +11,16 @@ internal static partial class LobbySession
         if (NetRef is not { IsHost: true } net || RunResume.MenuImage(net) is not { Hosted: true } image) return;
         var available = RunResume.Compatible(net, image);
         var when = new DateTime(image.SavedAt, DateTimeKind.Utc).ToLocalTime();
-        UiButton($"继续上局　{when:MM-dd HH:mm}", () => RunResume.Continue(net, screen),
-            available ? "原队员选好各自上次的联机存档并准备后，继续这一局" : "请原队员选择上次游玩时的联机存档",
+        UiButton(Tr.Of($"继续上局　{when:MM-dd HH:mm}", $"Continue last run  {when:MM-dd HH:mm}", $"Продолжить забег  {when:dd.MM HH:mm}"), () => RunResume.Continue(net, screen),
+            available ? Tr.Of("原队员选好各自上次的联机存档并准备后，继续这一局", "Everyone picks their previous slot and readies up", "Все выбирают свои прежние слоты и жмут готовность") : Tr.Of("请原队员选择上次游玩时的联机存档", "Original players must pick the slots they used last time", "Прежние игроки должны выбрать свои прошлые слоты"),
             available && ready && !RunResume.Negotiating, 0x85EFB5);
     }
 
     private static void ShowRejoinChoice(TitleScreen screen)
     {
         if (RunResume.MenuImage(null) is not { Hosted: false } image) return;
-        UiButton($"重新连接上局　栏位 {image.Slot + 1}", () => RunResume.Rejoin(screen, image, 0),
-            "房主仍在游戏时，使用本机上次的联机存档返回队伍", textColor: 0x85EFB5);
+        UiButton(Tr.Of($"重新连接上局　栏位 {image.Slot + 1}", $"Reconnect to last run  slot {image.Slot + 1}", $"Вернуться в забег  слот {image.Slot + 1}"), () => RunResume.Rejoin(screen, image, 0),
+            Tr.Of("房主仍在游戏时，使用本机上次的联机存档返回队伍", "Rejoin with your last save while the host is still playing", "Если хост еще в игре, вернуться с прошлым сохранением"), textColor: 0x85EFB5);
     }
 
     internal static void StartDirectReturn(TitleScreen screen, ulong host, int port)
@@ -43,7 +43,7 @@ internal static partial class LobbySession
         StartNetwork(NetRole.Client, screen);
         if (NetRef is not { IsHost: false, DirectRejoin: true })
         {
-            ResumeError("连接未建立，请检查网络并确认房主仍在这一局游戏中。");
+            ResumeError(Tr.Of("连接未建立，请检查网络并确认房主仍在这一局游戏中。", "No connection. Check your network and that the host is still in this run.", "Нет соединения. Проверьте сеть и что хост еще в этом забеге."));
             return;
         }
         ShowClientWaitingMenu(screen);
@@ -56,7 +56,7 @@ internal static partial class LobbySession
         if (screen == null) return;
         bool host = NetRef is { IsHost: true, IsAlive: true };
         if (!host && NetRef != null) StopNetworkFromMenu();
-        ShowConnectionErrorPopup(screen, "无法继续上局", reason, () =>
+        ShowConnectionErrorPopup(screen, Tr.Of("无法继续上局", "Cannot continue the last run", "Не удалось продолжить забег"), reason, () =>
         {
             if (host && NetRef is { IsHost: true }) ShowHostStatusMenu(screen);
             else ShowMultiplayerMenu(screen);
@@ -157,7 +157,7 @@ internal static partial class RunResume
                 port == 0 && !WorldSync.SteamCalls.Run(() => SteamFriends.HasFriend(new CSteamID(image.Host),
                     EFriendFlags.k_EFriendFlagImmediate)))
             {
-                LobbySession.ResumeError("请使用上次的 Steam 账号和联机存档，并确认房主仍是你的 Steam 好友。");
+                LobbySession.ResumeError(Tr.Of("请使用上次的 Steam 账号和联机存档，并确认房主仍是你的 Steam 好友。", "Use the same Steam account and slot, and stay Steam friends with the host.", "Нужны прежние аккаунт Steam и слот, а хост должен быть в друзьях."));
                 return;
             }
             _direct = image.Stamp;
@@ -166,7 +166,7 @@ internal static partial class RunResume
         catch (Exception ex)
         {
             Log?.Warning(ex, "[Resume] Direct return failed");
-            LobbySession.ResumeError("无法连接房主，请确认房主仍在这一局游戏中。");
+            LobbySession.ResumeError(Tr.Of("无法连接房主，请确认房主仍在这一局游戏中。", "Cannot reach the host. Check that they are still in this run.", "Нет связи с хостом. Проверьте, что он еще в этом забеге."));
         }
         finally { _direct = null; }
     }

@@ -120,7 +120,7 @@ namespace SeamlessCoop.MultiplayerModUI.Connection
                 initial = initial.Replace(" ", string.Empty, StringComparison.Ordinal);
 
             this._promptTitle = title ?? string.Empty;
-            this._promptPlaceholder = string.IsNullOrWhiteSpace(title) ? "…" : title.Trim();
+            this._promptPlaceholder = string.IsNullOrWhiteSpace(title) ? "..." : title.Trim();
             this._promptBuffer = initial ?? string.Empty;
             this._promptCaret = this._promptBuffer.Length;
             this._promptSelStart = 0;

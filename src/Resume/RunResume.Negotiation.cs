@@ -70,7 +70,7 @@ internal static partial class RunResume
             var saved = RunFiles.Read(RunFiles.PathFor(Slot), net.Account, Slot);
             if (saved == null || !Compatible(net, saved.Image) || !TryPrepareReader(saved))
             {
-                LobbySession.ResumeError("请检查存档栏位、游戏版本和恢复点，并确认存档目录可写。");
+                LobbySession.ResumeError(Tr.Of("请检查存档栏位、游戏版本和恢复点，并确认存档目录可写。", "Check your slot, game version, checkpoint and access to the save folder.", "Проверьте слот, версию игры, точку сохранения и доступ к папке save."));
                 return;
             }
             var guests = net.GuestList();
@@ -145,7 +145,7 @@ internal static partial class RunResume
         {
             CancelPreparation(_guest.Copy);
             _guest = null;
-            LobbySession.ResumeError("等待房主确认超时，已保留原恢复点。");
+            LobbySession.ResumeError(Tr.Of("等待房主确认超时，已保留原恢复点。", "The host did not respond in time. Your checkpoint is safe.", "Хост не ответил вовремя. Точка сохранения цела."));
         }
         if (_hosting is not { } h || Now < h.SendAt) return;
         h.SendAt = Now + 750;
@@ -157,7 +157,7 @@ internal static partial class RunResume
             online.Any(x => !h.Guests.TryGetValue(x.Key, out var member) ||
                 member.Connection != x.Value.Connection || member.Slot != x.Value.Slot || member.Account != x.Value.Account))
         {
-            CancelOffer("队员、存档或准备状态发生变化。请确认后重试。");
+            CancelOffer(Tr.Of("队员、存档或准备状态发生变化。请确认后重试。", "Players, slots or ready states changed. Please try again.", "Изменились игроки, слоты или готовность. Попробуйте еще раз."));
             return;
         }
         if (!online.Keys.All(h.Ready.ContainsKey))
@@ -181,14 +181,14 @@ internal static partial class RunResume
         // everyone selected a body the very first tick would retire the save.
         if (image.IsDown && online.Keys.All(h.Downed.Contains))
         {
-            CancelOffer("当前队员恢复后都将处于倒地状态，请邀请一名能以存活状态进入的队友再继续。");
+            CancelOffer(Tr.Of("当前队员恢复后都将处于倒地状态，请邀请一名能以存活状态进入的队友再继续。", "Everyone would be downed. Invite a teammate who was still alive.", "Все будут без сознания. Пригласите игрока, который был жив."));
             return;
         }
         net.RestoreMapCache(image);
         foreach (int id in online.Keys)
             if (h.Ready[id] != image.Map && !net.SendMapToReturning(id, image.Level, image.Stamp.Attempt))
             {
-                CancelOffer("上次关卡生成信息不完整，已取消续玩。");
+                CancelOffer(Tr.Of("上次关卡生成信息不完整，已取消续玩。", "The saved level data is incomplete, so the run cannot continue.", "Данные уровня неполные, продолжить нельзя."));
                 return;
             }
         var go = new ResumeNotice(ResumeOp.Go, image.Stamp, h.Token)
@@ -322,7 +322,7 @@ internal static partial class RunResume
                 net.SendResume(new(ResumeOp.Refuse, p.Stamp, p.Token));
                 Log?.Warning("[Resume] Declined checkpoint request for slot {Slot}", slot);
                 if (p.Rejoin && p.Level == "RichterCastle")
-                    LobbySession.ResumeError("本机没有这次里希特挑战的返回记录，请等队友回到城堡后再重连。");
+                    LobbySession.ResumeError(Tr.Of("本机没有这次里希特挑战的返回记录，请等队友回到城堡后再重连。", "Richter Mode is in progress. Reconnect once the party is back in the castle.", "Идет режим Рихтера. Дождитесь, пока команда вернется в замок."));
                 return;
             }
             _guest = new(net, saved, p, Now + ReturnWindow(p.Level));
@@ -345,7 +345,7 @@ internal static partial class RunResume
             case ResumeOp.Refuse:
                 if (_hosting is { } h && h.Net == net && h.Token == p.Token && h.Copy.Image.Stamp == p.Stamp)
                 {
-                    if (p.Kind == ResumeOp.Refuse) CancelOffer("队友的恢复点不可用。请检查存档是否完整、目录是否可写。原存档已保留。");
+                    if (p.Kind == ResumeOp.Refuse) CancelOffer(Tr.Of("队友的恢复点不可用。请检查存档是否完整、目录是否可写。原存档已保留。", "A teammate's checkpoint is unavailable. They should check their save folder.", "Точка сохранения напарника недоступна. Проверьте его папку save."));
                     else if (p.Map > 0)
                     {
                         h.Ready[seat] = p.Map;
@@ -437,7 +437,7 @@ internal static partial class RunResume
                 {
                     CancelPreparation(_guest?.Copy);
                     _guest = null;
-                    if (net.DirectRejoin) LobbySession.ResumeError("当前场景暂时无法重连，请稍后重试。");
+                    if (net.DirectRejoin) LobbySession.ResumeError(Tr.Of("当前场景暂时无法重连，请稍后重试。", "Cannot reconnect right now, try again shortly.", "Сейчас вернуться нельзя, попробуйте чуть позже."));
                 }
                 return true;
             default:

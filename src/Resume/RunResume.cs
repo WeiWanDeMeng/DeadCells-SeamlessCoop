@@ -147,7 +147,7 @@ internal static partial class RunResume
         if (Now < _errorAt) return;
         _errorAt = Now + 10000;
         Log?.Warning(ex, "[Resume] {Step} failed", step);
-        try { MultiplayerUI.PushSystemMessage("联机恢复点未更新，已保留上次保存。", 4, 1); } catch { }
+        try { MultiplayerUI.PushSystemMessage(Tr.Of("联机恢复点未更新，已保留上次保存。", "Checkpoint not updated, the previous one was kept.", "Точка сохранения не обновлена, осталась прежняя."), 4, 1); } catch { }
     }
 
     internal static void SlotReplaced(int slot)

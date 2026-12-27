@@ -35,25 +35,25 @@ internal sealed record Installation(string Package, string Game, string State, b
         {
             var result = SteamAPI.InitEx(out var error);
             if (result != ESteamAPIInitResult.k_ESteamAPIInitResult_OK)
-                throw new InvalidOperationException("无法连接 Steam。请登录 Steam，等游戏库加载完成后再启动。\n" + error);
+                throw new InvalidOperationException(Tr.Of("无法连接 Steam。请登录 Steam，等游戏库加载完成后再启动。\n", "Cannot reach Steam. Log in, wait for your library to load and try again.\n", "Нет связи со Steam. Войдите в Steam, дождитесь загрузки библиотеки и запустите снова.\n") + error);
             try
             {
                 var game = new AppId_t(588650);
                 var id = new PublishedFileId_t(item);
                 if (SteamUtils.GetAppID() != game || SteamApps.GetAppInstallDir(game, out var path, 4096) == 0 ||
                     !Path.IsPathFullyQualified(path))
-                    throw new InvalidOperationException("未找到 Steam 版《死亡细胞》，请先安装游戏。");
+                    throw new InvalidOperationException(Tr.Of("未找到 Steam 版《死亡细胞》，请先安装游戏。", "The Steam version of Dead Cells was not found. Install the game first.", "Не найдена Steam-версия Dead Cells. Сначала установите игру."));
                 var state = (EItemState)SteamUGC.GetItemState(id);
                 if (!Ready(state))
                 {
                     if (state.HasFlag(EItemState.k_EItemStateNeedsUpdate)) SteamUGC.DownloadItem(id, true);
-                    throw new InvalidOperationException("联机 MOD 尚未安装完成或有更新。请在 Steam 下载页面等待工坊下载完成，再打开 PlayCoop.exe。");
+                    throw new InvalidOperationException(Tr.Of("联机 MOD 尚未安装完成或有更新。请在 Steam 下载页面等待工坊下载完成，再打开 PlayCoop.exe。", "The mod is still downloading or updating. Wait for Steam to finish, then start PlayCoop.exe again.", "Мод еще скачивается или обновляется. Дождитесь окончания загрузки в Steam и запустите снова."));
                 }
                 if (!SteamUGC.GetItemInstallInfo(id, out _, out string installed, 4096, out _) ||
                     !Path.TrimEndingDirectorySeparator(Path.GetFullPath(installed)).Equals(package, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("请从 Steam 当前订阅的无缝联机目录中打开 PlayCoop.exe。");
+                    throw new InvalidOperationException(Tr.Of("请从 Steam 当前订阅的无缝联机目录中打开 PlayCoop.exe。", "Start PlayCoop.exe from the folder of the mod you are subscribed to in Steam.", "Запускайте PlayCoop.exe из папки мода, на который вы подписаны в Steam."));
                 var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrEmpty(local)) throw new IOException("找不到本机应用数据目录。");
+                if (string.IsNullOrEmpty(local)) throw new IOException(Tr.Of("找不到本机应用数据目录。", "The local application data folder was not found.", "Не найдена папка данных приложений Windows."));
                 return new(package, Path.GetFullPath(path), Path.Combine(local, "DeadCells", "SeamlessCoop", "Workshop"), true);
             }
             finally { SteamAPI.Shutdown(); }

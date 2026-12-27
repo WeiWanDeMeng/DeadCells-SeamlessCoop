@@ -125,20 +125,20 @@ namespace SeamlessCoop
                 var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
                 var canLaunch = !RunResume.Negotiating && NetRef?.HasRemote == true && AllPlayersReady();
                 ShowContinueChoice(screen, canLaunch);
-                UiButton("开始合作", () => StartHostRunNormalMode(screen), "从第一关开始，新局保存后会替换本栏的合作恢复点", canLaunch, 0x59D5FF);
-                UiButton("自定合作", () => OpenCoopCustomMenu(screen), "设置世界规则和自己的装备池。新局保存后会替换本栏的合作恢复点", !RunResume.Negotiating);
-                UiButton("敌人血量", () => OpenEnemyHealthMenu(screen), "调整每多一人时小怪与 BOSS 的血量加成，普通合作和自定合作均生效");
+                UiButton(Tr.Of("开始合作", "Start co-op", "Начать игру"), () => StartHostRunNormalMode(screen), Tr.Of("从第一关开始，新局保存后会替换本栏的合作恢复点", "New run. Replaces the saved run in this slot", "Новый забег. Заменит сохраненный забег в этом слоте"), canLaunch, 0x59D5FF);
+                UiButton(Tr.Of("自定合作", "Custom co-op", "Игра со своими правилами"), () => OpenCoopCustomMenu(screen), Tr.Of("设置世界规则和自己的装备池。新局保存后会替换本栏的合作恢复点", "World rules and your gear pool. Replaces the saved run in this slot", "Правила мира и свой набор предметов. Заменит сохраненный забег"), !RunResume.Negotiating);
+                UiButton(Tr.Of("敌人血量", "Enemy health", "Здоровье врагов"), () => OpenEnemyHealthMenu(screen), Tr.Of("调整每多一人时小怪与 BOSS 的血量加成，普通合作和自定合作均生效", "Extra mob and boss health for each additional player", "Прибавка здоровья врагов и боссов за каждого игрока"));
                 UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
                 UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
                 if (_menuTransport == ConnectionTransport.Steam && _steamLobbyId != 0UL)
                 {
                     UiButton(
-                        "邀请 Steam 好友",
+                        Tr.Of("邀请 Steam 好友", "Invite Steam friends", "Пригласить друзей Steam"),
                         () => OpenSteamHostInviteOverlay(screen),
                         Localize("Open the Steam friends invite list"));
-                    UiButton("复制房间号   ·   " + GetSteamLobbyCodeForUi(), () => TryCopySteamLobbyCodeFromUi());
+                    UiButton(Tr.Of("复制房间号   ·   ", "Copy lobby code   -   ", "Скопировать номер комнаты   -   ") + GetSteamLobbyCodeForUi(), () => TryCopySteamLobbyCodeFromUi());
                 }
-                UiButton("离开房间", () =>
+                UiButton(Tr.Of("离开房间", "Leave lobby", "Выйти из комнаты"), () =>
                 {
                     var transport = _menuTransport;
                     StopNetworkFromMenu();
@@ -199,18 +199,18 @@ namespace SeamlessCoop
                 RoomHeading(false);
                 if (NetRef is { DirectRejoin: true })
                 {
-                    UiInfo("正在重新连接上局…", 0x85EFB5);
-                    UiInfo("房主正在过场或切换关卡时，可能需要稍等。", 0xABBBD0);
+                    UiInfo(Tr.Of("正在重新连接上局…", "Reconnecting to the last run...", "Возвращение в забег..."), 0x85EFB5);
+                    UiInfo(Tr.Of("房主正在过场或切换关卡时，可能需要稍等。", "This may take a moment during host cutscenes or loading.", "Если у хоста заставка или загрузка, подождите."), 0xABBBD0);
                 }
                 else
                 {
                     UiButton(GetReadyButtonLabel(), () => ToggleLocalReadyFromMenu(screen), Localize("Toggle your ready state"));
-                    UiButton("自定装备池", () => OpenCoopCustomMenu(screen), "仅自定合作生效。返回后自动保存，请重新准备");
+                    UiButton(Tr.Of("自定装备池", "Custom gear pool", "Свой набор предметов"), () => OpenCoopCustomMenu(screen), Tr.Of("仅自定合作生效。返回后自动保存，请重新准备", "Custom co-op only. Saved on exit, then ready up again", "Только для игры со своими правилами. Потом снова нажмите готовность"));
                     var multiplayerSaveLabel = GetMultiplayerSaveButtonLabel();
                     UiButton(multiplayerSaveLabel, () => OpenMultiplayerSlotMenu(screen), Localize("Choose multiplayer save slot"));
                 }
                 UiButton(
-                    "离开房间",
+                    Tr.Of("离开房间", "Leave lobby", "Выйти из комнаты"),
                     () =>
                     {
                         var transport = _menuTransport;

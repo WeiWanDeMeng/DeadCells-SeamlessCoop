@@ -5,11 +5,26 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public partial class NetworkReplayTests
 {
+    [Fact]
+    public void MobControlIndirectDamageOnlyKeepsPersonalExecutionPerks()
+    {
+        const NetNode.ExecutionPerks direct = NetNode.ExecutionPerks.CollectorDirect |
+            NetNode.ExecutionPerks.CollectorBuff | NetNode.ExecutionPerks.VampireKiller;
+        foreach (var perks in new[] { NetNode.ExecutionPerks.None, NetNode.ExecutionPerks.NoMercy,
+                     NetNode.ExecutionPerks.Assassin, NetNode.ExecutionPerks.NoMercy | NetNode.ExecutionPerks.Assassin })
+            Assert.Equal(perks, NetNode.IndirectPerks(perks | direct));
+    }
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, true)]
     [InlineData(4, false)]
     [InlineData(7, true)]
+    [InlineData(8, false)]
+    [InlineData(8, true)]
+    [InlineData(10, true)]
+    [InlineData(15, false)]
+    [InlineData(15, true)]
     public void MobControlDeathAffixesStayWithOneGuestHit(int mask, bool rolled)
     {
         using var host = Peer(1);
@@ -32,7 +47,9 @@ public partial class NetworkReplayTests
 
     [Theory]
     [InlineData("a0strike")]
-    [InlineData("a8strike")]
+    [InlineData("agstrike")]
+    [InlineData("a10strike")]
+    [InlineData("afguard")]
     [InlineData("a1guard")]
     [InlineData("a7strike|1|x|0|1|0")]
     public void MobControlRejectsInvalidDeathAffixes(string tag)
@@ -45,6 +62,7 @@ public partial class NetworkReplayTests
 
     [Theory]
     [InlineData(94, 1200, 0)]
+    [InlineData(94, 2100, 0)]
     [InlineData(106, 900, 52)]
     [InlineData(107, 24, 11.22)]
     public void MobControlOnlyHostReceivesDamageBonus(int id, int frames, double power)
@@ -65,10 +83,71 @@ public partial class NetworkReplayTests
     }
 
     [Theory]
+    [InlineData(3)]
+    [InlineData(6)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void MobControlDelayedPushKeepsAttackerButDealsNoDirectDamage(int kind)
+    {
+        using var host = Peer(1);
+        using var spectator = Peer(2);
+        var push = new NetNode.WeaponPush(-0.75, -0.2, (NetNode.PushKind)kind, kind == 10 ? 0 : 70.125);
+        var request = new ClientHitIntent(0, 0, 40, 50, "Zombie", 4, Perks: NetNode.ExecutionPerks.NoMercy,
+            Source: new() { Push = push });
+        var queue = new UnboundMobHits<object>();
+        queue.Add(new(), 26, 0, request);
+        queue.Drain(26, 200, _ => 15, (id, hit) =>
+        {
+            var line = MobWireCodec.BuildMobEventsLine([hit.ToEvent(id, 26)]);
+            Receive(host, line, 3);
+            Receive(spectator, line);
+        });
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        var received = Assert.Single(hits);
+        Assert.Equal((3, 4, 15, 0.0, push, request.Perks),
+            (received.UserId, received.Room, received.MobIndex, received.DamageHint, received.Source.Push, received.Perks));
+        NetNode.ReleaseConsumedList(hits);
+        Assert.False(spectator.TryConsumeMobHits(out _));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void MobControlPetrificationKeepsThePushingGuestsPerks(int flags)
+    {
+        using var host = Peer(1);
+        var control = new NetNode.MobControl(NetNode.MobControl.Petrify, 120, 0);
+        var request = new ClientHitIntent(0, 0, 40, 50, "Zombie", 4, Perks: (NetNode.ExecutionPerks)flags)
+            { Control = control };
+        Receive(host, MobWireCodec.BuildMobEventsLine([request.ToEvent(15, 26)]), 3);
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        var received = Assert.Single(hits);
+        Assert.Equal((3, 4, control, request.Perks), (received.UserId, received.Room, received.Control, received.Perks));
+        NetNode.ReleaseConsumedList(hits);
+    }
+
+    [Theory]
+    [InlineData("control|0|46|120|0|p4")]
+    [InlineData("control|0|46|120|0|p33")]
+    [InlineData("control|0|23|120|0|p2")]
+    [InlineData("control|0|b9|-0.5|0|80|4")]
+    [InlineData("control|0|b9|-0.5|0|NaN|1")]
+    [InlineData("control|0|b9|4|0|80|1")]
+    [InlineData("control|0|b9|-0.5|0|80")]
+    [InlineData("control|0|b4|-0.5|0|80|1")]
+    [InlineData("control|0|b6|0|0|80|1")]
+    [InlineData("control|0|b10|1|0|80|1")]
+    [InlineData("control|0|b10|1|-2|0|1")]
+    [InlineData("control|0|b11|1|0|0|1")]
+    [InlineData("control|0|b09|1|0|80|1")]
     [InlineData("control|0|106|900|0")]
     [InlineData("control|0|107|24|NaN")]
     [InlineData("control|0|106|900|1E99")]
     [InlineData("control|0|94|1200|1")]
+    [InlineData("control|0|94|2101|0")]
+    [InlineData("control|0|23|1201|0")]
     [InlineData("control|0|89|60|0")]
     public void MobControlRejectsInvalidOrDisplayOnlyApplications(string payload)
     {
@@ -82,6 +161,8 @@ public partial class NetworkReplayTests
     [InlineData(90, 900)]
     [InlineData(91, 178)]
     [InlineData(91, 0)]
+    [InlineData(97, 0)]
+    [InlineData(98, 0)]
     [InlineData(99, 0)]
     public void GuestStrikePreservesElementAndWeaponReceipt(int id, int frames)
     {
@@ -104,13 +185,15 @@ public partial class NetworkReplayTests
     [InlineData("xe90:20")]
     [InlineData("1e91:3e91:3")]
     [InlineData("1e99:1")]
+    [InlineData("1e98:1")]
+    [InlineData("1e97:1")]
     public void GuestStrikeRejectsMalformedElement(string origin) =>
         Assert.False(NetNode.ElementalHit.TryRead(ref origin, out _));
 
     [Fact]
     public void MobControlBossMarkersExcludeAiAndPhaseFlags()
     {
-        Assert.Equal(new[] { 88, 89, 90, 91, 94, 106, 107 }, NetNode.MobControl.BossMarkers.ToArray());
+        Assert.Equal(new[] { 88, 89, 90, 91, 85, 94, 106, 107 }, NetNode.MobControl.BossMarkers.ToArray());
         foreach (int id in NetNode.MobControl.BossMarkers)
             Assert.True(NetNode.MobControl.TryReadTime($"{id}:120", id, out _));
     }
@@ -143,6 +226,10 @@ public partial class NetworkReplayTests
     [Fact]
     public void MobControlRepeatedTrapDurationRenewsWithoutTreatingPassiveFlagsAsTimers()
     {
+        Assert.True(NetNode.MobControl.HasTimer("94:2100"));
+        Assert.False(NetNode.MobControl.HasTimer("94:2101"));
+        Assert.False(NetNode.MobControl.HasTimer("88:2100"));
+        Assert.False(NetNode.MobControl.HasTimer("98:60"));
         Assert.True(NetNode.MobControl.HasTimer("8.15:24.49"));
         Assert.True(NetNode.MobControl.HasTimer("133:60:2.49"));
         Assert.False(NetNode.MobControl.HasTimer("8.15.49"));
@@ -183,6 +270,10 @@ public partial class NetworkReplayTests
 
     [Theory]
     [InlineData(23, 180, 0, true)]
+    [InlineData(85, 1200, 0, true)]
+    [InlineData(85, 1201, 0, false)]
+    [InlineData(111, 150, 0, false)]
+    [InlineData(113, 150, 0, false)]
     [InlineData(133, 120, 3, true)]
     [InlineData(23, 99999, 0, false)]
     [InlineData(8, 0, 0, false)]

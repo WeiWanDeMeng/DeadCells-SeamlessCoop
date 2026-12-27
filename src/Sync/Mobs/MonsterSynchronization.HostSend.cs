@@ -488,7 +488,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 StringBuilder? builder = null;
                 for (int i = 0; i < affects.length; i++)
                 {
-                    if (i == HuntMark || TryGetDynLength(affects.getDyn(i)) <= 0)
+                    if (IsPersonalAffect(i) || TryGetDynLength(affects.getDyn(i)) <= 0)
                         continue;
 
                     builder ??= new StringBuilder(affects.length * 3);
@@ -569,7 +569,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (IsHost(net) && IsInvalidPlayerTargetEntity(atk))
                 return;
 
-            orig(self, atk);
+            var previous = _collider;
+            _collider = atk is Mob && IsHost(net) ? self : null;
+            try { orig(self, atk); }
+            finally { _collider = previous; }
 
             if (!IsHost(net) || !IsSyncMob(self) || !IsPreservablePlayerCombatTargetForMob(self, atk))
                 return;

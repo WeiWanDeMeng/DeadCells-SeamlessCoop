@@ -7,17 +7,30 @@ internal readonly record struct ClientHitIntent(int Life, double Damage, double 
     NetNode.HitSource Source = default)
 {
     internal NetNode.MobControl Control { get; init; }
+    internal bool PushOnly => Damage == 0 && Source.Push.CanStandAlone && Source.Push.Valid;
     internal NetNode.MobEventUpdate ToEvent(int id, int generation)
     {
-        if (Control.Valid) return new(id, X, Y, 0, [Control.Payload(Room)], Type, generation);
+        if (Control.Valid)
+        {
+            var control = Control.Payload(Room);
+            if (Control.Id == NetNode.MobControl.Petrify && Perks != 0)
+                control += "|p" + (byte)Perks;
+            return new(id, X, Y, 0, [control], Type, generation);
+        }
         var culture = System.Globalization.CultureInfo.InvariantCulture;
         var tag = GuardOnly ? "guard" : Perks == NetNode.ExecutionPerks.None
             ? null : "p" + ((byte)Perks).ToString(culture);
         var push = Source.Push;
+        if (PushOnly) return new(id, X, Y, 0, [string.Create(culture,
+            $"control|{Room}|b{(byte)push.Kind}|{push.X:R}|{push.Y:R}|{push.WallPower:R}|{(byte)Perks}")], Type, generation);
         bool hasPush = !GuardOnly && !Source.ExtraDamage && Source.ScissorSwing == 0 && push.Valid;
         if (hasPush) tag ??= "strike";
         if (!GuardOnly && !Source.ExtraDamage && Source.OnDeath != NetNode.DeathControl.None)
-            tag = "a" + (char)('0' + (byte)Source.OnDeath) + (tag ?? "strike");
+            tag = "a" + ((byte)Source.OnDeath).ToString("x", culture) + (tag ?? "strike");
+        // Sore Loser kills need a receipt even for damage-only hits and
+        // scissors, whose origin field already carries the swing number.
+        if (!GuardOnly && !Source.ExtraDamage && Source.WeaponStrike > 0 && (!Source.Valid || Source.ScissorSwing != 0))
+            tag = "k" + Source.WeaponStrike.ToString(culture) + "." + (tag ?? "strike");
         var origin = Source.ExtraDamage ? "x" : Source.Direct ? (Source.HeroScaling ? "d1" : "d0") : Source.HeroScaling ? "1" : "0";
         if (Source.ScissorSwing != 0) origin = NetNode.ScissorOrigin(Source);
         else if (Source.WeaponStrike > 0 && !Source.ExtraDamage)
@@ -46,7 +59,7 @@ internal sealed class UnboundMobHits<T> where T : class
 
     internal void Add(T target, int generation, long now, ClientHitIntent hit)
     {
-        if (generation <= 0 || !double.IsFinite(hit.Damage) || hit.Damage <= 0 && !hit.Control.Valid) return;
+        if (generation <= 0 || !double.IsFinite(hit.Damage) || hit.Damage <= 0 && !hit.Control.Valid && !hit.PushOnly) return;
         if (_pending.Count == Capacity) _pending.Dequeue();
         _pending.Enqueue((target, generation, now, hit));
     }

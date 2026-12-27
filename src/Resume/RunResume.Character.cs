@@ -81,7 +81,7 @@ internal static partial class RunResume
         foreach (var actor in SavedActors(game))
         {
             shops.Observe(actor);
-            if (actor is Fountain or ArmoryButton or BankATMButton or ShopReroll or ShopBooth
+            if (actor is Fountain or ArmoryButton or BankATMButton or ShopReroll or ShopBooth or CursedChest
                 or dc.en.ShopMimicManager or ShopCategory or OldShopCategory)
                 journal.Fixtures.Add(actor);
             if (actor is dc.en.MIChallengeRoom room) trial = room;
@@ -99,7 +99,8 @@ internal static partial class RunResume
             // cells already belong to either the hero or the ground list.
             if (actor is CellShrine { spouting: true } shrine)
                 payouts.Add(new(shrine.__uid, shrine.cells));
-            if (actor is TreasureChest { isOpen: true, contents.length: 0 } or UpgradeShrine { item: null }
+            if (actor is TreasureChest { isOpen: true, contents.length: 0 }
+                or CursedChest { isOpen: true, contents.length: 0 } or UpgradeShrine { item: null }
                 or ItemAltar { isEnabled: false } and not VaniaAltar or Fountain { used: true }
                 or ArmoryButton { isActivated: true }
                 or HiddenBlock { item: null } or HiddenGroundBlock { item: null })
@@ -110,7 +111,7 @@ internal static partial class RunResume
             bool treasure = d.item.kind is InventItemKind.PreciousLoot;
             bool bagItem = d.item.kind is InventItemKind.BagItem;
             if (d.inArmory || d.pickLocked || d.item.permanentId < 0 || d._level?.map == null) continue;
-            if (!treasure && !SharedDrops.IsPaidFood(d) &&
+            if (!treasure && !SharedDrops.IsPaidFood(d) && !IsLooseScroll(d.item) &&
                 (d.pickOnTouch || (!bagItem && !GearItems.Equipment(d.item)))) continue;
             var gear = GearItems.Capture(d);
             if (gear.Valid()) loose.Add(new(d.__uid, d.item.permanentId, MobSync.MobRoom(d._level),
@@ -172,6 +173,14 @@ internal static partial class RunResume
             if (!used.Contains(e.__uid)) continue;
             switch (e)
             {
+                case CursedChest cursed:
+                    // Each player opens their own chest. Restore the completed
+                    // reveal before initGfx, without replaying its curse or loot.
+                    cursed.isOpen = true;
+                    cursed._targetable = false;
+                    cursed.baseWeight = 0;
+                    cursed.contents?.resize(0);
+                    break;
                 case TreasureChest chest:
                     chest.isOpen = true;
                     chest._targetable = false;
@@ -205,16 +214,21 @@ internal static partial class RunResume
         shrine.removeAllLights(false);
     }
 
-    // A key may have dropped after the native image was written. Preserve
-    // unclaimed local keys and gems without treating either as shared gear.
+    private static bool IsLooseScroll(InventItem item) =>
+        item.kind is InventItemKind.Consumable && LooseGear.IsScroll(item.getItemKind()?.ToString());
+
+    // Keys, gems and scrolls can drop after the native image was written.
+    // Recreate only the original personal pickup, never a shared item.
     private static InventItem? RestoreLoose(LooseGear prize)
     {
-        if (!prize.Treasure && !prize.BagItem) return GearItems.Restore(prize.Gear);
         var roll = prize.Gear.Main;
+        if (!prize.Treasure && !prize.BagItem && !LooseGear.IsScroll(roll.Kind))
+            return GearItems.Restore(prize.Gear);
         var key = roll.Kind.AsHaxeString();
         if (dc.Data.Class.item?.resolve(key, true) == null || prize.Gear.Offhand != null) return null;
         var item = _InventItem.s_fromItem(key, roll.Level);
         if (prize.BagItem) return item?.kind is InventItemKind.BagItem ? item : null;
+        if (!prize.Treasure) return item != null && IsLooseScroll(item) ? item : null;
         if (item?.kind is not InventItemKind.PreciousLoot) return null;
         item.overridedMoneyValue = roll.Value;
         return item;
@@ -313,6 +327,7 @@ internal static partial class RunResume
             ExitSequence = a.Net.LastExitSequence,
             Trial = journal.Trial,
             Loan = journal.Loan, PerkResets = g.data.perkResetCount,
+            CursePeak = hero.curCurseMaxReached,
             QueenRescueSpent = SpentQueenRescue(g),
             ThroneCleared = g.curLevel.map?.id?.ToString() == "Throne" && EncounterRules.ThroneCleared(a.Encounter(g.curLevel)),
             UsedElixir = CollectorRecovery.Empowered(g),
@@ -362,6 +377,7 @@ internal static partial class RunResume
         fingerprint.Add(g.user.userStats?.normalChestOpened);
         fingerprint.Add(g.user.userStats?.cursedChestOpened);
         fingerprint.Add(g.data.maxKillCount);
+        fingerprint.Add(h.curCurseMaxReached);
         if (g.user.userStats is { } stats)
             fingerprint.Add((stats.timedDoorChallSucceeded, stats.timedDoorChallFailed,
                 stats.perfectKillsChallSucceeded, stats.perfectKillsChallFailed));
@@ -468,7 +484,7 @@ internal static partial class RunResume
         if (p.PerkResets is int resets) game.data.perkResetCount = resets;
         game.data.killCount = p.Kills;
         game.data.maxKillCount = p.MaxKills;
-        h.curseCounter = p.Curse;
+        RestoreCurse(game, p);
         if (p.Malaise is double value && value != game.data.heroInfection)
             h.setInfection(value, false);
         if (p.Flasks >= 0 && h.mainSkillsManager?.getMainSkill(Heal.Class) is Heal heal)
@@ -496,6 +512,32 @@ internal static partial class RunResume
         if (p.Loan != null && image.Level == "Bank") RestoreBankLoan(game, p.Loan);
         RestorePersonalDrops(game, p);
         RestoreGroundPrizes(game, p);
+    }
+
+    // Hero.init and initGfx have already restored the older checkpoint.
+    // Death prevention checks the affect, not the number displayed by the tip.
+    private static void RestoreCurse(Game game, RunCharacter p)
+    {
+        const int cursed = 32;
+        var hero = game.hero;
+        game.data.curseCounter = hero.curseCounter = p.Curse;
+        hero.curCurseMaxReached = p.Curse == 0 ? 0 : p.CursePeak ?? p.Curse;
+        if (p.Curse == 0)
+        {
+            // endCurse would grant credit and possibly heal a second time.
+            if (hero.hasAffect(cursed)) hero.removeAllAffects(cursed);
+            if (hero.curseLabel is { } tip)
+            {
+                tip.destroyed = true;
+                hero.curseLabel = null;
+            }
+            return;
+        }
+
+        // Match Hero.init without reapplying curse multipliers or the popup.
+        if (!hero.hasAffect(cursed)) hero.setAffectS(cursed, 99999, Ref<double>.Null, null);
+        if (hero.curseLabel is { destroyed: true }) hero.curseLabel = null;
+        hero.reduceCurse(0); // A positive count only rebuilds the native tip.
     }
 
     // Repayment and breaking the door both retire the terminals, even if

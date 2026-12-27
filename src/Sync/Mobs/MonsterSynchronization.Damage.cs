@@ -29,6 +29,24 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         // lethal callback, and capture the source before AttackData can be reused.
         private void Hook_Mob_applyAttackResult(Hook_Mob.orig_applyAttackResult orig, Mob self, AttackData attack)
         {
+            // A mark triggered during a replay uses the striker's execution
+            // perks. Only the exact original hit can pay its weapon receipt
+            // or trigger Sore Loser's curse.
+            if (_guestImpact.AttackerId > 0 && WorldSync.SameRuntimeObject(_guestImpact.Target, self) &&
+                !WorldSync.SameRuntimeObject(_guestImpact.Attack, attack))
+            {
+                var parent = _guestImpact;
+                _guestImpact.Source = default;
+                if (attack is { source: null, dmgType: dc.DamageType.ExtraDamage })
+                {
+                    _guestImpact.Attack = attack;
+                    _guestImpact.Perks = NetNode.IndirectPerks(parent.Perks);
+                }
+                try { orig(self, attack); }
+                finally { _guestImpact = parent; }
+                return;
+            }
+
             var net = LobbySession.NetRef;
             if (net == null || !net.IsAlive || attack == null ||
                 System.Threading.Volatile.Read(ref suppressMobHitSendDepth) > 0 || !IsSyncMob(self))
@@ -39,10 +57,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             if (OwnsOutro(self) || KeeperChangingPhase(self) || KingWeaponHooks.IsKingWeaponAttack(attack) ||
                 StoryActorProtected(self)) return;
+            // Each replica spawns different debris. Only the host's native
+            // DeathExplosion rolls count, including a lethal fragment.
+            if (!net.IsHost && attack.source is BodyPart) return;
+            var delayed = attack.source is BodyPart part ? BlastOwner(part) : ReadCollision(self, attack);
             bool burst = IsLocalBleedBurst(attack, self);
+            bool generated = IsLocalGeneratedHit(attack, self);
             if (net.WaitingForBossScene &&
                 (Bosses.BossSyncHelpers.IsBossMob(self) || self is dc.en.mob.AmazonBase || GiantOwner(self) != null) &&
-                (burst || IsDamageFromLocalPlayer(attack) || IsLocalExtraHit(attack, self))) return;
+                (delayed != default || burst || generated || IsDamageFromLocalPlayer(attack) || IsLocalExtraHit(attack, self))) return;
             var before = GetMobLifeOrFallback(self, 0);
             if (before <= 0 || attack.finalDmg <= 0 || !TryGetCurrentLevelIdentityToken(out var generation))
             {
@@ -51,11 +74,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             bool client = !net.IsHost;
-            bool extra = client && IsLocalExtraHit(attack, self);
-            bool local = extra || burst || IsDamageFromLocalPlayer(attack);
+            bool extra = IsLocalExtraHit(attack, self);
+            bool local = delayed.Local != null || extra || burst || generated || IsDamageFromLocalPlayer(attack);
+            // SoreLooser.tryToPreventDeath tests the actual source, not the
+            // carrier. A pit can finish a monster a player previously hit.
+            bool cursesKiller = client && local && self is dc.en.mob.SoreLooser &&
+                attack.source is Hero or Pet or dc.en.pet.PetMob or Active or Homunculus;
             // The sender's room must be captured at impact, before another frame
             // (or an unbound-hit retry) can move the player through a doorway.
-            if (local && WorldSync.me?._level != null && !IsInHeroRoom(self)) return;
+            if (local && delayed.Local == null && WorldSync.me?._level != null && !IsInHeroRoom(self)) return;
             var room = client ? MobRoom(self._level) : 0;
             if (room < 0) return;
             NetNode.HitSource source = default;
@@ -93,10 +120,22 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             bool preview = false;
             try
             {
-                var previous = _hostHeroImpact;
-                _hostHeroImpact = !client && local && attack.source is Hero ? self : null;
-                try { orig(self, attack); }
-                finally { _hostHeroImpact = previous; }
+                // Keep the killer for a host pet, trap or delayed blast, too.
+                // Otherwise a guest's earlier hit can proc their kill perks.
+                var previous = _hostPlayerImpact;
+                _hostPlayerImpact = !client && local ? self : null;
+                try
+                {
+                    if (delayed.Guest > 0)
+                    {
+                        var parent = _guestImpact;
+                        _guestImpact = (self, attack, NetNode.IndirectPerks(delayed.Perks), default, delayed.Guest);
+                        try { orig(self, attack); }
+                        finally { _guestImpact = parent; }
+                    }
+                    else orig(self, attack);
+                }
+                finally { _hostPlayerImpact = previous; }
                 // onDie has its own reliable path. Never inspect a disposed mob
                 // for coordinates or send a second zero after a boss phase swap.
                 if (self.destroyed || !ReferenceEquals(net, LobbySession.NetRef) ||
@@ -107,7 +146,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (!client)
                 {
                     if (id <= 0 || life == before) return;
-                    if (local && life < before) RecordPartyDamage(self, net.id, before, life);
+                    if (life < before && (local || delayed.Guest > 0))
+                        RecordPartyDamage(self, delayed.Guest > 0 ? delayed.Guest : net.id, before, life);
                     var update = new NetNode.MobEventUpdate(id, x, y, NormalizeDir(self.dir),
                         SingleEvent(MobWireCodec.HostHit(life, self.maxLife)), type, generation);
                     PublishHit(net, update);
@@ -133,7 +173,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (local && !extra)
                 {
                     source = TrackScissorHit(self, attack, suppressed, source);
-                    source = TrackWeaponKill(self, attack, source, generation, id);
+                    source = TrackWeaponKill(self, attack, source, generation, id, cursesKiller);
                     preview = suppressed && s_currentCut == null && source.ScissorSwing == 0;
                 }
                 var hit = new ClientHitIntent(life, damage, x, y, type, room, Perks: perks, Source: source);

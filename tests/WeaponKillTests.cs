@@ -6,6 +6,44 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Theory]
+    [InlineData("fallback")]
+    [InlineData("scissors")]
+    [InlineData("melee")]
+    public void SoreLoserCurseRequiresTheExactLethalStrike(string kind)
+    {
+        using var host = Peer(1);
+        using var guest = Peer(2);
+        var receipts = new WeaponKillReceipts<string>();
+        int token = receipts.Record(88, 71, 0, "curse");
+        NetNode.HitSource source = kind switch
+        {
+            "fallback" => default,
+            "scissors" => new(2, true, 0, 1, 0, ScissorSwing: -8),
+            _ => new(2, true, 0, 1, 0)
+        };
+        source = source with { WeaponStrike = token };
+        const string type = "SoreLooser|SoreLooser";
+        var intent = new ClientHitIntent(30, 40, 3, 4, type, 7, Perks: NetNode.ExecutionPerks.NoMercy, Source: source);
+        Receive(host, MobWireCodec.BuildMobEventsLine([intent.ToEvent(71, 88)]), 2);
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        var hit = Assert.Single(hits);
+        Assert.Equal(source, hit.Source);
+        Assert.Equal(intent.Perks, hit.Perks);
+        NetNode.ReleaseConsumedList(hits);
+        // An environmental kill reported by the very same client has no
+        // strike, even when that player previously attacked this target.
+        Assert.Null(receipts.Take(new(1, 71, 3, 4, 88, type, killerSeat: 2), 2, 88, 100));
+        Receive(guest, MobWireCodec.BuildMobDieLine(new(1, 71, 3, 4, 88, type,
+            killerSeat: 2, weaponStrike: hit.Source.WeaponStrike)));
+        Assert.True(guest.TryConsumeMobDies(out var deaths));
+        var die = Assert.Single(deaths);
+        NetNode.ReleaseConsumedList(deaths);
+        Assert.Null(receipts.Take(die, 3, 88, 180));
+        Assert.Equal("curse", receipts.Take(die, 2, 88, 200));
+        Assert.Null(receipts.Take(die, 2, 88, 201));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(6)]
@@ -24,6 +62,26 @@ public partial class NetworkReplayTests
         Assert.Equal(DeathCredit.WorldOnly, observation.ForRoom(9));
         Assert.Equal(killer, observation.WithConfirmation(new(1, 28, 60, 120, 31, "Zombie")).KillerSeat);
         Assert.Equal(0, new NetNode.MobDie(1, 28, 0, 0, 31, "Zombie", despawn: true, killerSeat: killer).KillerSeat);
+    }
+
+    [Fact]
+    public void SoreLoserFallbackCannotReplaceAnExistingStrikeOrTagOtherMonsters()
+    {
+        using var host = Peer(1);
+        void Report(string type, string origin)
+        {
+            var update = new NetNode.MobEventUpdate(71, 3, 4, 0, ["hit|0|52|7|" + origin], type, 88);
+            Receive(host, MobWireCodec.BuildMobEventsLine([update]), 2);
+        }
+        Report("Zombie", "k1.strike");
+        foreach (var invalid in new[] { "k0.strike", "k1", "k1.guard", "k2.k1.strike",
+                     "k1.strike|2|1k21|0|1|0", "k1.strike|2|x|0|1|0" })
+            Report("SoreLooser", invalid);
+        Assert.False(host.TryConsumeMobHits(out _));
+        Report("SoreLooser", "k1.strike");
+        Assert.True(host.TryConsumeMobHits(out var hits));
+        Assert.Equal(1, Assert.Single(hits).Source.WeaponStrike);
+        NetNode.ReleaseConsumedList(hits);
     }
 
     [Fact]

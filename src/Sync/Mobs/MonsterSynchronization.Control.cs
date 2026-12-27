@@ -100,6 +100,11 @@ public partial class MobsSynchronization
             using var source = new LocalControl(grenade.parent);
             orig(grenade);
         };
+        dc.en.gr.Hook_OilBomb.onTrigger += (orig, grenade) =>
+        {
+            using var source = new LocalControl(grenade.parent);
+            orig(grenade);
+        };
         dc.en.gr.Hook_RootBomb.onTrigger += (orig, grenade) =>
         {
             using var source = new LocalControl(grenade.parent);
@@ -169,6 +174,7 @@ public partial class MobsSynchronization
         dc.tool.weap.sh.Hook_BumpShield.onShieldCounterSuccessful += (orig, shield, attack, perfect) =>
         {
             using var source = new LocalControl(shield.owner);
+            using var contact = new WeaponContact(shield);
             orig(shield, attack, perfect);
         };
         dc.tool.weap.sh.Hook_DashShield.fixedUpdate += (orig, shield) =>
@@ -191,6 +197,31 @@ public partial class MobsSynchronization
             using var source = new LocalControl(bomb.owner);
             orig(bomb);
         };
+        dc.pow.Hook_Taunt.playEffect += (orig, power) =>
+        {
+            using var source = new LocalControl(power.owner);
+            orig(power);
+        };
+        // BackBlink roots in its constructor, after the hit has returned.
+        // Hook stuns on contact and again when its chain retracts. Their
+        // next-hit bonuses stay personal, but these conditions affect allies.
+        dc.tool.hero.activeSkills.Hook_BeheadedActiveSkillsManager.spawnPowerSkill += (orig, manager, slot, item, data) =>
+        {
+            if (WorldSession is not { IsHost: false } || data?.id?.ToString() != "BackBlink")
+                return orig(manager, slot, item, data!);
+            using var source = new LocalControl(manager.hero);
+            return orig(manager, slot, item, data);
+        };
+        dc.tool.Hook_HookChain.update += (orig, chain) =>
+        {
+            if (WorldSession is not { IsHost: false } || chain.owner is not dc.pow.HookSource)
+            {
+                orig(chain);
+                return;
+            }
+            using var source = new LocalControl(chain.atkData?.source);
+            orig(chain);
+        };
         dc.pow.Hook_GiantWhistle.shoryuken += (orig, power, target) =>
         {
             using var source = new LocalControl(power.owner);
@@ -199,6 +230,7 @@ public partial class MobsSynchronization
         dc.pow.Hook_Shockwave.onEnd += (orig, power) =>
         {
             using var source = new LocalControl(power.owner);
+            using var contact = new WeaponContact(power);
             orig(power);
         };
         dc.pow.Hook_BulletKiller.counter += (orig, power, target) =>
@@ -229,6 +261,8 @@ public partial class MobsSynchronization
         Hook_HandHook.fixedUpdate += (orig, hook) =>
         {
             using var source = new LocalControl(hook.owner);
+            if (!hook.shouldDrag) { orig(hook); return; }
+            using var contact = new WeaponContact(hook);
             orig(hook);
         };
         Hook_Lightning.tick += (orig, beam) =>
@@ -261,9 +295,11 @@ public partial class MobsSynchronization
     private static void CaptureControl(Hook_Mob.orig_setAffectS orig, Mob mob, int id, double seconds,
         Ref<double> value, bool? bypass)
     {
+        if (id != HuntMark && IsPersonalAffect(id) &&
+            (KingWeaponSupport.IsInKingContext || WeaponCamera.InRemoteImpact)) return;
         // Capture BEFORE Mob.setAffectS scales the duration. Host immunity,
         // resistance and diminishing returns are applied once on the host.
-        bool local = Control.Supports(id) && seconds is > 0 and <= 20 && IsLocalControlAction();
+        bool local = Control.Supports(id) && seconds > 0 && seconds <= Control.MaxSeconds(id) && IsLocalControlAction();
         int stacks = id == Control.Slow && local
             ? System.Math.Clamp(value.IsNull ? 1 : (int)value.Value, 1, 8) : 0;
         double power = local && Control.IsMark(id) && !value.IsNull ? value.Value : 0;
@@ -299,12 +335,13 @@ public partial class MobsSynchronization
         PreviewControl(mob, id, true);
         var control = new Control(id, (int)System.Math.Ceiling(seconds * 60), stacks, power);
         if (!control.Valid) return;
-        var intent = new ClientHitIntent(0, 0, GetWorldX(mob), GetWorldY(mob), BuildMobStateTypeSignature(mob), room)
+        var intent = new ClientHitIntent(0, 0, GetWorldX(mob), GetWorldY(mob), BuildMobStateTypeSignature(mob), room,
+            Perks: id == Control.Petrify ? ReadExecutionPerks() : default)
             { Control = control };
         TryGetMobSyncId(mob, out int index);
         // Melee and projectiles defer damage until all knockback is known.
         // Keep their status in that same ordered list, after the impact.
-        if (_strikingWeapon != null)
+        if (_strikingSource != null)
             (_weaponHits ??= []).Add(new(mob, index, intent, default));
         else
             SendClientHit(net, mob, index, generation, intent);
@@ -313,16 +350,19 @@ public partial class MobsSynchronization
     private static bool IsLocalControlAction() =>
         _changingAffect == 0 && suppressClientAffectDirtyDepth == 0 && suppressMobHitSendDepth == 0 &&
         WorldSession is { IsHost: false } && !KingWeaponSupport.IsInKingContext &&
-        (_strikingWeapon != null || _localControl != 0 ||
+        (_strikingSource != null || _localControl != 0 ||
          _readingAttack is { } attack && IsDamageFromLocalPlayer(attack) && !attack.isBlocked());
 
-    private static void ApplyGuestControl(Mob mob, Control control)
+    private static void ApplyGuestControl(Mob mob, Control control, int attacker, NetNode.ExecutionPerks perks)
     {
         if (mob.onDieDone || mob.cd?.fastCheck == null || mob._level?.fx == null ||
             !IsSyncMob(mob) || KeeperChangingPhase(mob) || StoryActorProtected(mob) ||
             mob.hasAffect(ShieldAffect) || mob.hasAffect(5) || IsBossOwnedTransientPart(mob)) return;
         double strength = Control.IsMark(control.Id) ? control.Power : control.Stacks;
-        mob.setAffectS(control.Id, control.Frames / 60.0, ref strength, null);
+        var previous = _armingCollision;
+        _armingCollision = control.Id == Control.Petrify ? new(null, attacker, perks) : default;
+        try { mob.setAffectS(control.Id, control.Frames / 60.0, ref strength, null); }
+        finally { _armingCollision = previous; }
         if (!mob.destroyed && mob.life > 0)
             QueueHostMobDirty(mob, HostMobDirtyFlags.State | HostMobDirtyFlags.ForceState);
     }
@@ -341,7 +381,7 @@ public partial class MobsSynchronization
             if (!int.TryParse(payload.AsSpan()[range], NumberStyles.None, CultureInfo.InvariantCulture, out var id)
                 || !Control.HasClock(id) || boss && !Control.BossMarkers.Contains(id) && Control.BossIcon(id) == null) continue;
             double remaining = mob.getHighestAffectDurationS(id);
-            if (remaining is not (> 0 and <= 20)) continue;
+            if (!(remaining > 0 && remaining <= Control.MaxSeconds(id))) continue;
             output ??= new StringBuilder(payload.Length + 16);
             int end = range.End.Value;
             output.Append(payload, copied, end - copied).Append(':')

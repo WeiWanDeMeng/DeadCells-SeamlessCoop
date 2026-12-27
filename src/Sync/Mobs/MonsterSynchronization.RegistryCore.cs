@@ -584,6 +584,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             HostScissors.Clear();
             ClientCuts.Clear();
             WeaponKills.Clear();
+            BlastOwners.Clear();
+            GuestExplosions.Clear();
+            Collisions.Clear();
             _tombstoneStrike = null;
             _pendingSmoke = null;
             Array.Clear(PredictedKills);
@@ -908,6 +911,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         private static void ClearPerSyncIdCachesLocked(int syncId)
         {
             GoldTotals.Remove(syncId);
+            GuestExplosions.Remove(syncId);
+            Collisions.Remove(syncId);
             if (syncId < 0)
                 return;
 

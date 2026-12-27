@@ -81,7 +81,30 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (dies == null || dies.Count == 0)
                 return;
 
-            ConfirmWeaponKills(dies);
+            int start = 0;
+            if (WorldSession is { IsHost: false } net && TryGetCurrentLevelIdentityToken(out int generation))
+            {
+                for (int i = 0; i < dies.Count; ++i)
+                {
+                    var die = dies[i];
+                    if (WeaponKills.Take(die, net.id, generation, Environment.TickCount64) is not { } hit) continue;
+                    if (hit.CursesKiller)
+                    {
+                        // Respect the reliable kill order even if several zero-life
+                        // samples arrived together. An earlier kill may end a curse.
+                        if (start < i) ApplyMobDeathRange(dies, start, i);
+                        start = i;
+                        if (WorldSync.me is { curseCounter: > 0 })
+                            FlushPendingClientAuthoritativeDeaths(confirmedOnly: true);
+                    }
+                    ConfirmWeaponKill(die, hit);
+                }
+            }
+            ApplyMobDeathRange(dies, start, dies.Count);
+        }
+
+        private static void ApplyMobDeathRange(IReadOnlyList<NetNode.MobDie> dies, int start, int end)
+        {
             s_dieVictimsScratch.Clear();
             s_dieVictimDedupScratch.Clear();
             var rejectedGeneration = 0;
@@ -89,7 +112,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             lock (Sync)
             {
                 PruneInvalidTrackedMobsLocked();
-                for (int i = 0; i < dies.Count; i++)
+                for (int i = start; i < end; i++)
                 {
                     var die = dies[i];
                     if (!ShouldAcceptPacketGenerationLocked(die.Generation, ref rejectedCount, ref rejectedGeneration))
@@ -98,8 +121,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (die.MobIndex <= 0) continue;
                     if (s_clientMobLifecycle.IsDead(die.Generation, die.MobIndex))
                     {
-                        // A zero-life state can be consumed before MOBDIE in the
-                        // same frame. Complete only the missing drop location.
+                        // The zero-life sample may have preceded the reliable death.
                         if (!die.Despawn && s_pendingReplicaDeaths.TryGetValue(die.MobIndex, out var pending) &&
                             pending.AttemptedAt == null)
                             pending.Observation = pending.Observation.WithConfirmation(die);
@@ -267,13 +289,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (isHost && StoryActorProtected(mob)) continue;
                     if (isHost && LobbySession.NetRef?.WaitingForBossScene == true &&
                         (BossSyncHelpers.IsBossMob(mob) || mob is dc.en.mob.AmazonBase || GiantOwner(mob) != null)) continue;
-                    if (hit.Control.Valid)
+                    if (hit.Control.Valid || hit.DamageHint == 0 && hit.Source.Push.Valid)
                     {
                         if (isHost && prevLife > 0 && MobHitRegistryTypeMatchesLocked(mob, hit) &&
                             MappingOwnsSyncIdLocked(mob, hit.MobIndex))
                             s_pendingMobHitAppliesScratch.Add(new PendingMobHitApply(mob, hit.UserId,
                                 prevLife, prevLife, maxLife, false, hit.MobIndex, false, false, 0)
-                                { Control = hit.Control });
+                                { Control = hit.Control, Perks = hit.Perks, Source = hit.Source });
                         continue;
                     }
                     var targetLife = System.Math.Clamp(hit.Hp, 0, maxLife);
@@ -353,7 +375,13 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (isHost && lifeBeforeApply <= 0) continue;
                 if (update.Control.Valid)
                 {
-                    if (isHost) ApplyGuestControl(mob, update.Control);
+                    if (isHost) ApplyGuestControl(mob, update.Control, update.SourceUserId, update.Perks);
+                    continue;
+                }
+                if (update.DamageHint == 0 && update.Source.Push.Valid)
+                {
+                    if (isHost && update.Source.Push.CanStandAlone)
+                        ApplyWeaponPush(mob, null, update.Source.Push, update.SourceUserId, update.Perks);
                     continue;
                 }
                 // A delayed block can arrive after a second player broke the shield.

@@ -71,6 +71,53 @@ public partial class MobsSynchronization
             orig(weapon, charge);
         };
         Hook_Bullet.onTouchValidTarget += OnProjectileContact;
+        dc.tool.weap.Hook_KingScepter.push += (orig, weapon, target) =>
+        {
+            using var contact = new WeaponContact(weapon);
+            orig(weapon, target);
+        };
+        dc.tool.weap.sh.Hook_DashShield.push += (orig, shield, target) =>
+        {
+            using var contact = new WeaponContact(shield);
+            orig(shield, target);
+        };
+        dc.en.ltrap.Hook_TriggerTrap.fixedUpdate += (orig, trap) =>
+        {
+            var previous = _levelTrap;
+            _levelTrap = true;
+            try { orig(trap); }
+            finally { _levelTrap = previous; }
+        };
+        // Gilded Yumi can trigger its area knockback by hitting terrain
+        // after the original contact has already returned.
+        Hook_Bullet.block += (orig, bullet, silent) =>
+        {
+            if (bullet.atk?.sourceWeapon is not dc.tool.weap.bow.HeavyBow bow)
+            {
+                orig(bullet, silent);
+                return;
+            }
+            using var impact = new WeaponCamera.Impact(KingWeaponSupport.IsKingWeapon(bow));
+            using var contact = new WeaponContact(bow);
+            orig(bullet, silent);
+        };
+        Hook_S_ProtectorMushroom.onTouch += (orig, pet, target) =>
+        {
+            if (target is not Mob || !WorldSync.SameRuntimeObject(pet.chargingTarget, target))
+            {
+                orig(pet, target);
+                return;
+            }
+            using var contact = new WeaponContact(pet);
+            orig(pet, target);
+        };
+        Hook_Mob.onTouchWall += (orig, mob, direction) =>
+        {
+            var previous = _collider;
+            _collider = mob;
+            try { orig(mob, direction); }
+            finally { _collider = previous; }
+        };
         Hook_Mob.onLand += OnMobLand;
         Hook_Mob.fallSplashDamage += (orig, mob, damage, radius) =>
         {
@@ -144,6 +191,7 @@ public partial class MobsSynchronization
                     (hit.source is AmazonManager || hit.dmgType is dc.DamageType.Fall) &&
                     WorldSync.IsEntityDownedForCombat(victim) ||
                 _replicaLanding != null && hit.source == null && WorldSync.SameRuntimeObject(victim, _replicaLanding) ||
+                victim is Mob dotTarget && IsDisplayTick(hit, dotTarget) ||
                 victim is Hero && (_steppingRemoteRoom || hit.source is Mob source &&
                     !WorldSync.SameRuntimeObject(source._level, victim._level)) ||
                 victim is KingSkin && (hit.source is Mob { elite: true } or ShopMimic) &&
@@ -432,6 +480,7 @@ public partial class MobsSynchronization
         if (hit.hasAffix("DeathRoot".AsHaxeString())) effects |= NetNode.DeathControl.Root;
         if (hit.hasAffix("DeathFreeze".AsHaxeString())) effects |= NetNode.DeathControl.Freeze;
         if (hit.hasAffix("HeavyDeathThaw".AsHaxeString())) effects |= NetNode.DeathControl.Slow;
+        if (hit.hasAffix("DeathExplosion".AsHaxeString())) effects |= NetNode.DeathControl.Explosion;
         return effects;
     }
 
@@ -452,11 +501,12 @@ public partial class MobsSynchronization
         {
             hit.dmgType = source.Element.Id switch
             {
-                NetNode.ElementalHit.Fire => new dc.DamageType.Fire(),
+                NetNode.ElementalHit.Fire or NetNode.ElementalHit.OilFire => new dc.DamageType.Fire(),
                 NetNode.ElementalHit.Bleed => new dc.DamageType.Bleed(),
                 NetNode.ElementalHit.Burst => new dc.DamageType.BleedExplosion(),
                 NetNode.ElementalHit.Poison => new dc.DamageType.Poison(),
                 NetNode.ElementalHit.Shock => new dc.DamageType.Electricity(),
+                NetNode.ElementalHit.PhysicalTick => new dc.DamageType.PhysicalAffect(),
                 _ => hit.dmgType
             };
         }
@@ -466,17 +516,24 @@ public partial class MobsSynchronization
         if ((source.OnDeath & NetNode.DeathControl.Root) != 0) hit.addAffix("DeathRoot".AsHaxeString());
         if ((source.OnDeath & NetNode.DeathControl.Freeze) != 0) hit.addAffix("DeathFreeze".AsHaxeString());
         if ((source.OnDeath & NetNode.DeathControl.Slow) != 0) hit.addAffix("HeavyDeathThaw".AsHaxeString());
+        if ((source.OnDeath & NetNode.DeathControl.Explosion) != 0) hit.addAffix("DeathExplosion".AsHaxeString());
         if (source.Valid)
         {
-            // The infection bonus was already part of the owner's roll.
+            // The owner's roll already includes the infection and crit
+            // multipliers. A wet target marks electric hits critical on
+            // both machines, even if the replay has no weapon or tags.
             hit.dmgMultiplier = 1;
+            hit.critMul = 1;
             hit.sourceTier = source.Tier;
             hit.useHeroScaling = source.HeroScaling;
         }
         ResolveGuestImpact(hit, mob, perks, source, attackerId);
+        if (source.Element.Id == NetNode.ElementalHit.OilFire && hit.isSuccess() &&
+            !mob.destroyed && mob.life > 0 && mob.hasAffect(NetNode.MobControl.Oil))
+            ReplayOilConsumption(mob);
         if (source.Element.Id == NetNode.ElementalHit.Burst || source.Element.Frames > 0 && hit.isSuccess())
             ShowGuestElement(mob, source.Element, attackerId);
-        ApplyWeaponPush(mob, hit, source.Push);
+        ApplyWeaponPush(mob, hit, source.Push, attackerId, perks);
     }
 
     private const string ShieldEvent = "@guard:enforcer";

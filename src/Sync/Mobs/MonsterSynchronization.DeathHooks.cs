@@ -124,7 +124,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     shouldSendDie = true;
                     if (WorldSync.SameRuntimeObject(_guestImpact.Target, self))
                         killer = _guestImpact.AttackerId;
-                    else if (WorldSync.SameRuntimeObject(_hostHeroImpact, self))
+                    else if (WorldSync.SameRuntimeObject(_hostPlayerImpact, self))
                         killer = dieNet.id;
                     if (!isBossDeathCandidate && !IsInHeroRoom(self))
                         credit = DeathCredit.WorldOnly;
@@ -183,11 +183,17 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             var previous = _deathCredit;
             var previousOtherKill = _otherPlayersKill;
+            var previousSources = _deathSources;
             _deathCredit = credit;
             _otherPlayersKill = killer > 0 && LobbySession.NetRef is { } session && session.id != killer;
+            // Parting Gift belongs to the killer. An explosive affix may
+            // instead have been placed by a different attacker.
+            _deathSources = (self, killer > 0 && !_otherPlayersKill && credit != DeathCredit.WorldOnly,
+                shouldSendDie && GuestExplosions.TryGetValue(dieSyncId, out var mark) ? mark : default);
             try { orig(self); }
             finally
             {
+                _deathSources = previousSources;
                 _otherPlayersKill = previousOtherKill;
                 _deathCredit = previous;
             }

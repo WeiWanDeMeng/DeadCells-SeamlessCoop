@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using SeamlessCoop;
 
 public sealed partial class NetNode
@@ -230,6 +231,11 @@ public sealed partial class NetNode
         VampireKiller = 16
     }
 
+    // A mark, collision or explosion can execute, but is never a fresh
+    // strike with the whip or a direct hit on the Collector's flask.
+    internal static ExecutionPerks IndirectPerks(ExecutionPerks perks) =>
+        perks & (ExecutionPerks.NoMercy | ExecutionPerks.Assassin);
+
     internal static bool IsDookuBeastType(string? type) =>
         type is "DookuBeast" or "DookuBeast|DookuBeast";
 
@@ -250,13 +256,13 @@ public sealed partial class NetNode
 
     internal enum QueenSource : byte { None, Melee, Ranged, Other, Turret, Pet, Grenade }
 
-    // Only monster-side, on-death crowd control. Never send inventory
+    // Only shared, monster-side death effects. Never send inventory
     // affixes or personal rewards such as speed and shields to the host.
     [Flags]
-    internal enum DeathControl : byte { None = 0, Root = 1, Freeze = 2, Slow = 4 }
+    internal enum DeathControl : byte { None = 0, Root = 1, Freeze = 2, Slow = 4, Explosion = 8 }
 
-    // The sender already rolled its weapon. These are just the attacker's
-    // contributions to the native damage formula, before target mitigation.
+    // Native weapon roll and bonuses at the point of contact, including
+    // affix conditions on that victim. Target mitigation stays on the host.
     internal readonly record struct HitSource(int Tier, bool HeroScaling, double Bonus, double Extra, double Add,
         bool ExtraDamage = false, bool Direct = false, int ScissorSwing = 0, WeaponPush Push = default)
     {
@@ -272,15 +278,33 @@ public sealed partial class NetNode
 
     // Raw Entity.bump arguments, before the target's resistance. Never send
     // a destination, an absolute velocity or permission to bypass resistance.
-    internal enum PushKind : byte { Normal, Comb, Kick, MultiKick }
+    internal enum PushKind : byte { Normal, Comb, Kick, MultiKick, Mushroom, Pan, HeavyBow, Wave, Spear, Hook, Launch }
     internal readonly record struct WeaponPush(double X, double Y, PushKind Kind = PushKind.Normal, double WallPower = 0)
     {
+        // A shield counter or a delayed pull can occur outside the original
+        // hit. A movement-only message must never be treated as zero HP.
+        internal bool CanStandAlone => Kind is PushKind.MultiKick or PushKind.HeavyBow or PushKind.Hook or PushKind.Spear or PushKind.Launch;
+
+        internal static bool TryRead(string[] parts, int index, out WeaponPush result)
+        {
+            result = default;
+            var code = parts[index];
+            if (code.Length is < 2 or > 3 || code[0] != 'b' || code.Length == 3 && code[1] == '0' ||
+                !byte.TryParse(code.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var kind) ||
+                !double.TryParse(parts[index + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
+                !double.TryParse(parts[index + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
+                !double.TryParse(parts[index + 3], NumberStyles.Float, CultureInfo.InvariantCulture, out var power)) return false;
+            result = new(x, y, (PushKind)kind, power);
+            return result.Valid;
+        }
+
         // The strongest standard kick is 2.0, or 2.6 with SuperBump.
         internal bool Valid => X is >= -3 and <= 3 && Y is >= -3 and <= 3 && Kind switch
         {
             PushKind.Normal => WallPower == 0 && (X != 0 || Y != 0),
             PushKind.Comb => WallPower == 0 && X is >= -1 and <= 1 && Y is >= -1 and <= 0,
-            PushKind.Kick or PushKind.MultiKick => WallPower is > 0 and <= 100000000 && (X != 0 || Y != 0),
+            PushKind.Launch => WallPower == 0 && X != 0 && Y is >= -0.25 and <= 0,
+            >= PushKind.Kick and <= PushKind.Hook => WallPower is > 0 and <= 100000000 && (X != 0 || Y != 0),
             _ => false
         };
     }

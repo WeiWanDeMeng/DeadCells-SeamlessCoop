@@ -1015,14 +1015,24 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Ref<double> ignoreResist,
             bool? allowResist)
         {
-            if (id == WallImpact && self is Mob kicked &&
-                (Ghost.KingWeaponSupport.IsInKingContext || CaptureKickPower(kicked, ignoreResist))) return;
+            if (self is Mob kicked && (id is WallImpact or PanImpact || IsLandingEffect(id)))
+            {
+                if (Ghost.KingWeaponSupport.IsInKingContext || Ghost.WeaponCamera.InRemoteImpact) return;
+                if (id == StunOnLand && CaptureLaunch(kicked)) return;
+                if (id is WallImpact or PanImpact && CaptureKickPower(kicked, id, ignoreResist)) return;
+            }
             // Pylons and Protectors refresh this every tick. An independent local
             // refresh after a host removal would make the target immune again.
             if (id == ShieldAffect && ShieldSourceDepth > 0 && suppressClientAffectDirtyDepth == 0 &&
                 self is Mob target && IsClient(LobbySession.NetRef) && IsSyncMob(target) &&
                 !IsLocalEncounter(target)) return;
             orig(self, id, sec, ignoreResist, allowResist);
+            if (self is Mob pushed && WorldSession is { IsHost: true })
+            {
+                if (IsLandingEffect(id)) RecordCollision(pushed, id, 0);
+                else if (id is WallImpact or PanImpact && !ignoreResist.IsNull && ignoreResist.Value > 0)
+                    RecordCollision(pushed, id, ignoreResist.Value);
+            }
             TryMarkMobAffectDirty(self);
         }
 

@@ -58,7 +58,8 @@ public partial class MobsSynchronization
         internal dc.tool._Cooldown.CdInst? Timer;
     }
     private sealed record PendingWeaponKill(Weapon? Weapon, double Frame = 0, int Sequence = 0,
-        Mob? BallTarget = null, AttackData? BallAttack = null, KillListeners? Listeners = null);
+        Mob? BallTarget = null, AttackData? BallAttack = null, KillListeners? Listeners = null,
+        bool CursesKiller = false);
     [ThreadStatic] private static KillListeners? _killListeners;
     private static readonly WeaponKillReceipts<PendingWeaponKill> WeaponKills = new();
     [ThreadStatic] private static Weapon? _countingWeapon;
@@ -281,15 +282,24 @@ public partial class MobsSynchronization
     }
 
     private static NetNode.HitSource TrackWeaponKill(Mob mob, AttackData attack, NetNode.HitSource source,
-        int generation, int id)
+        int generation, int id, bool cursesKiller)
     {
         // A nonlethal prediction may be the killing blow by the time it reaches
         // the host. Only a real death, never a despawn or phase change, pays it.
+        var pending = GetWeaponKill(mob, attack, source);
+        if (cursesKiller) pending = pending == null ? new(null, CursesKiller: true) : pending with { CursesKiller = true };
+        if (pending == null) return source;
+        var strike = WeaponKills.Record(generation, id, Environment.TickCount64, pending);
+        return source with { WeaponStrike = strike, BatStun = pending.Listeners?.Finisher is BaseballBat };
+    }
+
+    private static PendingWeaponKill? GetWeaponKill(Mob mob, AttackData attack, NetNode.HitSource source)
+    {
         if (!source.Valid || source.ScissorSwing != 0 || attack.source is not Hero hero ||
-            attack.isBlocked() || !WorldSync.SameRuntimeObject(hero, WorldSync.me)) return source;
+            attack.isBlocked() || !WorldSync.SameRuntimeObject(hero, WorldSync.me)) return null;
         var weapon = attack.sourceWeapon;
         if (weapon != null && (KingWeaponSupport.IsKingWeapon(weapon) ||
-            !WorldSync.SameRuntimeObject(weapon.owner, hero))) return source;
+            !WorldSync.SameRuntimeObject(weapon.owner, hero))) return null;
         PendingWeaponKill? pending = weapon switch
         {
             KingsSpear when WorldSync.SameRuntimeObject(_countingWeapon, weapon) =>
@@ -306,9 +316,7 @@ public partial class MobsSynchronization
             _killListeners = listeners;
             pending = pending == null ? new(null, Listeners: listeners) : pending with { Listeners = listeners };
         }
-        if (pending == null) return source;
-        var strike = WeaponKills.Record(generation, id, Environment.TickCount64, pending);
-        return source with { WeaponStrike = strike, BatStun = pending.Listeners?.Finisher is BaseballBat };
+        return pending;
     }
 
     private static void ConfirmKillListeners(KillListeners listeners)
@@ -340,41 +348,49 @@ public partial class MobsSynchronization
         }
     }
 
-    private static void ConfirmWeaponKills(IReadOnlyList<NetNode.MobDie> dies)
+    private static void ConfirmWeaponKill(NetNode.MobDie die, PendingWeaponKill hit)
     {
-        if (WorldSession is not { IsHost: false } net || !TryGetCurrentLevelIdentityToken(out int generation))
-            return;
-        foreach (var die in dies)
+        try
         {
-            if (WeaponKills.Take(die, net.id, generation, Environment.TickCount64) is not { } hit) continue;
-            try
+            if (hit.CursesKiller && WorldSync.me is { destroyed: false } victim)
             {
-                if (hit.Listeners != null) ConfirmKillListeners(hit.Listeners);
-                if (hit.Weapon is not { destroyed: false } w || w.owner is not { destroyed: false, life: > 0 } hero ||
-                    !WorldSync.SameRuntimeObject(hero, WorldSync.me) || !hero.inventory.isEquiped(w.item) ||
-                    KingWeaponSupport.IsKingWeapon(w) || WorldSync.IsLocalPlayerDowned()) continue;
-                if (w is KingsSpear spear) CreditSpearKill(spear, hero, hit.Frame);
-                else if (w is Katana katana && hit.Sequence == _katanaDamageSequence)
-                    katana.addDashKillWithoutHit();
-                else if (w is WreckingBall ball && hit.Sequence == _ballSwing &&
-                         hit.BallTarget is { destroyed: false } target && hit.BallAttack is { } attack)
+                // Preserve the game's scaling for the killer's own mutations.
+                bool silent = true, weapon = false;
+                victim.curse(3, null!, ref silent, ref weapon);
+                if (victim.curseCounter > 0)
                 {
-                    // The original projectile callback only reads life and
-                    // increments its swing counter. Do not hit the mob again.
-                    int life = target.life;
-                    try
+                    lock (Sync)
                     {
-                        if (life > 0) target.life = 0;
-                        ball.countSwingKills(target, attack);
+                        foreach (var death in s_pendingReplicaDeaths.Values)
+                            death.Observation = death.Observation.AfterSoreLoser();
                     }
-                    finally { if (life > 0) target.life = life; }
                 }
             }
-            catch (Exception ex)
+            if (hit.Listeners != null) ConfirmKillListeners(hit.Listeners);
+            if (hit.Weapon is not { destroyed: false } w || w.owner is not { destroyed: false, life: > 0 } hero ||
+                !WorldSync.SameRuntimeObject(hero, WorldSync.me) || !hero.inventory.isEquiped(w.item) ||
+                KingWeaponSupport.IsKingWeapon(w) || WorldSync.IsLocalPlayerDowned()) return;
+            if (w is KingsSpear spear) CreditSpearKill(spear, hero, hit.Frame);
+            else if (w is Katana katana && hit.Sequence == _katanaDamageSequence)
+                katana.addDashKillWithoutHit();
+            else if (w is WreckingBall ball && hit.Sequence == _ballSwing &&
+                     hit.BallTarget is { destroyed: false } target && hit.BallAttack is { } attack)
             {
-                // A retired controller must not prevent the rest of MOBDIE.
-                Log.Debug(ex, "[MobSync] weapon kill feedback failed for {Id}", die.MobIndex);
+                // The original projectile callback only reads life and
+                // increments its swing counter. Do not hit the mob again.
+                int life = target.life;
+                try
+                {
+                    if (life > 0) target.life = 0;
+                    ball.countSwingKills(target, attack);
+                }
+                finally { if (life > 0) target.life = life; }
             }
+        }
+        catch (Exception ex)
+        {
+            // A retired controller must not prevent the rest of MOBDIE.
+            Log.Debug(ex, "[MobSync] weapon kill feedback failed for {Id}", die.MobIndex);
         }
     }
 

@@ -7,9 +7,9 @@ public sealed partial class NetNode
     internal readonly record struct ElementalHit(int Id, int Frames)
     {
         internal const int Fire = 88, Bleed = 89, Poison = 90, Shock = 91;
-        internal const int Burst = 99; // Wire only, never an affect ID.
+        internal const int PhysicalTick = 97, OilFire = 98, Burst = 99; // Wire only, never affect IDs.
         internal static bool Supports(int id) => id is Fire or Bleed or Poison or Shock;
-        internal bool Valid => Id == Burst ? Frames == 0 : Supports(Id) && Frames is >= 0 and <= 1200;
+        internal bool Valid => Id is PhysicalTick or OilFire or Burst ? Frames == 0 : Supports(Id) && Frames is >= 0 and <= 1200;
         internal string Encode(string origin) =>
             Valid ? FormattableString.Invariant($"{origin}e{Id}:{Frames}") : origin;
 

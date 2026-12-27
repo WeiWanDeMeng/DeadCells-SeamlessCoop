@@ -74,6 +74,13 @@ public partial class NetworkReplayTests
     [InlineData(2, 2.6, -0.444, true, 99.5)]
     [InlineData(2, -1.25, -0.37, false, 89)]
     [InlineData(3, -1, 0, false, 200)]
+    [InlineData(4, -0.5, -0.1, true, 22.75)]
+    [InlineData(5, 1.1, -0.37, true, 90)]
+    [InlineData(6, 1.4, -0.15, false, 82)]
+    [InlineData(7, -1.5, -0.5, true, 90)]
+    [InlineData(8, 1.8, 0, true, 120)]
+    [InlineData(9, -1, 0, false, 140)]
+    [InlineData(10, 0.4, -0.2, true)]
     public void WeaponPushStaysWithOneGuestStrike(int kind, double x, double y, bool rolled, double power = 0)
     {
         using var host = Peer(1);

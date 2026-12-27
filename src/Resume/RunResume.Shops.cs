@@ -26,6 +26,7 @@ internal static partial class RunResume
             switch (e)
             {
                 case Fountain f: signature.Add(f.used); break;
+                case CursedChest c: signature.Add((c.isOpen, c.contents?.length)); break;
                 case ArmoryButton b: signature.Add(b.isActivated); break;
                 case BankATMButton t: signature.Add((t.useLeft, t.locked)); break;
                 case ShopReroll r: signature.Add((r.remainUses, r.visible)); break;

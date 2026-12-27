@@ -10,12 +10,33 @@ internal readonly record struct DeathObservation(int HeroRoom, bool Cursed, (int
 {
     internal int KillerSeat { get; init; }
     internal bool HasConfirmation { get; init; }
+    private bool CurseOnConfirmation { get; init; }
     internal DeathObservation WithConfirmation(NetNode.MobDie die) =>
-        WithLoot(die.X, die.Y) with { HasConfirmation = true, KillerSeat = KillerSeat > 0 ? KillerSeat : die.KillerSeat };
+        WithLoot(die.X, die.Y) with
+        {
+            HasConfirmation = true, KillerSeat = KillerSeat > 0 ? KillerSeat : die.KillerSeat,
+            Cursed = Cursed || CurseOnConfirmation, CurseOnConfirmation = false
+        };
+
+    // The host confirms a Sore Loser kill before this death. Only the
+    // subsequent reliable confirmation can authorize a reduction.
+    internal DeathObservation AfterSoreLoser() =>
+        HasConfirmation || Cursed ? this : this with { CurseOnConfirmation = true };
 
     internal DeathCredit ForRoom(int room) =>
         room < 0 || HeroRoom != room ? DeathCredit.WorldOnly :
         Cursed ? DeathCredit.Personal : DeathCredit.NoCurse;
+
+    // A distant kill may wait until the player comes back into range.
+    // Keep its loot and kill credit, but never spend it on the next curse.
+    internal static void EndCurse<T>(Dictionary<int, ReplicaDeath<T>> pending,
+        Dictionary<int, DeathObservation> unbound) where T : class
+    {
+        foreach (var death in pending.Values)
+            death.Observation = death.Observation with { Cursed = false, CurseOnConfirmation = false };
+        foreach (var (id, observation) in unbound)
+            if (observation.Cursed) unbound[id] = observation with { Cursed = false };
+    }
 
     internal DeathObservation WithLoot(double x, double y)
     {

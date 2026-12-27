@@ -212,8 +212,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     Observation = observation,
                     // An unreliable zero-life sample can beat the reliable
                     // death by a retransmission. Only recent local attacks
-                    // need attribution. The replica becomes inert immediately.
-                    CreditDeadline = !observation.HasConfirmation && mob.lastAtkData?.source is Hero
+                    // need attribution. Retaliation and oil fire can wait for
+                    // credit by their ignore-block tag, never assign it by tag.
+                    CreditDeadline = !observation.HasConfirmation && mob.lastAtkData is { } last &&
+                        (CanHavePlayerOwner(last) || IsAuraPulse(last, mob) || last.source == null &&
+                            (last.sourceItem != null || last.dmgType is dc.DamageType.Physical or dc.DamageType.Fire &&
+                                last.hasTag(7)))
                         ? Environment.TickCount64 + 250 : 0
                 });
                 s_clientMobLifecycle.MarkDead(s_levelIdentityToken, syncId);
@@ -233,7 +237,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             mob.set_targetable(false);
         }
 
-        private static void FlushPendingClientAuthoritativeDeaths()
+        private static void FlushPendingClientAuthoritativeDeaths(bool confirmedOnly = false)
         {
             if (!IsClient(LobbySession.NetRef)) return;
             lock (Sync)
@@ -247,6 +251,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             double frame = GetCurrentFrame(null);
             foreach (var death in s_pendingReplicaDeathsScratch)
             {
+                if (confirmedOnly && (!death.Observation.HasConfirmation || death.AttemptedAt != null)) continue;
                 var mob = death.Actor;
                 try
                 {

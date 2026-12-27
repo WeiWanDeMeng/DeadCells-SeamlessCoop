@@ -23,6 +23,7 @@ public partial class MobsSynchronization
 
     private static readonly RoomPlayer?[] OffLayer = new RoomPlayer?[CoopParty.Capacity + 1];
     private static readonly List<Mob> RemoteRoomMobs = new();
+    private static readonly List<BodyPart> RemoteRoomBlasts = new();
     private sealed class PausedProjectiles
     {
         internal readonly HashSet<Entity> Existing = new(ReferenceEqualityComparer.Instance);
@@ -118,6 +119,7 @@ public partial class MobsSynchronization
         RemoteInterest.Clear();
         SuspendedShots.Clear();
         RemoteRoomMobs.Clear();
+        RemoteRoomBlasts.Clear();
         _lastRoomTime = _roomAccu = 0;
     }
 
@@ -185,18 +187,26 @@ public partial class MobsSynchronization
             _ => null
         };
         if (weapon == null || !IsOwnedWeapon(weapon)) return;
-        PromoteMobToSyncVisibleState(weapon);
-        weapon.preUpdate();
-        for (int i = 0; i < steps && !weapon.destroyed; i++)
-            if (weapon.canUpdate()) weapon.fixedUpdate();
-        if (!weapon.destroyed) weapon.postUpdate();
+        StepRemoteEntity(weapon, steps);
+    }
+
+    private static void StepRemoteEntity(Entity entity, int steps)
+    {
+        PromoteMobToSyncVisibleState(entity);
+        entity.preUpdate();
+        for (int i = 0; i < steps && !entity.destroyed; i++)
+            if (entity.canUpdate()) entity.fixedUpdate();
+        if (!entity.destroyed) entity.postUpdate();
     }
 
     // Vanilla calls updateCulling part way through preUpdate and would undo
     // the preceding wake, interrupting AI and skills on every off-screen tick.
     private static void UpdateFightingMobCulling(Hook_Entity.orig_updateCulling orig, Entity entity)
     {
-        if (_steppingRemoteRoom && IsOwnedWeapon(entity))
+        // Vanilla discards off-screen debris. The inherited affix may
+        // already have expired while the fragment's fuse is still ticking.
+        if (entity is BodyPart { destroyed: false } && BlastOwners.ContainsKey(entity) ||
+            _steppingRemoteRoom && IsOwnedWeapon(entity))
         {
             PromoteMobToSyncVisibleState(entity);
             return;
@@ -234,6 +244,20 @@ public partial class MobsSynchronization
         if (!occupied) return;
 
         RemoteRoomMobs.Clear();
+        // Only advance armed fragments on suspended layers with a living
+        // teammate. Snapshot first, as a chain kill can add more fragments.
+        RemoteRoomBlasts.Clear();
+        foreach (var key in BlastOwners.Keys)
+        {
+            if (key is not BodyPart { destroyed: false, cd.fastCheck: not null, _level.fx: not null } part ||
+                WorldSync.SameRuntimeObject(part._level, here)) continue;
+            foreach (var slot in OffLayer)
+                if (slot?.Actor is { destroyed: false } actor && WorldSync.SameRuntimeObject(actor._level, part._level))
+                {
+                    RemoteRoomBlasts.Add(part);
+                    break;
+                }
+        }
         foreach (var mob in RemoteInterest)
         {
             if (mob.destroyed || mob.life <= 0 || WorldSync.SameRuntimeObject(mob._level, here) ||
@@ -257,11 +281,18 @@ public partial class MobsSynchronization
                 if (!mob.destroyed && mob.life > 0) mob.postUpdate();
                 if (!mob.destroyed && mob.life > 0) StepRemoteWeapon(mob, steps);
             }
+            foreach (var part in RemoteRoomBlasts)
+            {
+                if (!part.destroyed) StepRemoteEntity(part, steps);
+                // A suspended layer defers native dispose until revisited.
+                if (part.destroyed) BlastOwners.Remove(part);
+            }
         }
         finally
         {
             _steppingRemoteRoom = false;
             RemoteRoomMobs.Clear();
+            RemoteRoomBlasts.Clear();
             foreach (var layer in SuspendedShots.Keys)
                 if (!WorldSync.SameRuntimeObject(layer, here)) ReconcileSuspendedRoom(layer, false);
         }

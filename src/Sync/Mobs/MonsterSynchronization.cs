@@ -566,6 +566,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_Mob.fixedUpdate += Hook_Mob_fixedupdate;
             Hook_Mob.postUpdate += Hook_Mob_postUpdate;
             Hook_Mob.applyAttackResult += Hook_Mob_applyAttackResult;
+            InstallDeviceOwnerHooks();
             InstallImpactHooks();
             InstallExecutionHooks();
             InstallAttackWarningHooks();
@@ -1562,21 +1563,18 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             source is dc.en.Pet or dc.en.pet.PetMob or dc.en.pet.AdeleScytheGhost or
                 dc.en.mob.S_HeroWorm or dc.en.mob.S_HeroChicken or dc.en.mob.Decoy;
 
-        // Grenades and deployed traps can be the source themselves, with
-        // neither a weapon nor a hero carrier. Never infer ownership from
-        // a generic grenade: enemy projectiles share that base class.
-        private static bool IsPlayerDevice(Entity? source) =>
-            source is dc.en.gr.GrenadeSkill or dc.en.Active or dc.en.CaltropBase;
-
         private static bool IsLocalPlayerDamageSource(Entity? source, Entity? localHero, Entity? gameHero)
         {
             if (source == null)
                 return false;
 
             if (IsCompanion(source) || IsPlayerDevice(source))
-                return (source is dc.en.CaltropBase trap ? trap.hero : source.parent) is Hero { destroyed: false } owner &&
+            {
+                var actor = DeviceOwner(source);
+                return actor is Hero { destroyed: false } owner &&
                        (WorldSync.SameRuntimeObject(owner, localHero) || WorldSync.SameRuntimeObject(owner, gameHero)) &&
                        WorldSync.SameRuntimeObject(source._level, owner._level);
+            }
 
             if (localHero != null && IsSameEntityForDamage(source, localHero))
                 return true;

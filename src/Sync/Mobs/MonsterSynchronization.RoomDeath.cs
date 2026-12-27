@@ -1,5 +1,6 @@
 using dc;
 using dc.en;
+using dc.en.mob;
 using dc.tool;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
@@ -9,12 +10,27 @@ public partial class MobsSynchronization
     // Only scoped to the original Mob.onDie. Scripts may chain a second
     // death, so each invocation saves and restores its caller's credit.
     [ThreadStatic] private static DeathCredit _deathCredit;
-    [ThreadStatic] private static Mob? _hostHeroImpact;
+    [ThreadStatic] private static Mob? _hostPlayerImpact;
     [ThreadStatic] private static bool _otherPlayersKill;
     [ThreadStatic] private static (Mob? Mob, bool Paid) _heroNotification;
+    [ThreadStatic] private static bool _deferSoreCurse;
 
     private static void InstallRoomDeathHooks()
     {
+        // SoreLooser curses game.hero before onDie. Keep native death
+        // prevention and effects, but leave the penalty to the actual killer.
+        Hook_SoreLooser.tryToPreventDeath += (orig, mob, attack, life) =>
+        {
+            bool previous = _deferSoreCurse;
+            _deferSoreCurse = WorldSession is { IsHost: false } && IsSyncMob(mob) ||
+                WorldSync.SameRuntimeObject(_guestImpact.Target, mob);
+            try { return orig(mob, attack, life); }
+            finally { _deferSoreCurse = previous; }
+        };
+        Hook_Hero.curse += (orig, hero, amount, reason, silent, weapon) =>
+        {
+            if (!_deferSoreCurse || amount != 3) orig(hero, amount, reason, silent, weapon);
+        };
         // Keep the original level's loot, remaining-enemy count, elite doors
         // and death scripts. A later visitor did not earn a personal kill.
         Hook_UserStats.mobKilled += (orig, stats, kind, elite) =>
@@ -46,6 +62,15 @@ public partial class MobsSynchronization
         Hook_Hero.reduceCurse += (orig, hero, amount) =>
         {
             if (_deathCredit == DeathCredit.Personal) orig(hero, amount);
+        };
+        Hook_Hero.endCurse += (orig, hero) =>
+        {
+            if (WorldSync.SameRuntimeObject(hero, WorldSync.me))
+            {
+                lock (Sync)
+                    DeathObservation.EndCurse(s_pendingReplicaDeaths, UnboundDeathObservations);
+            }
+            orig(hero);
         };
         Hook_Mob.reduceHeroInfection += (orig, mob) =>
         {

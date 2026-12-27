@@ -334,7 +334,10 @@ internal static class KingWeaponHooks
         Ref<double> ignoreResist,
         bool? allowResist)
     {
-        if(ShouldSuppressLocalHeroAffectMutation(self))
+        // Breaking a shared money door also curses spectators. Hero.curse has
+        // already changed the count; the native death check needs affect 32.
+        bool realCurse = id == 32 && self.curseCounter > 0 && !KingWeaponSupport.IsInKingContext;
+        if(!realCurse && ShouldSuppressLocalHeroAffectMutation(self))
             return;
         orig(self, id, sec, ignoreResist, allowResist);
     }

@@ -559,20 +559,31 @@ public sealed partial class NetNode
         bool guardOnly = false;
         var perks = ExecutionPerks.None;
         var onDeath = DeathControl.None;
+        int indirectStrike = 0;
         HitSource source = default;
         if (parts.Length >= 5)
         {
             if (!double.IsFinite(damageHint) || damageHint <= 0) return false;
+            if (parts[4].StartsWith('k'))
+            {
+                int end = parts[4].IndexOf('.');
+                if (mobType is not ("SoreLooser" or "SoreLooser|SoreLooser") || end < 2 ||
+                    !int.TryParse(parts[4].AsSpan(1, end - 1), NumberStyles.None, CultureInfo.InvariantCulture,
+                        out indirectStrike) || indirectStrike <= 0) return false;
+                parts[4] = parts[4][(end + 1)..];
+            }
             if (parts[4].StartsWith('a'))
             {
-                if (parts[4].Length < 3 || parts[4][1] is < '1' or > '7') return false;
-                onDeath = (DeathControl)(parts[4][1] - '0');
+                if (parts[4].Length < 3 || !byte.TryParse(parts[4].AsSpan(1, 1),
+                        NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var mask) || mask == 0)
+                    return false;
+                onDeath = (DeathControl)mask;
                 parts[4] = parts[4][2..];
             }
             switch (parts[4])
             {
                 case "guard" when parts.Length == 5 && onDeath == DeathControl.None: guardOnly = true; break;
-                case "strike" when fields == 10 || hasPush || onDeath != DeathControl.None: break;
+                case "strike" when fields == 10 || hasPush || onDeath != DeathControl.None || indirectStrike > 0: break;
                 case { Length: 2 or 3 } tag when tag[0] == 'p':
                     if (!byte.TryParse(tag.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var flags) ||
                         flags is 0 or > 19) return false;
@@ -620,16 +631,17 @@ public sealed partial class NetNode
         if (hasPush)
         {
             if (guardOnly || source.ExtraDamage || source.ScissorSwing != 0 ||
-                parts[fields] is not ['b', >= '0' and <= '3'] ||
-                !double.TryParse(parts[fields + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var dx) ||
-                !double.TryParse(parts[fields + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out var dy) ||
-                !double.TryParse(parts[fields + 3], NumberStyles.Float, CultureInfo.InvariantCulture, out var power))
+                !WeaponPush.TryRead(parts, fields, out var push))
                 return false;
-            var push = new WeaponPush(dx, dy, (PushKind)(parts[fields][1] - '0'), power);
-            if (!push.Valid) return false;
             source = source with { Push = push };
         }
         if (source.ExtraDamage && onDeath != DeathControl.None) return false;
+        if (indirectStrike > 0)
+        {
+            if (guardOnly || source.WeaponStrike != 0 || source.Valid && source.ScissorSwing == 0)
+                return false;
+            source = source with { WeaponStrike = indirectStrike };
+        }
         hit = new MobHit(userId, index, life, x, y, mobType ?? string.Empty, generation, damageHint, room)
             { GuardOnly = guardOnly, Perks = perks, Source = source with { OnDeath = onDeath } };
         return true;

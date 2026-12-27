@@ -794,7 +794,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 for (int i = 0; i < affects.length; i++)
                 {
-                    if (i == HuntMark || i == pending || desired.Contains(i))
+                    if (IsPersonalAffect(i) || i == pending || desired.Contains(i))
                         continue;
                     if (TryGetDynLength(affects.getDyn(i)) <= 0)
                         continue;
@@ -838,7 +838,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         {
             // Even a zero-power wall marker cancels velocity and bounces
             // the mob on contact. Replicate the host's resulting motion only.
-            if (mob == null || mob.destroyed || affectId < 0 || affectId == WallImpact)
+            if (mob == null || mob.destroyed || affectId < 0 || affectId is WallImpact or PanImpact)
                 return;
 
             var hadAffect = false;
@@ -896,7 +896,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (separator > 0)
                         idPart = token[..separator];
 
-                    if (int.TryParse(idPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id >= 0 && id != HuntMark)
+                    if (int.TryParse(idPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id >= 0 && !IsPersonalAffect(id))
                         affects.Add(id);
                 }
             }

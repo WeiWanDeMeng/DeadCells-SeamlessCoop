@@ -15,7 +15,7 @@ public partial class MobsSynchronization
     {
         internal AttackData? Attack;
         internal Mob? Target;
-        internal double Reduction, Bonus, Extra, Add;
+        internal double Reduction, TargetBonus, TargetAdd, Bonus, Extra, Add;
         internal readonly bool Matches(AttackData attack) =>
             Attack != null && WorldSync.SameRuntimeObject(Attack, attack);
     }
@@ -23,6 +23,47 @@ public partial class MobsSynchronization
     [ThreadStatic] private static Roll _roll;
     [ThreadStatic] private static Mob? _extraTarget;
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mob, NetNode.GuestBleeds> Bleeds = new();
+
+    // These counters live on the victim, but belong to one hero's weapon.
+    // A presence bit can neither represent a stack count nor its owner.
+    private const int BlinkBonus = 111, HookBonus = 113;
+    private const int FlyingSwordMark = 126, HeldSwordMark = 127, HardLightMark = 128,
+        ChickenCombo = 129, BibleHits = 131;
+    // Entity.fixedUpdate runs these damage clocks separately from the
+    // public stun/root and regular bleed. Sending a presence bit would
+    // erase the guest's clock and run an empty copy on everyone else.
+    private const int ElectrifiedWater = 93, RootDamage = 102, SuperBleed = 130;
+    private static bool IsPersonalAffect(int id) => id is HuntMark or BlinkBonus or HookBonus or
+        FlyingSwordMark or HeldSwordMark or HardLightMark or ChickenCombo or BibleHits or
+        ElectrifiedWater or RootDamage or SuperBleed;
+
+    private static bool IsRolledReplay(AttackData attack, dc.Entity target) =>
+        _guestImpact.Source.Valid && WorldSync.SameRuntimeObject(_guestImpact.Attack, attack) &&
+        WorldSync.SameRuntimeObject(_guestImpact.Target, target);
+
+    // A replay can trigger a second, source-less hit (Hokuto, Root Trap).
+    // Neither that hit nor a replica's zero-power display tick may spend
+    // this player's Hook. Tag 12 excludes its borrowed affixes and bonus
+    // only during the two native target callbacks that consult the mark.
+    private readonly ref struct KeepHookBonus : IDisposable
+    {
+        private readonly AttackData? _masked;
+
+        internal KeepHookBonus(AttackData attack, dc.Entity target)
+        {
+            if (target is not Mob mob || !mob.hasAffect(HookBonus) || attack.hasTag(12) ||
+                WorldSession is not { } net) return;
+            bool foreign = net.IsHost
+                ? _guestImpact.AttackerId > 0 && WorldSync.SameRuntimeObject(_guestImpact.Target, mob) ||
+                  attack.source is BodyPart part && BlastOwner(part).Guest > 0 || ReadCollision(mob, attack).Guest > 0
+                : attack.source is BodyPart || attack.source == null && attack.hasNoBaseDamage();
+            if (!foreign) return;
+            _masked = attack;
+            attack.addTag(12);
+        }
+
+        public void Dispose() => _masked?.removeTag(12);
+    }
 
     private static bool IsLocalBleedBurst(AttackData attack, Mob mob) =>
         _applyingBleed != null && attack.dmgType is dc.DamageType.BleedExplosion &&
@@ -46,8 +87,8 @@ public partial class MobsSynchronization
         // original carrier and attack-tag decision before the replay loses it.
         bool direct = mob is dc.en.mob.boss.GardenerBoss && (attack.hasTag(18) ||
             attack.source is Hero && attack.carrier == null && !attack.hasTag(14) && !attack.hasTag(29));
-        var stats = new NetNode.HitSource(attack.sourceTier, attack.useHeroScaling, roll.Bonus, roll.Extra, roll.Add,
-            Direct: direct);
+        var stats = new NetNode.HitSource(attack.sourceTier, attack.useHeroScaling,
+            roll.TargetBonus + roll.Bonus, roll.Extra, roll.TargetAdd + roll.Add, Direct: direct);
         // raw = rolled power (including crit) * target reduction * dmgBonusMul.
         // dmgScaledAdd, the tier, damage cap and flat protection come later.
         var divisor = attack.dmgBonusMul * roll.Reduction;
@@ -63,17 +104,32 @@ public partial class MobsSynchronization
         return true;
     }
 
+    private static int ElementId(AttackData attack) => attack.dmgType switch
+    {
+        dc.DamageType.Fire => Element.Fire,
+        dc.DamageType.Bleed => Element.Bleed,
+        dc.DamageType.Poison => Element.Poison,
+        dc.DamageType.Electricity => Element.Shock,
+        _ => 0
+    };
+
+    // Entity.fixedUpdate makes even a zero-power replica stack attack
+    // on behalf of Game.hero. Skip its hit callbacks before they consume
+    // BackBlink or other personal effects. Keep the native timer and FX.
+    private static bool IsDisplayTick(AttackData hit, Mob victim)
+    {
+        if (hit.source is not Hero || !hit.hasTag(29) || !hit.hasTag(12) ||
+            !hit.hasNoBaseDamage() || WorldSession == null) return false;
+        int id = ElementId(hit);
+        return id != 0 && victim.hasAffect(id) && victim.getHighestAffectValue(id) == 0 && IsSyncMob(victim);
+    }
+
     private static Element ReadElement(AttackData attack, Mob mob)
     {
-        int id = attack.dmgType switch
-        {
-            dc.DamageType.Fire => Element.Fire,
-            dc.DamageType.Bleed => Element.Bleed,
-            dc.DamageType.Poison => Element.Poison,
-            dc.DamageType.Electricity => Element.Shock,
-            _ => 0
-        };
+        if (attack.dmgType is dc.DamageType.PhysicalAffect) return new(Element.PhysicalTick, 0);
+        int id = ElementId(attack);
         if (id == 0) return IsLocalBleedBurst(attack, mob) ? new(Element.Burst, 0) : default;
+        if (id == Element.Fire && IsOilPulse(attack, mob)) return new(Element.OilFire, 0);
         double time = mob.hasAffect(id) && mob.getHighestAffectValue(id) > 0
             ? mob.getHighestAffectDurationS(id) : 0;
         return new(id, time is > 0 and <= 20 ? (int)System.Math.Ceiling(60 * time) : 0);
@@ -110,13 +166,35 @@ public partial class MobsSynchronization
 
     private static void InstallHitSourceHooks()
     {
+        // Vanilla evaluates the target before reduction and the attacker
+        // afterwards. The target half includes the weapon's rolled affixes,
+        // backstabs, conditional damage, Taunt and the two next-hit powers.
+        // Re-evaluating these with an unequipped ghost loses the bonuses and
+        // can consume the host's Hook. Armor, caps and death stay on the host.
+        Hook_MobAttackTarget.computeBonusMul += (orig, target, attack) =>
+        {
+            if (IsRolledReplay(attack, target.parent))
+                return (1 + _guestImpact.Source.Bonus) * _guestImpact.Source.Extra - 1;
+            using var keep = new KeepHookBonus(attack, target.parent);
+            var bonus = orig(target, attack);
+            if (WorldSession is { IsHost: false } && target.parent is Mob mob &&
+                (CanHavePlayerOwner(attack) || IsLocalBleedBurst(attack, mob) || IsLocalGeneratedHit(attack, mob)))
+                _roll = new() { Attack = attack, Target = mob, TargetBonus = bonus, Extra = 1 };
+            return bonus;
+        };
+        Hook_MobAttackTarget.computeBonusAdd += (orig, target, attack) =>
+        {
+            if (IsRolledReplay(attack, target.parent)) return _guestImpact.Source.Add;
+            var add = orig(target, attack);
+            if (_roll.Matches(attack) && WorldSync.SameRuntimeObject(_roll.Target, target.parent))
+                _roll.TargetAdd = add;
+            return add;
+        };
         Hook_AttackTargetImpl.computeReduceMul += (orig, target, attack) =>
         {
             var reduction = orig(target, attack);
-            if (WorldSession is { IsHost: false } && target.parent is Mob mob &&
-                (attack.source is Hero || IsCompanion(attack.source) || IsPlayerDevice(attack.source) ||
-                 IsLocalBleedBurst(attack, mob)))
-                _roll = new() { Attack = attack, Target = mob, Reduction = reduction, Extra = 1 };
+            if (_roll.Matches(attack) && WorldSync.SameRuntimeObject(_roll.Target, target.parent))
+                _roll.Reduction = reduction;
             return reduction;
         };
         // Companion sources use AttackSourceImpl's affix bonus and its
@@ -149,7 +227,7 @@ public partial class MobsSynchronization
         {
             if (KingWeaponHooks.IsKingWeaponAttack(attack)) return;
             var previous = _extraTarget;
-            _extraTarget = WorldSession is { IsHost: false } && IsDamageFromLocalPlayer(attack) ? target as Mob : null;
+            _extraTarget = WorldSession != null && IsDamageFromLocalPlayer(attack) ? target as Mob : null;
             try { orig(hero, attack, target); }
             finally { _extraTarget = previous; }
         };
@@ -157,27 +235,27 @@ public partial class MobsSynchronization
         {
             if (IsCosmeticStrike(attack) || IsGuestGardenerStrike(mob, attack)) return;
             var previous = _extraTarget;
-            _extraTarget = WorldSession is { IsHost: false } && IsDamageFromLocalPlayer(attack) ? mob : null;
+            _extraTarget = WorldSession != null && IsDamageFromLocalPlayer(attack) ? mob : null;
             try { orig(mob, attack); }
             finally { _extraTarget = previous; }
         };
-
-        // The ghost has no hero inventory. Combine its owner's contributions
-        // with the host mob's own modifiers at the same point in the formula.
-        Hook_MobAttackTarget.computeBonusMul += (orig, target, attack) =>
+        // Hokuto and Root Trap marks already resolve on the host for every
+        // striker. If their source-less bonus finishes the target, keep the
+        // triggering host's credit. Guest replays have their own impact scope.
+        Hook_MobAttackTarget.extraDamageEffects += (orig, target, attack) =>
         {
-            var bonus = orig(target, attack);
-            var hit = _guestImpact;
-            if (!hit.Source.Valid || !WorldSync.SameRuntimeObject(hit.Attack, attack) ||
-                !WorldSync.SameRuntimeObject(hit.Target, target.parent)) return bonus;
-            return (1 + bonus + hit.Source.Bonus) * hit.Source.Extra - 1;
+            var previous = _extraTarget;
+            _extraTarget = WorldSession is { IsHost: true } && target.parent is Mob mob &&
+                (IsDamageFromLocalPlayer(attack) || IsLocalGeneratedHit(attack, mob) || IsLocalBleedBurst(attack, mob))
+                ? mob : null;
+            try { orig(target, attack); }
+            finally { _extraTarget = previous; }
         };
-        Hook_MobAttackTarget.computeBonusAdd += (orig, target, attack) =>
+
+        Hook_MobAttackTarget.updateAffixes += (orig, target, attack) =>
         {
-            var add = orig(target, attack);
-            var hit = _guestImpact;
-            return hit.Source.Valid && WorldSync.SameRuntimeObject(hit.Attack, attack) &&
-                   WorldSync.SameRuntimeObject(hit.Target, target.parent) ? add + hit.Source.Add : add;
+            using var keep = new KeepHookBonus(attack, target.parent);
+            orig(target, attack);
         };
     }
 }

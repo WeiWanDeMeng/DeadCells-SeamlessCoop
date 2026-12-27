@@ -500,6 +500,47 @@ public sealed class RunResumeTests : IDisposable
     }
 
     [Fact]
+    public async Task PrivateChestAndUnclaimedScrollAreRestoredTogether()
+    {
+        var basis = Make(100);
+        RunFiles.Write(FileName, basis);
+        var check = Request(basis.Image.Point, true);
+        var scroll = new LooseGear(87, 6, 0, 45, 31, new(new("AnyUp", 3, 0, null, [], []), true));
+        var player = new RunCharacter(42, 0, 24, 48, false, 100, 100, 0, 0, 0, 0, 0, 7, 1, 8, [1], [87])
+            { CursePeak = 10, Consumed = [31], Loose = [scroll] };
+        Assert.True(await RunFiles.WriteRecent(FileName, new(202, 101, 1, _stamp, _world, 120, player)));
+        var restored = RunFiles.ForReturn(FileName, 202, 1, check)!.Image.Character!;
+        Assert.Equal(31, Assert.Single(restored.Consumed));
+        Assert.Equal(7, restored.Curse);
+        Assert.True(LooseGear.IsScroll(Assert.Single(restored.Loose).Gear.Main.Kind));
+        Assert.False(LooseGear.IsScroll("BrutalityUp"));
+        Assert.False(LooseGear.IsScroll("OwlUp"));
+        Assert.False(LooseGear.IsScroll("QuarterUp"));
+    }
+
+    [Fact]
+    public async Task RejoinRestoresRemainingCurseAndPeakFromTheSamePersonalRecord()
+    {
+        var basis = Make(100);
+        RunFiles.Write(FileName, basis);
+        var check = Request(basis.Image.Point, true);
+        var hero = new RunCharacter(42, 0, 24, 48, false, 16, 100, 0, 0, 0, 0, 0, 3, 1, 32, [1], [])
+            { CursePeak = 10 };
+        Assert.True(await RunFiles.WriteRecent(FileName, new(202, 101, 1, _stamp, _world, 120, hero)));
+        var partial = RunFiles.ForReturn(FileName, 202, 1, check)!.Image.Character!;
+        Assert.Equal(3, partial.Curse);
+        Assert.Equal(10, partial.CursePeak);
+
+        var cleared = hero with { Curse = 0, CursePeak = 0 };
+        Assert.True(await RunFiles.WriteRecent(FileName, new(202, 101, 1, _stamp, _world, 140, cleared)));
+        var restored = RunFiles.ForReturn(FileName, 202, 1, check)!.Image.Character!;
+        Assert.Equal(0, restored.Curse);
+        Assert.Equal(0, restored.CursePeak);
+        Assert.False((hero with { Curse = -1 }).Valid);
+        Assert.False((hero with { CursePeak = -1 }).Valid);
+    }
+
+    [Fact]
     public void BankBalanceAndRemainingUsesTravelWithPersonalGoldAndCurse()
     {
         var basis = Make(100);

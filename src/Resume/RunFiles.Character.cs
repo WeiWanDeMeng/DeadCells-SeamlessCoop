@@ -4,7 +4,12 @@ using System.Text.Json;
 namespace SeamlessCoop;
 
 internal sealed record LooseGear(int Uid, int Permanent, int Room, double X, double Y, GearData Gear,
-    bool Treasure = false, bool InRift = false, bool BagItem = false);
+    bool Treasure = false, bool InRift = false, bool BagItem = false)
+{
+    // Only ground scrolls go through ItemDrop. Points already spent on a
+    // stat live in the inventory and must never become a second pickup.
+    internal static bool IsScroll(string? kind) => kind is "AnyUp" or "BTUp" or "BSUp" or "TSUp" or "AllUp";
+}
 
 internal sealed record BankTrial(int Uid, bool Active, int Retries, int Door, bool Closed, bool Locked, int PlanChest);
 
@@ -81,6 +86,7 @@ internal sealed record RunCharacter(int Map, int Room, double X, double Y, bool 
     public BankLoan? Loan { get; init; }
     public int? PerkResets { get; init; }
     public int? Hearts { get; init; }
+    public int? CursePeak { get; init; }
     public bool QueenRescueSpent { get; init; }
     public bool ThroneCleared { get; init; }
     public bool UsedElixir { get; init; }
@@ -90,6 +96,7 @@ internal sealed record RunCharacter(int Map, int Room, double X, double Y, bool 
         (Trial == null || Trial is { Uid: not 0, Retries: >= 0 }) &&
         (Shops == null || Shops.Valid) &&
         (Loan == null || Loan.Valid && Hearts == null) && (PerkResets == null || PerkResets >= 0) &&
+        Curse >= 0 && (CursePeak == null || CursePeak >= 0) &&
         (Malaise == null || Malaise is >= 0 and <= 1_000_000) &&
         (Hearts == null || Hearts is >= 0 and <= 1000 && Trial == null) &&
         Cells >= 0 && Spent >= 0 && Inventory is { Length: > 0 and <= 262144 } &&

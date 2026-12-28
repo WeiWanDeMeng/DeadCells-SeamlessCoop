@@ -345,6 +345,15 @@ namespace SeamlessCoop
                 _net.TickSend(last_x, last_y, lastDir, positionLevelId, _localLastDoorMarkerToken, shaft);
             else
                 SendHomunculusCoords(head, positionLevelId, shaft);
+            if (_net.PetSampleDue(Environment.TickCount64))
+            {
+                try
+                {
+                    var pets = head is { attachedToHero: false } || EndingSync.HideTeammates ? null : RemotePet.Capture(me);
+                    _net.SendPets(positionLevelId, _localLastDoorMarkerToken, pets);
+                }
+                catch (Exception ex) { LogVisualSyncFailureOnce("pet capture", ex); }
+            }
         }
 
         private void SendHomunculusCoords(Homunculus head, string level, int shaft)
@@ -546,6 +555,7 @@ namespace SeamlessCoop
                 try
                 {
                     if (client == null || client.destroyed) continue;
+                    client.ClearPets();
                     client.ClearHomunculus();
                     client.visible = false;
                     client.spr?.set_visible(false);
@@ -613,6 +623,7 @@ namespace SeamlessCoop
                     }
                     if (!ShouldKeepRemoteKingVisibleInRoom(remote, localLevelId))
                     {
+                        clients[index]?.ClearPets();
                         QueueClientDisposeWithTransition(index);
                         disposedSlots++;
                         if (perfEnabled)
@@ -700,6 +711,7 @@ namespace SeamlessCoop
                         DownedPlacement.Place(client, drawX, drawY);
                     else
                         GhostHero.PlaceRemoteFeet(client, drawX, drawY, remote.RidingShaft > 0);
+                    if (remote.LevelId == "DookuArena") client.UpdateBeastFall(useDownedOffset);
                     rLastX[index] = drawX;
                     rLastY[index] = drawY;
                     if (posChanged)
@@ -730,6 +742,19 @@ namespace SeamlessCoop
 
                     if (client.Homunculus != null || remote.Homunculus != null)
                         UpdateHomunculus(index, client, remote, newLabel, drawX, drawY, useDownedOffset, renderTicks);
+                    if (client.Pets != null || remote.Pets != null)
+                    {
+                        try
+                        {
+                            RemotePet.Update(client, remote, useDownedOffset || client.Homunculus is { Attached: false } ||
+                                remote.Anim == InteractionReplay.InTransit, renderTicks);
+                        }
+                        catch (Exception ex)
+                        {
+                            client.ClearPets();
+                            LogVisualSyncFailureOnce("pet display", ex);
+                        }
+                    }
                     if (client.Homunculus is { Attached: false }) continue;
                     client.UpdatePortalVisibility(remote.Anim == InteractionReplay.InTransit, useDownedOffset, renderTicks);
                     if (remote.HasAnim &&
@@ -1462,6 +1487,7 @@ namespace SeamlessCoop
         // The entity already went through destroy. Only the head is independent.
         private void ForgetDestroyedKing(int slot)
         {
+            clients[slot]?.ClearPets();
             clients[slot]?.ClearHomunculus();
             DisposeRemoteDownedCine(clientIds[slot]);
             _pendingClientDisposeTicks.Remove(slot);

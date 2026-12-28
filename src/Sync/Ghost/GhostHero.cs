@@ -68,6 +68,9 @@ namespace SeamlessCoop
         internal static void SetCombatTarget(Entity actor, bool enabled)
         {
             if (actor.destroyed) return;
+            // The downed-state refresh also runs while a living player is
+            // below Dracula's platforms. Wait for the owner's return position.
+            if (enabled && actor is GhostKing { InBeastFall: true }) return;
             if (LobbySession.NetRef is { IsHost: true })
                 actor.set_targetable(enabled);
             else

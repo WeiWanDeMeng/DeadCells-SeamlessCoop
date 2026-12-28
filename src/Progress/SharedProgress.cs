@@ -113,6 +113,13 @@ internal static class SharedProgress
             using var personal = RuneCheck.Personal();
             bool ok = orig(self, key);
             if (ok) Changed(self);
+            // MajorItemFound adds the key to this hero only when this call
+            // succeeds. A stale shared meta flag must not consume the altar
+            // without granting the skill. Keep native first-time pickups intact.
+            else if (key != null && ProgressRules.RichterArtifact(key.ToString()) &&
+                dc.pr.Game.Class.ME is { hero: dc.en.hero.Richter { inventory: { } inventory } } game &&
+                WorldSync.SameRuntimeObject(game.user?.itemMeta, self))
+                return !inventory.hasItem(key);
             return ok;
         };
     }

@@ -22,8 +22,14 @@ public partial class WorldSync
             return;
         }
         if (sync._spectatorPause is { destroyed: false } menu) menu.shouldClose = true;
+        var landing = BeastRevivePoint(me, sync._localDownedX);
         sync.ResetFakeDeathState(unlockLocalHero: true, sendNetworkUpState: false,
             clearRemoteDownedTracking: false, clearDownedAnnouncements: false);
+        if (landing is { } point)
+        {
+            me.cancelVelocities();
+            SnapHeroToDownedPosition(me, point.X, point.Y);
+        }
         RestoreReviveHealth(me);
         sync.SendLocalDownedState(net, isDowned: false, force: true);
         sync.Logger.Information("[Ending] victory revived player {Seat} hp={Life}/{Max}", net.id, me.life, me.maxLife);

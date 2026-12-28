@@ -87,6 +87,7 @@ internal sealed class GameProfile(User user)
     // The game database, including the DLC installation mask, is the authority on item IDs.
     internal static bool SharePermanent(string id)
     {
+        if (ProgressRules.RichterArtifact(id)) return false;
         var row = (Data.Class.item?.resolve(id.AsHaxeString(), true) as HaxeDynObj)?.ToVirtual<ItemRow>();
         return row != null && row.cellCost <= 0;
     }

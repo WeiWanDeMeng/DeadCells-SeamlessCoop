@@ -159,6 +159,24 @@ namespace SeamlessCoop
             }
         }
 
+        private static (double X, double Y)? BeastRevivePoint(Hero hero, double x)
+        {
+            if (hero._level is not { boss: dc.en.mob.boss.DookuBeast
+                    { destroyed: false, ready: true, floatingPlatforms: { } platforms } } level ||
+                level.map?.id?.ToString() != "DookuArena") return null;
+
+            var terrain = CurrentTerrain(hero);
+            var landing = new DownedAnchor.BeastLanding(x);
+            for (int i = 0; i < platforms.length; i++)
+            {
+                if (platforms.getDyn(i) is not dc.en.inter.DookuBreakableFloor
+                    { destroyed: false, enabled: true } floor) continue;
+                landing.Consider(terrain, floor.get_leftX(), floor.get_rightX(),
+                    floor.get_floorY(), floor.targetedOrBroken());
+            }
+            return landing.Floor is { } foot ? (foot.X, foot.Y - LocalReviveBodyYOffsetPx) : null;
+        }
+
         private void ResetArenaAnchor(Hero hero)
         {
             if (!TryGetHeroLogicalPixelPosition(hero, out var x, out var y)) return;

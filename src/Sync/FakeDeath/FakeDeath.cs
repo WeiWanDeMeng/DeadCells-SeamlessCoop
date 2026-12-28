@@ -886,8 +886,8 @@ namespace SeamlessCoop
             StopLocalDeadCine();
             RestoreLocalHeroAfterDown(hero);
 
-            var reviveX = _localDownedX;
-            var reviveY = _localDownedY - LocalReviveBodyYOffsetPx;
+            var (reviveX, reviveY) = BeastRevivePoint(hero, _localDownedX) ??
+                (_localDownedX, _localDownedY - LocalReviveBodyYOffsetPx);
             SnapHeroToDownedPosition(hero, reviveX, reviveY);
             try
             {

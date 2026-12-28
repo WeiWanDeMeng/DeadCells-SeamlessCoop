@@ -769,6 +769,7 @@ public sealed partial class NetNode
         }
 
         if (TryQueueTowerFire(line, senderId)) return true;
+        if (TryQueueLegendaryAltar(line, senderId)) return true;
         if (TryQueueWorldSpawn(line, senderId)) return true;
         if (TryQueueHunt(line, senderId)) return true;
 
@@ -1119,7 +1120,8 @@ public sealed partial class NetNode
         if (line.StartsWith("ATK|", StringComparison.OrdinalIgnoreCase))
         {
             var payload = line[(line.IndexOf('|') + 1)..];
-            ParseAttackPayload(payload, out var parsedId, out var kind, out var slot, out var permanentId, out var ammo, out var action);
+            ParseAttackPayload(payload, out var parsedId, out var kind, out var slot, out var permanentId,
+                out var ammo, out var action, out var shot);
             var effectiveId = parsedId ?? senderId;
             if (forceSenderId)
                 effectiveId = senderId;
@@ -1131,7 +1133,7 @@ public sealed partial class NetNode
                     // A normal weapon swing replaces the previous body pose. Otherwise
                     // the next retained snapshot replays the pre-attack idle over it.
                     // Negative slots carry independent effects such as lightning arcs.
-                    var attack = new RemoteAttack(state.Id, kind, slot, permanentId, ammo, action);
+                    var attack = new RemoteAttack(state.Id, kind, slot, permanentId, ammo, action) { Shot = shot };
                     if (attack.IsWeapon && action == RemoteAttackAction.Attack)
                         state.HasAnim = false;
                     if (attack.IsWeapon && _pendingAttacks.HasItems)
@@ -1144,7 +1146,7 @@ public sealed partial class NetNode
                 }
 
                 if (_role == NetRole.Host && senderId.HasValue)
-                    forwardLine = BuildAttackLine(effectiveId.Value, kind, slot, permanentId, ammo, action);
+                    forwardLine = BuildAttackLine(effectiveId.Value, kind, slot, permanentId, ammo, action, shot);
             }
             return true;
         }
@@ -1460,6 +1462,11 @@ public sealed partial class NetNode
     // update managed snapshots/queues under _sync and never call the game API.
     private bool TryHandlePlayerFrame(string line, int? senderId, SteamClientConnection? sender, out string? forwardLine)
     {
+        if (line.StartsWith("SCPET|", StringComparison.Ordinal))
+        {
+            forwardLine = ReceivePets(line, senderId, sender);
+            return true;
+        }
         forwardLine = null;
         var fastVote = line.StartsWith("EXITFAST|", StringComparison.Ordinal);
         var vote = fastVote || line.StartsWith("EXITREADY|", StringComparison.Ordinal);
@@ -1491,6 +1498,11 @@ public sealed partial class NetNode
             if (_departedGuests.Contains(remoteId)) return true;
             var state = GetOrCreateRemoteLocked(remoteId);
             if (posSequence <= state.LastPositionSequence) return true;
+            if (!state.HasPosition || state.LevelId != posLevel || state.RoomId != posRoom)
+            {
+                state.Pets = null;
+                state.LastPetSequence = posSequence;
+            }
             state.LastPositionSequence = posSequence;
             state.X = cx;
             state.Y = cy;

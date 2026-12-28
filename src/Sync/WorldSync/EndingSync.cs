@@ -7,6 +7,7 @@ using dc.cine.dlcp;
 using dc.cine.queen;
 using HaxeProxy.Runtime;
 using ModCore.Utilities;
+using SeamlessCoop.Mobs.MobsSynchronization;
 
 namespace SeamlessCoop;
 
@@ -120,7 +121,11 @@ internal static partial class EndingSync
     // closure across movies. Manual dialogue advance is deliberately untouched.
     private static void Update(Hook_GameCinematic.orig_update orig, GameCinematic cine)
     {
-        if (cine.GetType() == typeof(GameCinematic)) WorldSync.Instance?.PrepareTimeKeeperOutro(cine);
+        if (cine.GetType() == typeof(GameCinematic))
+        {
+            WorldSync.Instance?.PrepareTimeKeeperOutro(cine);
+            MobsSynchronization.TickServantDeath(cine);
+        }
         int kind = Segment(cine);
         if (kind == 0 || Live is not { } net || cine.destroyed) { orig(cine); return; }
         int bit = 1 << kind;

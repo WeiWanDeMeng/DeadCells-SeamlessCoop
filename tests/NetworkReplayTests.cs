@@ -246,6 +246,34 @@ public partial class NetworkReplayTests
         Assert.False(playback.TryBegin(Pose(), Tick(500)));
     }
 
+    [Theory]
+    [InlineData("StartBow|0|123|9|ATK|1", NetNode.ShotVisual.Pierce, 9)]
+    [InlineData("MagicBow|1|123|ATK|2", NetNode.ShotVisual.SuperPierce)]
+    [InlineData("Starfury|0|-1|ATK|4", NetNode.ShotVisual.DoubleStars)]
+    [InlineData("StartBow|0|123|ATK|5", NetNode.ShotVisual.Pierce)]
+    [InlineData("Starfury|1|123|ATK", NetNode.ShotVisual.None)]
+    [InlineData("StartBow|0|123|ATK|77", NetNode.ShotVisual.None)]
+    [InlineData("StartBow|0|123|ATK|1|2", NetNode.ShotVisual.None)]
+    [InlineData("Starfury|1|123|INT|4", NetNode.ShotVisual.None)]
+    [InlineData("__effect|-1|123|8|ATK|3", NetNode.ShotVisual.None, 8)]
+    public void ShotVisualsStayWithOneWeaponSwingAcrossTheHost(string payload, NetNode.ShotVisual expected,
+        int? ammo = null)
+    {
+        using var host = Peer(1);
+        using var guest = Peer(3);
+        var relay = Receive(host, $"ATK|2|{payload}", 2)!;
+        Receive(guest, relay);
+        foreach (var peer in new[] { host, guest })
+        {
+            Assert.True(peer.TryConsumeRemoteAttacks(out var attacks));
+            var attack = Assert.Single(attacks);
+            Assert.Equal(2, attack.Id);
+            Assert.Equal(expected, attack.Shot);
+            Assert.Equal(ammo, attack.Ammo);
+            NetNode.ReleaseConsumedList(attacks);
+        }
+    }
+
     [Fact]
     public void SwitchingHandsDoesNotReplayThePreviousSwingWithTheNewWeapon()
     {

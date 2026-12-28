@@ -147,6 +147,7 @@ public partial class InteractionSync :
         Hook_Portal.close += Hook_Portal_close;
         Hook_BreakableGround.onDie += Hook_BreakableGround_onDie;
         InstallSecretHooks();
+        LegendaryAltars.Install();
         Hook_SwitchBossRune.canBeActivated += Hook_SwitchBossRune_canBeActivated;
         Hook_SwitchBossRune.close += Hook_SwitchBossRune_close;
         Hook_SwitchBossRune.updateCells += Hook_SwitchBossRune_updateCells;
@@ -223,6 +224,7 @@ public partial class InteractionSync :
             return;
 
         GameDataSync.PumpBossRuneHudRefresh();
+        LegendaryAltars.Tick(net);
 
         EnsureInteractionRuntimeLevel(WorldSync.me?._level);
         ApplyWaitingFixtures(WorldSync.me?._level);

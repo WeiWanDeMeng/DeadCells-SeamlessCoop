@@ -41,6 +41,31 @@ internal static class DownedAnchor
         where T : struct, IMobTerrain =>
         MobPlacement.Surface(terrain, new MobFoot(cx, cy, .5, 1), out floor);
 
+    // Dracula's platforms can move or break while a player is spectating.
+    // Prefer the same spot, then the nearest safe platform. Use a platform
+    // already marked for destruction only if there is no other footing.
+    internal struct BeastLanding(double x)
+    {
+        internal MobFoot? Floor { get; private set; }
+        private bool _targeted;
+
+        internal void Consider<T>(T terrain, int left, int right, int row, bool targeted)
+            where T : struct, IMobTerrain
+        {
+            if (!double.IsFinite(x) || left < 0 || right <= left || row <= 0) return;
+            double cell = x / MobFoot.Cell;
+            if (cell < left || cell >= right)
+                cell = Math.Clamp(cell, left + .5, right - .5);
+            int cx = (int)cell;
+            if (!TryFallReturn(terrain, cx, row - 1, out var foot)) return;
+            foot = foot with { Xr = cell - cx };
+            if (Floor is { } best && (targeted != _targeted ? targeted :
+                    Math.Abs(best.X - x) <= Math.Abs(foot.X - x))) return;
+            Floor = foot;
+            _targeted = targeted;
+        }
+    }
+
     // A journal has no velocity. Keep short jumps in their own column,
     // but a long drop or a fatal fall needs a real previous foothold.
     internal static bool UsePreviousPlatform<T>(T terrain, double x, double y, bool falling,

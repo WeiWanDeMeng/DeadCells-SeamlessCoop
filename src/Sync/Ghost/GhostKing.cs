@@ -37,9 +37,20 @@ namespace SeamlessCoop.Ghost.GhostBase
         private long _lastRemoteDiveStartTicks;
         private long _lastRemoteDiveLandTicks;
         private bool _networkTransitionRetired;
+        private int _beastFallRow;
+        internal bool InBeastFall { get; private set; }
         private long _portalHiddenSince;
         internal BodyPosePlayback BodyPlayback;
         internal RemoteHomunculus? Homunculus;
+        internal Dictionary<int, RemotePet>? Pets;
+
+        internal void ClearPets()
+        {
+            if (Pets == null) return;
+            foreach (var pet in Pets.Values)
+                try { pet.Remove(); } catch { }
+            Pets = null;
+        }
 
         internal void ClearHomunculus()
         {
@@ -1100,6 +1111,7 @@ namespace SeamlessCoop.Ghost.GhostBase
         internal void PrepareForNetworkTransition()
         {
             _networkTransitionRetired = true;
+            ClearPets();
             WorldSync.ReleaseTemporaryCameraTarget(this);
             ClearHomunculus();
             // A suspended floor does not run the normal entity GC. Remove
@@ -1260,6 +1272,79 @@ namespace SeamlessCoop.Ghost.GhostBase
         public override void onActivate(Hero by, bool longPress)
         {
             base.onActivate(by, longPress);
+        }
+
+        // The owner's Hero falls past the bottom of the map before returning
+        // to a platform. KingSkin inherits Entity.onLeaveMap, which destroys
+        // the replica while the beast and its summons can still target it.
+        internal bool TrackBeastFall()
+        {
+            if (_networkTransitionRetired || destroyed || cy <= 0 ||
+                _level?.boss is not dc.en.mob.boss.DookuBeast beast ||
+                !WorldSync.SameRuntimeObject(_level, WorldSync.me?._level) ||
+                System.Array.IndexOf(WorldSync.clients, this) < 0) return false;
+
+            if (beast.ready && !InBeastFall && (_beastFallRow <= 0 || cy >= _beastFallRow))
+            {
+                InBeastFall = true;
+                if (_targetable) GhostHero.SetCombatTarget(this, false);
+            }
+            return true;
+        }
+
+        public override void onLeaveMap()
+        {
+            if (_level?.map is { } map && cy >= map.hei && TrackBeastFall()) return;
+            base.onLeaveMap();
+        }
+
+        // Entity.onStep checks bit 12. A late position can skip both rows
+        // entirely. Locate the strip below the decks, not the one crossed
+        // during the transformation. Cache only the row on this replica.
+        private static int FindBeastFallRow(Level level, ArrayObj platforms)
+        {
+            if (level.map is not { fastSpots: { } spots } map) return 0;
+            for (int i = 0; i < platforms.length; i++)
+            {
+                if (platforms.getDyn(i) is not dc.en.inter.DookuBreakableFloor
+                    { destroyed: false, enabled: true } deck) continue;
+                int x = (deck.get_leftX() + deck.get_rightX()) / 2;
+                if ((uint)x >= map.wid) continue;
+                for (int y = deck.get_floorY() + 1; y < map.hei; y++)
+                {
+                    int index = y * map.wid + x;
+                    if ((uint)index >= spots.length) break;
+                    if (spots.getDyn(index) is dc.level.SpotFlags flags && (flags.low & (1 << 12)) != 0)
+                        return y;
+                }
+            }
+            return -1;
+        }
+
+        internal void UpdateBeastFall(bool downed)
+        {
+            if (destroyed || _networkTransitionRetired || cy < 0 ||
+                _level?.boss is not dc.en.mob.boss.DookuBeast
+                    { destroyed: false, ready: true, floatingPlatforms: { } platforms }) return;
+            if (_beastFallRow == 0) _beastFallRow = FindBeastFallRow(_level, platforms);
+            if (_beastFallRow > 0 && cy >= _beastFallRow)
+            {
+                if (!InBeastFall) TrackBeastFall();
+                return;
+            }
+            if (!InBeastFall) return;
+
+            // Interpolation can briefly put a falling player back above the
+            // trigger. Reacquire only once the player reaches deck height.
+            for (int i = 0; i < platforms.length; i++)
+            {
+                if (platforms.getDyn(i) is not dc.en.inter.DookuBreakableFloor
+                    { destroyed: false, enabled: true } deck || cy > deck.get_floorY()) continue;
+                InBeastFall = false;
+                if (!downed && Homunculus is not { Attached: false })
+                    GhostHero.SetCombatTarget(this, true);
+                return;
+            }
         }
 
         public override void fixedUpdate()

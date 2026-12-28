@@ -17,6 +17,8 @@ public sealed partial class NetNode
         public readonly bool HasRoom;
         public readonly int RidingShaft;
         internal SeamlessCoop.PortableCore.HomunculusPose? Homunculus { get; init; }
+        internal SeamlessCoop.Ghost.GhostBase.PetPose[]? Pets { get; init; }
+        internal long PetSequence { get; init; }
         public readonly long PositionSequence;
         public readonly string? Anim;
         public readonly int? AnimQueue;
@@ -89,6 +91,16 @@ public sealed partial class NetNode
         }
     }
 
+    // Only trajectory modifiers required by a detached weapon replay.
+    [Flags]
+    public enum ShotVisual : byte
+    {
+        None = 0,
+        Pierce = 1,
+        SuperPierce = 2,
+        DoubleStars = 4
+    }
+
     public readonly struct RemoteAttack
     {
         public readonly int Id;
@@ -97,6 +109,7 @@ public sealed partial class NetNode
         public readonly int PermanentId;
         public readonly int? Ammo;
         public readonly RemoteAttackAction Action;
+        internal ShotVisual Shot { get; init; }
 
         internal bool IsWeapon => Slot is 0 or 1 && PermanentId >= -1 &&
                                   Kind is { Length: <= 160 } && !string.IsNullOrWhiteSpace(Kind);

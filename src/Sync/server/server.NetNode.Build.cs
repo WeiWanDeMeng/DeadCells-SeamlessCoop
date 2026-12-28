@@ -44,17 +44,23 @@ public sealed partial class NetNode
         return $"{tag}|{id}|{kind}|{slot}|{permanentId}\n";
     }
 
-    private static string BuildAttackLine(int id, string kind, int slot, int permanentId, int? ammo, RemoteAttackAction action)
+    private static ShotVisual ValidShot(string kind, int slot, RemoteAttackAction action, ShotVisual shot)
     {
-        var actionToken = AttackActionToToken(action);
-        if (ammo.HasValue)
-            return $"ATK|{id}|{kind}|{slot}|{permanentId}|{ammo.Value}|{actionToken}\n";
-        return $"ATK|{id}|{kind}|{slot}|{permanentId}|{actionToken}\n";
+        if (slot is not (0 or 1) || action != RemoteAttackAction.Attack || (byte)shot > 7)
+            return ShotVisual.None;
+        return kind == "Starfury" ? shot : shot & ~ShotVisual.DoubleStars;
     }
 
-    private static string AttackActionToToken(RemoteAttackAction action)
+    private static string BuildAttackLine(int id, string kind, int slot, int permanentId, int? ammo,
+        RemoteAttackAction action, ShotVisual shot)
     {
-        return action == RemoteAttackAction.Interrupt ? "INT" : "ATK";
+        var idPart = id > 0 ? $"{id}|" : string.Empty;
+        var actionToken = action == RemoteAttackAction.Interrupt ? "INT" : "ATK";
+        shot = ValidShot(kind, slot, action, shot);
+        if (shot != ShotVisual.None) actionToken += $"|{(byte)shot}";
+        if (ammo.HasValue)
+            return $"ATK|{idPart}{kind}|{slot}|{permanentId}|{ammo.Value}|{actionToken}\n";
+        return $"ATK|{idPart}{kind}|{slot}|{permanentId}|{actionToken}\n";
     }
 
     private static string BuildHpLine(int id, int life, int maxLife, int lif, int bonusLife, int recover)

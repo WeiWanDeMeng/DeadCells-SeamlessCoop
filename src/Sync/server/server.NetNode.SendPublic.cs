@@ -742,7 +742,8 @@ public sealed partial class NetNode
             SendRaw($"INV|{idPart}{safe}|{slot}|{permanentId}");
     }
 
-    public void SendAttack(string kind, int slot, int permanentId, int? ammo = null, RemoteAttackAction action = RemoteAttackAction.Attack)
+    public void SendAttack(string kind, int slot, int permanentId, int? ammo = null,
+        RemoteAttackAction action = RemoteAttackAction.Attack, ShotVisual shot = ShotVisual.None)
     {
         if (!HasAnyConnection())
         {
@@ -752,12 +753,7 @@ public sealed partial class NetNode
         var safe = (kind ?? string.Empty).Replace("|", "/").Replace("\r", string.Empty).Replace("\n", string.Empty);
         if (safe.Length == 0) return;
 
-        var idPart = ID > 0 ? $"{ID}|" : string.Empty;
-        var actionToken = AttackActionToToken(action);
-        if (ammo.HasValue)
-            SendRaw($"ATK|{idPart}{safe}|{slot}|{permanentId}|{ammo.Value}|{actionToken}");
-        else
-            SendRaw($"ATK|{idPart}{safe}|{slot}|{permanentId}|{actionToken}");
+        SendRaw(BuildAttackLine(ID, safe, slot, permanentId, ammo, action, shot));
     }
 
     public void SendHeroSkin(string skin)

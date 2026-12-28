@@ -10,6 +10,19 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 
 internal static class ProjectileContact
 {
+    internal enum VisualStep { Continue, End, Pierce, Bounce }
+
+    // A star can only hit its one designated target. Other projectiles may
+    // pass through scenery or have more pierces. The glaive spends its last
+    // charge on contact, whereas a normal arrow gets one more flight.
+    internal static VisualStep AfterContact(int remaining, bool passThrough, bool star, bool glaive)
+    {
+        if (star) return VisualStep.End;
+        if (passThrough) return VisualStep.Continue;
+        if (remaining <= 0 || glaive && remaining == 1) return VisualStep.End;
+        return glaive ? VisualStep.Bounce : VisualStep.Pierce;
+    }
+
     // Vanilla launches the hook 25 px ahead of the shooter. Allow two
     // cells for that muzzle offset, contact radius and interpolation.
     internal static bool WithinHookReach(double dx, double dy, double range)
@@ -259,7 +272,16 @@ public partial class MobsSynchronization
                 try { orig(bullet, victim); }
                 finally { _ballImpact = previous; }
             }
-            else orig(bullet, victim);
+            else
+            {
+                orig(bullet, victim);
+                // The shooter's native star can also survive a successful hit
+                // when it pierces or the target allows shots through. It cannot
+                // acquire another target or hit this one twice.
+                if (bullet is dc.en.bu.ShootingStar { destroyed: false } star &&
+                    WorldSync.SameRuntimeObject(star.target, victim))
+                    star.destroy();
+            }
             return;
         }
 
@@ -279,7 +301,40 @@ public partial class MobsSynchronization
             return;
         }
 
-        KingWeaponSupport.WithKingContext(owner, shooter, () => orig(bullet, victim));
+        KingWeaponSupport.WithKingContext(owner, shooter, () =>
+        {
+            var attack = bullet.atk;
+            int remaining = bullet.pierceCount;
+            orig(bullet, victim);
+
+            // MarkSkippedImpact correctly makes the replay a miss for damage,
+            // perks and kill credit. Bullet.onTouchValidTarget then also skips
+            // its lifetime branch. Restore just that branch for this contact,
+            // leaving the attack a miss even inside projectile callbacks.
+            if (victim is not Mob || bullet.destroyed || bullet.pierceCount != remaining ||
+                attack?.hitResult is not dc.HitResult.Miss ||
+                !WorldSync.SameRuntimeObject(bullet.atk, attack) ||
+                !WorldSync.SameRuntimeObject(attack.lastHitTarget, victim)) return;
+
+            var glaive = bullet as dc.en.bu.LaserGlaiveBullet;
+            var step = ProjectileContact.AfterContact(remaining, victim.dontStopBullets,
+                bullet is dc.en.bu.ShootingStar, glaive != null);
+            if (step == ProjectileContact.VisualStep.Continue) return;
+            if (glaive != null)
+                level.fx.playWeaponFx(victim, "fxAtkALaserGlaive_hit".AsHaxeString(), Ref<double>.Null, null, null, null);
+            if (step == ProjectileContact.VisualStep.End)
+            {
+                bullet.destroy();
+                return;
+            }
+            bullet.pierceCount = remaining - 1;
+            bullet.onPierce();
+            if (step != ProjectileContact.VisualStep.Bounce || glaive == null || glaive.destroyed) return;
+            glaive.hitEntities.remove(victim);
+            glaive.hitEntities.push(victim);
+            glaive.bounce();
+            if (!glaive.destroyed) glaive.ignoreWalls = true;
+        });
     }
 
     private static bool IsCosmeticStrike(AttackData hit) =>

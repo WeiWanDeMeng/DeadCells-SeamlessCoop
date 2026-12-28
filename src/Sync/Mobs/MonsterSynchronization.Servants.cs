@@ -8,7 +8,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 
 public partial class MobsSynchronization
 {
-    private static dc.GameCinematic? _servantTransition;
+    private sealed record ServantScene(dc.GameCinematic Cine, AmazonBase Actor, ServantStep Step)
+    {
+        internal readonly ServantDeathWait Wait = new();
+    }
+
+    private static ServantScene? _servantTransition;
     [ThreadStatic] private static dc.level.Marker? _servantRetreat;
     [ThreadStatic] private static (AmazonBase? Actor, bool AfterAi) _servantUpdate;
 
@@ -18,7 +23,59 @@ public partial class MobsSynchronization
         cine is dc.cine.EnterLighthouse or dc.cine.IntroduceAmazonTactic or dc.cine.IntroduceAmazonBrutal
             or dc.cine.StartAmazonSurvivalBossFight or dc.cine.StartAmazonTacticBossFight
             or dc.cine.StartAmazonBrutalBossFight ||
-        _servantTransition != null && WorldSync.SameRuntimeObject(_servantTransition, cine);
+        _servantTransition is { } scene && WorldSync.SameRuntimeObject(scene.Cine, cine);
+
+    private static void RememberServantScene(dc.GameCinematic cine, AmazonBase sister, ServantStep step)
+    {
+        _servantTransition = new(cine, sister, step);
+        if (step == ServantStep.Final && !sister.destroyed) PlayingOutros.Add(sister);
+    }
+
+    // Only the last sister's script waits for the death sprite's onEnd.
+    // A stopped/replaced animation leaves that callback unreachable. The
+    // native queue still owns kill(), rewards, dialogue and opening the exit.
+    internal static void TickServantDeath(dc.GameCinematic cine)
+    {
+        if (_servantTransition is not { Step: ServantStep.Final } scene ||
+            !WorldSync.SameRuntimeObject(scene.Cine, cine) || cine.destroyed ||
+            Game.Class.ME is not { paused: false } game || !WorldSync.SameRuntimeObject(game.curCine, cine) ||
+            WorldSync.PartyDefeatActive || WorldSync.IsMainLevelTransitionActive ||
+            scene.Actor is not { destroyed: false, onDieDone: false, playingDeathAnim: true, life: 1 } sister ||
+            !WorldSync.SameRuntimeObject(game.curLevel, sister._level) ||
+            sister._level?.map?.id?.ToString() != "Lighthouse" ||
+            cine.cm?.curQueue is not { length: > 0 } queue) return;
+
+        var head = queue.getDyn(0);
+        var step = head as Hashlink.Virtuals.virtual_f_s_t_ ??
+            (head as HaxeDynObj)?.ToVirtual<Hashlink.Virtuals.virtual_f_s_t_>();
+        if (step?.s?.ToString() != ServantDeathWait.Signal) return;
+
+        // sendToGround normally restores both. A pending dive or wall
+        // action can leave zero gravity even with physics enabled.
+        if (!sister.hasGravity || sister.gravity <= 0 || sister.baseWeight <= 0)
+        {
+            sister.enableAllPhysics(Ref<bool>.Null);
+            if (sister.gravity <= 0) sister.gravity = 0.065; // native landing gravity
+        }
+
+        var sprite = sister.spr;
+        int frame = sprite is { destroyed: false } && sprite.groupName?.ToString() == "death"
+            ? sprite.frame : -1;
+        var action = scene.Wait.Observe(cine.framesToSec(cine.ftime), frame);
+        if (action == ServantDeathWait.Action.Repair && sprite is { destroyed: false } &&
+            sprite.get_anim() is { destroyed: false } anim)
+        {
+            anim.unsuspend();
+            if (frame >= 0) anim.resumeCurrentAnim();
+            else anim.play("death".AsHaxeString(), null, null).stopOnLastFrame(Ref<bool>.Null);
+        }
+        else if (action == ServantDeathWait.Action.Release)
+        {
+            cine.cm.signal(ServantDeathWait.Signal.AsHaxeString());
+            WorldSync.Instance?.Logger.Information("[Outro] Recovered interrupted death animation for {Kind}",
+                sister.GetType().Name);
+        }
+    }
 
     private static bool ServantSceneActive()
     {
@@ -252,8 +309,7 @@ public partial class MobsSynchronization
             scene is { destroyed: false } && !WorldSync.SameRuntimeObject(previous, scene),
             second && !sister.destroyed && !sister.inSecondBossFight && sister.life == 1);
         if (step == ServantStep.None) return prevented;
-        if (step != ServantStep.Weaken) _servantTransition = scene;
-        if (step == ServantStep.Final && !sister.destroyed) PlayingOutros.Add(sister);
+        if (step != ServantStep.Weaken) RememberServantScene(scene!, sister, step);
         string kind = ServantStage.Encode(sister.GetType().Name, step);
         net.SendStory(level, generation, id, kind, 0);
         if (!sister.destroyed) ForceEnemyState(sister);
@@ -317,8 +373,7 @@ public partial class MobsSynchronization
             RunWithAuthoritativeClientMobDie(sister, () => sister.tryToPreventDeath(attack, previous));
             if (game.curCine is { destroyed: false } scene && !WorldSync.SameRuntimeObject(previousCine, scene))
             {
-                _servantTransition = scene;
-                if (step == ServantStep.Final && !sister.destroyed) PlayingOutros.Add(sister);
+                RememberServantScene(scene, sister, step);
             }
             else if (step != ServantStep.Weaken || sister.inSecondBossFight) return false;
             BegunOutros.Add((index, kind));

@@ -83,6 +83,10 @@ internal static class VisitRunes
         };
         Hook_Hero.breakBreakableGround += (orig, hero, x, y) =>
         {
+            // Replayed weapon strikes borrow this machine's Hero and rune
+            // progress. Only the attacker may break the floor. InteractionSync
+            // already shares a successful BreakableGround.onDie with the party.
+            if (Ghost.KingWeaponSupport.IsInKingContext) return;
             using var use = RuneCheck.Movement();
             orig(hero, x, y);
         };

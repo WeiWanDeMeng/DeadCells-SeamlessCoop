@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using dc.tool;
 using dc.tool.weap;
+using ModCore.Utilities;
 using SeamlessCoop.Ghost;
 
 namespace SeamlessCoop;
@@ -26,7 +27,15 @@ public partial class WorldSync
            !SameRuntimeObject(hero.inventory?.getEquippedWeaponOn(swing.Slot), swing.Item))
             return;
         if(_lastAnimSent == "idle" && hero.spr?.groupName?.ToString() == "idle") return;
-        net.SendAttack(swing.Kind, swing.Slot, swing.PermanentId, swing.Ammo);
+        var shot = NetNode.ShotVisual.None;
+        if(swing.Item.affixes is { length: > 0 })
+        {
+            if(swing.Item.hasAffix("Pierce".AsHaxeString())) shot |= NetNode.ShotVisual.Pierce;
+            if(swing.Item.hasAffix("SuperPierce".AsHaxeString())) shot |= NetNode.ShotVisual.SuperPierce;
+            if(swing.Kind == "Starfury" && swing.Item.hasAffix("DoubleBullets".AsHaxeString()))
+                shot |= NetNode.ShotVisual.DoubleStars;
+        }
+        net.SendAttack(swing.Kind, swing.Slot, swing.PermanentId, swing.Ammo, shot: shot);
     }
 
     internal InventItem NotifyInventoryAddFromKingWeaponHooks(Hook_Inventory.orig_add orig, Inventory self, InventItem i)

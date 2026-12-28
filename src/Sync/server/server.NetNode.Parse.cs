@@ -92,10 +92,12 @@ public sealed partial class NetNode
         out int slot,
         out int permanentId,
         out int? ammo,
-        out RemoteAttackAction action)
+        out RemoteAttackAction action,
+        out ShotVisual shot)
     {
         ParseWeaponPayload(payload, out parsedId, out kind, out slot, out permanentId, out ammo);
         action = RemoteAttackAction.Attack;
+        shot = ShotVisual.None;
 
         var parts = payload.Split('|');
         var startIndex = 0;
@@ -116,7 +118,12 @@ public sealed partial class NetNode
         }
 
         if (actionIndex >= 0 && parts.Length > actionIndex)
+        {
             action = ParseAttackActionToken(parts[actionIndex]);
+            if (parts.Length == actionIndex + 2 && parts[actionIndex] == "ATK" &&
+                parts[actionIndex + 1] is [>= '1' and <= '7'] flag)
+                shot = ValidShot(kind, slot, action, (ShotVisual)(flag[0] - '0'));
+        }
     }
 
     private static RemoteAttackAction ParseAttackActionToken(string? rawAction)

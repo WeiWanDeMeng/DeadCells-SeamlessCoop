@@ -115,6 +115,9 @@ namespace SeamlessCoop.Ghost
                 return;
             }
 
+            if(pendingAttacks > 0 && !WorldSync.SameRuntimeObject(inventory, hero.inventory))
+                ApplyShotVisuals(item, strike.Shot);
+
             if(NeedsWeaponRebuild(item))
             {
                 var rebuildStart = RuntimeHitchWatch.Start();
@@ -170,6 +173,32 @@ namespace SeamlessCoop.Ghost
             // Include cooldown callbacks and the entire override
             // in the same borrowed Hero frame. Inner hooks reuse this frame.
             KingWeaponSupport.WithKingContext(activeWeapon, () => Advance(activeWeapon, hitchStart, perfEnabled));
+        }
+
+        // The detached inventory starts with bare weapon replicas. Native shots
+        // read their trajectory from this item, including delayed bow releases.
+        // Never call addAffix: it also adjusts ammo and paired equipment.
+        private static void ApplyShotVisuals(InventItem item, NetNode.ShotVisual shot)
+        {
+            var affixes = item.affixes;
+            if(affixes.length == 0 && shot == NetNode.ShotVisual.None) return;
+            for(int i = affixes.length - 1; i >= 0; --i)
+            {
+                var entry = affixes.getDyn(i);
+                var flag = entry?.ToString() switch
+                {
+                    "Pierce" => NetNode.ShotVisual.Pierce,
+                    "SuperPierce" => NetNode.ShotVisual.SuperPierce,
+                    "DoubleBullets" => NetNode.ShotVisual.DoubleStars,
+                    _ => NetNode.ShotVisual.None
+                };
+                if(flag == NetNode.ShotVisual.None) continue;
+                if((shot & flag) == 0) affixes.remove(entry);
+                shot &= ~flag;
+            }
+            if((shot & NetNode.ShotVisual.Pierce) != 0) affixes.push("Pierce".AsHaxeString());
+            if((shot & NetNode.ShotVisual.SuperPierce) != 0) affixes.push("SuperPierce".AsHaxeString());
+            if((shot & NetNode.ShotVisual.DoubleStars) != 0) affixes.push("DoubleBullets".AsHaxeString());
         }
 
         private void Advance(Weapon activeWeapon, long hitchStart, bool perfEnabled)

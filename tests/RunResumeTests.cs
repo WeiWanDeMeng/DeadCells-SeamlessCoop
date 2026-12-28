@@ -443,6 +443,22 @@ public sealed class RunResumeTests : IDisposable
     }
 
     [Fact]
+    public async Task LegendaryAltarClaimSurvivesARejoinWithoutAnOriginalAltarUid()
+    {
+        var basis = Make(100);
+        RunFiles.Write(FileName, basis);
+        var check = Request(basis.Image.Point, true);
+        var hero = new RunCharacter(42, 3, 24, 48, false, 100, 100, 0, 0, 200, 0, 0, 0, 1, 12, [1], [])
+            { LegendaryAltarClaimed = true };
+        Assert.True(await RunFiles.WriteRecent(FileName, new(202, 101, 1, _stamp, _world, 135, hero)));
+        var rejoined = RunFiles.ForReturn(FileName, 202, 1, check)!.Image.Character!;
+        Assert.True(rejoined.LegendaryAltarClaimed);
+        Assert.Empty(rejoined.Consumed);
+        Assert.Null(RunFiles.ForReturn(FileName, 303, 1, check));
+        Assert.Null(RunFiles.ForReturn(FileName, 202, 1, check with { Incarnation = Guid.NewGuid() })!.Image.Character);
+    }
+
+    [Fact]
     public void PickingUpALocalKeyReplacesTheFloorCopyInTheSameJournalEntry()
     {
         var basis = Make(100);

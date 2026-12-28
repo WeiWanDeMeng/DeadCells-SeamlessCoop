@@ -40,6 +40,11 @@ internal static class ProgressRules
         "LadderKey", "TeleportKey", "BreakableGroundKey", "WallJumpKey", "HomKey", "ExploKey"
     ];
 
+    // These two Meta items belong to the temporary Richter inventory.
+    // They are not permanent traversal runes or rewards for finishing the visit.
+    internal static bool RichterArtifact(ReadOnlySpan<char> id) =>
+        id is "RichterDashKey" or "RichterUppercutKey";
+
     public static bool Shared(string key, int stage) =>
         // The Giant's fifth cell is a personal drop. The other four stay shareable.
         Valid(key, stage) && key[0] is not ('c' or 'w') &&
@@ -58,6 +63,7 @@ internal static class ProgressRules
             'w' when key == "w:runs" => stage < int.MaxValue,
             'w' => key is "w:clears" or "w:streak" || PersonalKeys.Valid(key, stage),
             'f' => stage == 1 && key is "f:win" or "f:met" or "f:left",
+            'p' when RichterArtifact(key.AsSpan(2)) => false,
             'p' or 'b' or 'i' or 'c' => stage <= (key[0] switch { 'i' => 2, 'c' => 65535, _ => 1 }) &&
                 key.AsSpan(2).IndexOfAnyExcept("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-.") < 0,
             _ => false
@@ -86,8 +92,13 @@ internal sealed class Unlocks : Dictionary<string, int>
         {
             var i = field.IndexOf('=');
             if (i < 3 || i > 100 || set.Count >= (localFile ? 8192 : 2048) || (localFile && field[0] is 'b' or 'v') ||
-                !int.TryParse(field.AsSpan(i + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var stage) ||
-                (!localFile && !ProgressRules.Shared(field[..i], stage)) || !set.Raise(field[..i], stage)) return null;
+                !int.TryParse(field.AsSpan(i + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var stage)) return null;
+            // Older journals may contain either temporary key. Keep the other
+            // entries from the same verified generation, including investments.
+            if (localFile && field[0] == 'p' && field[1] == ':' && stage == 1 &&
+                ProgressRules.RichterArtifact(field.AsSpan(2, i - 2)))
+                continue;
+            if ((!localFile && !ProgressRules.Shared(field[..i], stage)) || !set.Raise(field[..i], stage)) return null;
         }
         return set;
     }

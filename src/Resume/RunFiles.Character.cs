@@ -72,6 +72,7 @@ internal sealed record RunCharacter(int Map, int Room, double X, double Y, bool 
     // Never replay an interaction just to reconstruct its appearance.
     // The local prize may be in the inventory, sold, traded or still on the floor.
     public int[] Consumed { get; init; } = [];
+    public bool LegendaryAltarClaimed { get; init; }
     public RewardGate[] Gates { get; init; } = [];
     public CellPayout[] Payouts { get; init; } = [];
     public Market? Shops { get; init; }

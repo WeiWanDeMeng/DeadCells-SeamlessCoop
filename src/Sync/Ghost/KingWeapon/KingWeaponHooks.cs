@@ -111,6 +111,11 @@ internal static class KingWeaponHooks
         {
             if (!IsBorrowedHero(hero)) orig(hero, amount, silent);
         };
+        Hook_Entity.onFatalFallStart += (orig, actor, delay) =>
+        {
+            // A remote Dracula fall is already being handled by its owner's Hero.
+            if (actor is not GhostBase.GhostKing ghost || !ghost.TrackBeastFall()) orig(actor, delay);
+        };
         Hook_Hero.onFatalFallStart += (orig, hero, delay) =>
         {
             // The rising fire can request a fall every few frames even for

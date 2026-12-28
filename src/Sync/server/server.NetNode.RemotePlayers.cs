@@ -17,6 +17,8 @@ public sealed partial class NetNode
         public bool HasRoom;
         public int RidingShaft;
         public SeamlessCoop.PortableCore.HomunculusPose? Homunculus;
+        public SeamlessCoop.Ghost.GhostBase.PetPose[]? Pets;
+        public long LastPetSequence, PetsUntil;
         public string? Anim;
         public int? AnimQueue;
         public bool? AnimG;

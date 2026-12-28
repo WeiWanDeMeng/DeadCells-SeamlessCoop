@@ -7,6 +7,7 @@ using dc.tool.mainSkills;
 using Hashlink.Virtuals;
 using HaxeProxy.Runtime;
 using ModCore.Utilities;
+using SeamlessCoop.Interaction;
 using MobSync = SeamlessCoop.Mobs.MobsSynchronization.MobsSynchronization;
 
 namespace SeamlessCoop;
@@ -150,10 +151,16 @@ internal static partial class RunResume
     {
         if (image.Character is not { } p || p.Map != image.Map ||
             p.Consumed.Length == 0 && p.Gates.Length == 0 && p.Payouts.Length == 0 &&
-            p.Loan is not { Broken: true }) return;
+            !p.LegendaryAltarClaimed && p.Loan is not { Broken: true }) return;
+        if (p.LegendaryAltarClaimed) LegendaryAltars.RememberClaim(game, image.Map);
         var used = p.Consumed.ToHashSet();
         foreach (var e in SavedActors(game))
         {
+            if (p.LegendaryAltarClaimed && e is LegendaryAltar legend)
+            {
+                legend.item = null!;
+                legend.locked = false;
+            }
             if (e is BankMoneyCheckDoor door && p.Loan is { Broken: true } loan && door.__uid == loan.Door)
                 door.broken = true;
             if (e is ChallengeZDoor gate && e is not CliffEnigmaZDoor &&
@@ -320,6 +327,7 @@ internal static partial class RunResume
             journal.Bytes, journal.Remaining)
         {
             Consumed = journal.Consumed, Gates = journal.Gates, Payouts = journal.Payouts, Loose = journal.Loose,
+            LegendaryAltarClaimed = LegendaryAltars.Claimed(g, a.Map),
             Shops = journal.Shops,
             Blueprints = journal.Blueprints, Prizes = journal.Prizes,
             Deferred = MobSync.DeferredDeaths(a.Map, a.Net.id),
@@ -395,6 +403,7 @@ internal static partial class RunResume
         fingerprint.Add(g.data.perkResetCount);
         fingerprint.Add(g.data.debt);
         fingerprint.Add(SpentQueenRescue(g));
+        fingerprint.Add(LegendaryAltars.Claimed(g, a.Map));
         fingerprint.Add(CollectorRecovery.Empowered(g));
         if (h.activeSkillsManager is dc.tool.hero.activeSkills.RichterActiveSkillsManager richter)
             fingerprint.Add(richter.hearts);
@@ -477,18 +486,20 @@ internal static partial class RunResume
             foreach (var plan in p.Blueprints) plans.push(plan.AsHaxeString());
         }
         h.onEquipedItemsChange(Ref<bool>.Null, Ref<bool>.Null, Ref<bool>.Null);
-        h.hudInitItems();
         game.data.cells = h.cells = p.Cells;
-        h.hudSetCells(p.Cells);
         game.data.money = p.Money;
         if (p.PerkResets is int resets) game.data.perkResetCount = resets;
         game.data.killCount = p.Kills;
         game.data.maxKillCount = p.MaxKills;
+        if (p.Flasks >= 0 && h.mainSkillsManager?.getMainSkill(Heal.Class) is Heal heal)
+            heal.set_healings(p.Flasks);
+        // The journal can be newer than the level save. HUD.initItems reads
+        // flasks, money and both kill counters, including no-hit door thresholds.
+        h.hudInitItems();
+        h.hudSetCells(p.Cells);
         RestoreCurse(game, p);
         if (p.Malaise is double value && value != game.data.heroInfection)
             h.setInfection(value, false);
-        if (p.Flasks >= 0 && h.mainSkillsManager?.getMainSkill(Heal.Class) is Heal heal)
-            heal.set_healings(p.Flasks);
         h.oldLife = h.life = Math.Clamp(p.Life, 1, Math.Max(1, h.maxLife));
         if (p.Hearts is int hearts && h.activeSkillsManager is dc.tool.hero.activeSkills.RichterActiveSkillsManager manager)
         {

@@ -16,7 +16,8 @@ public sealed partial class NetNode
     {
         // HP, animation transitions and visibility changes need reliable ordering.
         // A lost final update (especially leaving a mob's range) can persist indefinitely.
-        return IsPositionLine(line) || line.StartsWith("MOBMOVE|", StringComparison.OrdinalIgnoreCase);
+        return IsPositionLine(line) || line.StartsWith("MOBMOVE|", StringComparison.OrdinalIgnoreCase) ||
+               line.StartsWith("SCPET|", StringComparison.Ordinal);
     }
 
     private static bool IsPositionLine(string line)

@@ -11,6 +11,52 @@ public sealed class DownedAnchorTests
         public double FloorRatio(int x, int y) => Height;
     }
 
+    private readonly record struct BeastPlatforms(bool CenterBroken = false) : IMobTerrain
+    {
+        public int Flags(int x, int y) => y == 175 && (x is >= 36 and < 44 or >= 58 and < 66) ||
+            !CenterBroken && y == 178 && x is >= 46 and < 56 ? 35 : 0;
+        public double FloorRatio(int x, int y) => .9375;
+    }
+
+    [Fact]
+    public void BeastReviveKeepsHorizontalPositionAndUsesCurrentDeckHeight()
+    {
+        var landing = new DownedAnchor.BeastLanding(1185.85);
+        var grid = new BeastPlatforms();
+        landing.Consider(grid, 36, 44, 175, false);
+        landing.Consider(grid, 46, 56, 178, false);
+        landing.Consider(grid, 58, 66, 175, false);
+        var foot = Assert.IsType<MobFoot>(landing.Floor);
+        Assert.Equal(1185.85, foot.X, 6);
+        Assert.Equal(4270.5, foot.Y);
+    }
+
+    [Theory]
+    [InlineData(49.4, 43)]
+    [InlineData(57.4, 58)]
+    public void BeastReviveRejectsMissingCollisionAndChoosesClosestPlatform(double x, int expected)
+    {
+        var landing = new DownedAnchor.BeastLanding(x * MobFoot.Cell);
+        var grid = new BeastPlatforms(CenterBroken: true);
+        landing.Consider(grid, 46, 56, 178, false);
+        Assert.Null(landing.Floor);
+        landing.Consider(grid, 58, 66, 175, false);
+        landing.Consider(grid, 36, 44, 175, false);
+        Assert.Equal(expected, landing.Floor?.Cx);
+    }
+
+    [Fact]
+    public void BeastReviveUsesTargetedDeckOnlyWhenItIsTheLastOne()
+    {
+        var grid = new BeastPlatforms();
+        var landing = new DownedAnchor.BeastLanding(49 * MobFoot.Cell);
+        landing.Consider(grid, 46, 56, 178, true);
+        Assert.Equal(49, landing.Floor?.Cx);
+        landing.Consider(grid, 36, 44, 175, false);
+        landing.Consider(grid, 46, 56, 178, true);
+        Assert.Equal(43, landing.Floor?.Cx);
+    }
+
     [Theory]
     [InlineData(1200, 1)]
     [InlineData(1199.8, 1)]

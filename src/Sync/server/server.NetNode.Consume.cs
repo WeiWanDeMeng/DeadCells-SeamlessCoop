@@ -128,7 +128,12 @@ public sealed partial class NetNode
                     state.ConsecutiveAnims,
                     state.Username,
                     headAnim,
-                    hasHeadAnim) { Homunculus = state.Homunculus });
+                    hasHeadAnim)
+                {
+                    Homunculus = state.Homunculus,
+                    Pets = state.Pets != null && Environment.TickCount64 < state.PetsUntil ? state.Pets : null,
+                    PetSequence = state.LastPetSequence
+                });
             }
 
             return snapshot.Count > 0;
@@ -202,6 +207,7 @@ public sealed partial class NetNode
                 state.HasRoom = false;
                 state.RidingShaft = 0;
                 state.Homunculus = null;
+                state.Pets = null;
             }
         }
     }

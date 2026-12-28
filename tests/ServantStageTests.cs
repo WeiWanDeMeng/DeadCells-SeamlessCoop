@@ -5,6 +5,32 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public class ServantStageTests
 {
+    [Fact]
+    public void ALongOrPausedDefeatIsNotAStallWhileFramesAdvance()
+    {
+        var wait = new ServantDeathWait();
+        for (int i = 0; i < 80; ++i)
+        {
+            Assert.Equal(ServantDeathWait.Action.None, wait.Observe(i * .5, i));
+            Assert.Equal(ServantDeathWait.Action.None, wait.Observe(i * .5, i));
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]  // paused on a death frame
+    [InlineData(-1)] // another motion replaced the death animation
+    public void ReplayCanFinishBeforeReleasingOnlyTheLostDeathCallback(int stalled)
+    {
+        var wait = new ServantDeathWait();
+        Assert.Equal(ServantDeathWait.Action.None, wait.Observe(.5, 2));
+        Assert.Equal(ServantDeathWait.Action.None, wait.Observe(1.4, stalled));
+        Assert.Equal(ServantDeathWait.Action.Repair, wait.Observe(1.5, stalled));
+        for (int i = 0; i < 8; ++i)
+            Assert.Equal(ServantDeathWait.Action.None, wait.Observe(2 + i * .5, i));
+        Assert.Equal(ServantDeathWait.Action.Release, wait.Observe(6.5, 7));
+        Assert.Equal(ServantDeathWait.Action.None, wait.Observe(10, 7));
+    }
+
     [Theory]
     [InlineData(123, 106, 27, false)]
     [InlineData(98, 83, 27, false)]

@@ -5,6 +5,37 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 // for message coalescing before it reaches the game thread.
 internal enum ServantStep { None, First, Weaken, Second, Final }
 
+// Use elapsed cinematic time, so pause, slow motion and a spectator
+// waiting on the network cannot advance an otherwise healthy scene.
+internal sealed class ServantDeathWait
+{
+    internal const string Signal = "deathAnim";
+    internal enum Action { None, Repair, Release }
+    private double _lastProgress = -1;
+    private int _furthestFrame = -1;
+    private bool _repaired, _released;
+
+    internal Action Observe(double seconds, int deathFrame)
+    {
+        if (_released || !double.IsFinite(seconds)) return Action.None;
+        if (_lastProgress < 0 || deathFrame > _furthestFrame)
+        {
+            _lastProgress = seconds;
+            _furthestFrame = deathFrame;
+        }
+        if (seconds - _lastProgress < 1) return Action.None;
+        if (!_repaired)
+        {
+            _repaired = true;
+            _lastProgress = seconds;
+            _furthestFrame = -1;
+            return Action.Repair;
+        }
+        _released = true;
+        return Action.Release;
+    }
+}
+
 internal static class ServantStage
 {
     // The chase and arena share one level token. The two short introductions

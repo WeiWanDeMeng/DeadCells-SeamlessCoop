@@ -606,6 +606,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Hook_OldSkill.prepare += Hook_OldSkill_prepare;
             Hook_OldSkill.execute += Hook_OldSkill_execute;
             InstallCombatViewHooks();
+            InstallShrimpVisuals();
             dc.en.mob.Hook_HauntedArmor.awake += BeginArmorWake;
             dc.en.mob.Hook_Golem.setAttackTarget += SetGolemTarget;
             dc.en.mob.Hook_Golem.initSkills += InstallGolemPull;

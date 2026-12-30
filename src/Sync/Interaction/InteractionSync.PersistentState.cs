@@ -156,14 +156,26 @@ public partial class InteractionSync
     // has revealed its local portal. The native activation tests visible, not the light.
     internal static void ApplyRiftPortal(Portal portal, bool close)
     {
-        if (portal.destMap?.id?.ToString() == "Challenge" && portal._level.entities is { } actors)
+        if (portal.destroyed) return;
+        // A simultaneous local opening still owns the rune and will dispose it
+        // itself. The portal must still be visible for a committed transition.
+        if (portal.destMap?.id?.ToString() == "Challenge" &&
+            portal._level.game?.curCine is not dc.cine.SecretExitOpening && portal._level.entities is { } actors)
+        {
             for (int i = 0; i < actors.length; ++i)
                 if (actors.getDyn(i) is SecretLever { destroyed: false } lever &&
                     WorldSync.SameRuntimeObject(lever.portal, portal))
                 {
+                    // isUsed hides the rune but Interactive.canBeActivated still
+                    // gives it focus. Match the last step of SecretExitOpening
+                    // so the next press can reach the portal on this seat too.
+                    if (WorldSync.me is { destroyed: false } hero && WorldSync.SameRuntimeObject(hero.focused, lever))
+                        hero.clearFocus();
                     lever.isUsed = true;
                     lever.runeShake = 0;
+                    lever.destroy();
                 }
+        }
         if (close) portal.close();
         else if (!portal.visible || !portal.lightVisible) portal.show();
     }

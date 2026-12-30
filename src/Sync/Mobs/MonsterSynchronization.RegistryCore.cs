@@ -593,7 +593,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             _lastSpear = null;
             PendingPromotionLoot.Clear();
             s_hostSummons.Clear();
+            SoulSpots.Clear();
             s_earlyMobDeaths.Clear();
+            s_waitingWorldHealth.Clear();
             s_unboundSpawnPositions.Clear();
             s_initialSpawns = null;
             s_clientMobRooms.Clear();
@@ -1612,6 +1614,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     state.Type,
                     state.X,
                     state.Y,
+                    elite: false, // Only the reliable registry certifies a roaming elite.
                     reservedMobs,
                     out var unboundMob) &&
                 unboundMob != null)
@@ -1778,6 +1781,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (string.IsNullOrWhiteSpace(type))
                 return false;
             
+            // The old sewers have ordinary, independently killable tentacles.
+            // Only the boss tentacles have an arena-managed lifetime.
+            if (type.Equals("SewerTtcl", StringComparison.OrdinalIgnoreCase) ||
+                type.Equals("SewerTtcl|SewerTtcl", StringComparison.OrdinalIgnoreCase)) return false;
             var lowerType = type.ToLowerInvariant();
             return lowerType.Contains("tentacle") ||
                    lowerType.Contains("claw") ||

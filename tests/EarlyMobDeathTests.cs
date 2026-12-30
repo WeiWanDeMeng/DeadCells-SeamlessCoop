@@ -78,6 +78,31 @@ public partial class NetworkReplayTests
     }
 
     [Fact]
+    public void OrdinaryDeathAtTheSameSpawnDoesNotRewardAnExtraRoamingElite()
+    {
+        const string type = "Werewolf|Werewolf";
+        var tracker = new EarlyMobDeaths<object>();
+        var ordinary = new object();
+        var extraElite = new object();
+        tracker.Confirm(new(1, 4, 200, 24, 19, type),
+            [new(extraElite, 60, 24, InitialElite: true), new(ordinary, 60, 24)], 0);
+        Assert.True(tracker.Intercept(new(4, 19, type, 60, 24), true, 150));
+        var killed = new List<object>();
+        tracker.Resolve(19, 160, _ => false, (_, mob, _) => killed.Add(mob));
+        Assert.Same(ordinary, Assert.Single(killed));
+    }
+
+    [Fact]
+    public void EarlyMobDeathDoesNotKillAnUnboundKeyGuardianForAMissingOrdinaryEnemy()
+    {
+        var tracker = new EarlyMobDeaths<object>();
+        var guardian = new object();
+        tracker.Confirm(new(1, 4, 200, 24, 19, "Ninja"), [new(guardian, 60, 24, InitialElite: true)], 0);
+        Assert.True(tracker.Intercept(new(4, 19, "Ninja", 60, 24), true, 150));
+        tracker.Resolve(19, 160, _ => false, (_, _, _) => Assert.Fail("ordinary kill claimed the guardian"));
+    }
+
+    [Fact]
     public void EarlyMobDeathKeepsIdenticalTwinsUntilTheSurvivorBinds()
     {
         var tracker = new EarlyMobDeaths<object>();

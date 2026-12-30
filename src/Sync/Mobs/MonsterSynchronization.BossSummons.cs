@@ -74,13 +74,17 @@ public partial class MobsSynchronization
         };
         Hook_GardenerBoss.initMushroom += (orig, boss, x) =>
         {
-            // Ordinary mushrooms are arena mechanics. Only a Boss Rush Spiker
-            // is appended to mobs here, never the platform mushroom.
+            // A landing seed or a hoe can create a floor mushroom OR a
+            // Boss Rush Spiker. Let just one side choose between the two.
+            if (GetClientBossReplica(boss) != null) return;
             int start = boss.mobs?.length ?? 0;
+            int first = boss.mushes?.length ?? 0;
             orig(boss, x);
-            if (boss.mobs == null || boss.mobs.length <= start || boss.mobs.getDyn(start) is not Spiker child) return;
-            if (GetClientBossReplica(boss) != null && IgnoreLocalSpawn(child)) boss.mobs.remove(child);
-            else MarkHostSummon(child, boss);
+            if (boss.mobs?.length > start && boss.mobs.getDyn(start) is Spiker child)
+                MarkHostSummon(child, boss);
+            else if (WorldSession is { IsHost: true } && boss.mushes?.length > first &&
+                     boss.mushes.getDyn(first) is dc.en.mob.boss.gardener.Mushroom floor)
+                PublishFloorMushroom(boss, floor);
         };
         Hook_DookuBeast.createAlly += (orig, boss, x, y, kind, elite) =>
         {

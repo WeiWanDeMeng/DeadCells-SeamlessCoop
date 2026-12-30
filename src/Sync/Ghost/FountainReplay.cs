@@ -9,7 +9,7 @@ internal static class FountainReplay
     internal const string Loop = "refillLoop";
     internal const string End = "refillEnd";
 
-    internal static void Play(GhostKing ghost, string phase)
+    internal static void Play(GhostKing ghost, string phase, bool visualOnly = false)
     {
         var sprite = ghost.spr;
         var manager = sprite?._animManager;
@@ -19,7 +19,7 @@ internal static class FountainReplay
 
         // The ghost may still be looping idle or waiting for a weapon recovery.
         // As in HealFountain, replace the current action before queuing the loop.
-        ghost.kingWeaponsManager?.StopReplayingWeapon();
+        if (!visualOnly) ghost.kingWeaponsManager?.StopReplayingWeapon();
         var queued = false;
         if (phase == Start)
         {

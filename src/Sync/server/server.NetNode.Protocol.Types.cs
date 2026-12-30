@@ -16,6 +16,7 @@ public sealed partial class NetNode
         public readonly int? RoomId;
         public readonly bool HasRoom;
         public readonly int RidingShaft;
+        internal bool Downed { get; init; }
         internal SeamlessCoop.PortableCore.HomunculusPose? Homunculus { get; init; }
         internal SeamlessCoop.Ghost.GhostBase.PetPose[]? Pets { get; init; }
         internal long PetSequence { get; init; }
@@ -138,15 +139,17 @@ public sealed partial class NetNode
         public readonly int BonusLife;
         public readonly int Recover;
         public readonly string? Username;
+        public readonly bool Downed;
 
-        public RemoteHpSnapshot(int id, int life, int maxLife, int lif, int bonusLife, int recover, string? username)
+        public RemoteHpSnapshot(int id, int life, int maxLife, int lif, int bonusLife, int recover, string? username, bool downed = false)
         {
             Id = id;
-            Life = life;
+            Downed = downed;
+            Life = downed ? 0 : life;
             MaxLife = maxLife;
-            Lif = lif;
-            BonusLife = bonusLife;
-            Recover = recover;
+            Lif = downed ? 0 : lif;
+            BonusLife = downed ? 0 : bonusLife;
+            Recover = downed ? 0 : recover;
             Username = username;
         }
     }

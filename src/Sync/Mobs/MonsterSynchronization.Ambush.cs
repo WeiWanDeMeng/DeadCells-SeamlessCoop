@@ -79,6 +79,10 @@ public partial class MobsSynchronization
             return EnemyStage.WithAmbush(payload, lancer.sprYOffset > 0 ? "fd" : "fu");
         if (mob is HauntedArmor armor && (armor.awaken || WakingArmor.TryGetValue(armor, out _)))
             return EnemyStage.WithAmbush(payload, "aw");
+        // A necromancer raises an existing body without assigning a Hero
+        // revealer. Late observers need its current state, not the cast.
+        if (mob is BootlegBase)
+            return mob.hidden ? payload : EnemyStage.WithAmbush(payload, "up");
         if (!mob.hidden && mob.revealer != null)
             return EnemyStage.WithAmbush(payload, "rv");
         return mob is WormZombie or FlyZombie
@@ -89,6 +93,13 @@ public partial class MobsSynchronization
     private static void ApplyAmbush(Mob mob, string? payload)
     {
         if (string.IsNullOrEmpty(payload) || mob.destroyed) return;
+        if (mob is BootlegBase body)
+        {
+            // Native reveal also wakes the soul and clears the three dormant
+            // affects. Never re-bury a living actor on a delayed snapshot.
+            if (body.hidden && EnemyStage.HasAmbushTag(payload, "up")) body.reveal();
+            return;
+        }
         if (mob is Fugitive lancer)
         {
             bool clear = EnemyStage.HasAmbushTag(payload, "fu");

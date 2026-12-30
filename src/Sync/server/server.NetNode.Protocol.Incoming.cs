@@ -770,6 +770,7 @@ public sealed partial class NetNode
 
         if (TryQueueTowerFire(line, senderId)) return true;
         if (TryQueueLegendaryAltar(line, senderId)) return true;
+        if (TryQueueDevice(line, senderId, out forwardLine)) return true;
         if (TryQueueWorldSpawn(line, senderId)) return true;
         if (TryQueueHunt(line, senderId)) return true;
 
@@ -1230,6 +1231,10 @@ public sealed partial class NetNode
             {
                 lock (_sync)
                 {
+                    if (state.UserId == ID || _departedGuests.Contains(state.UserId)) return true;
+                    // The game may not tick the local hero during a scene. Publish
+                    // the plate immediately without consuming the rescue event.
+                    GetOrCreateRemoteLocked(state.UserId).Downed = state.IsDowned;
                     AddBoundedLocked(_pendingPlayerDownStates, state, PendingControlStateLimit);
                     _hasRemote = true;
                 }

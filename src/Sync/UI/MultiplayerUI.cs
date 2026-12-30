@@ -156,8 +156,10 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
         private void Hook_Hero_kinglifupdate(Hook_Hero.orig_updateLifeBar orig, Hero self)
         {
             orig(self);
-            KingLifeUpdate(self);
+            if (WorldSync.SameRuntimeObject(self, WorldSync.me)) KingLifeUpdate(self);
         }
+
+        internal static void RefreshDuringScene(Hero hero) => _instance?.KingLifeUpdate(hero);
 
         private dc.libs.Process process()
         {
@@ -219,13 +221,16 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
             }
 
 
-            // Repair a missed initial update or a rejected send even at full health.
+            // The native hero keeps positive life while waiting to be revived.
+            // Do not publish that placeholder, including in the late join cache.
             var now = Environment.TickCount64;
-            if (lastLife != self.life || lastMaxLife != self.maxLife || now >= _nextHpRefresh)
+            var downed = WorldSync.IsLocalPlayerDowned();
+            var life = downed ? 0 : self.life;
+            if (lastLife != life || lastMaxLife != self.maxLife || now >= _nextHpRefresh)
             {
-                net.SendHP(self.life, self.maxLife, self.life, self.bonusLife, self.radius);
+                net.SendHP(life, self.maxLife, life, downed ? 0 : self.bonusLife, downed ? 0 : self.radius);
                 _nextHpRefresh = now + 3000;
-                lastLife = self.life;
+                lastLife = life;
                 lastMaxLife = self.maxLife;
             }
 
@@ -260,7 +265,7 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
 
                     // Position/name packets can create a remote snapshot before the first HP packet arrives.
                     // Do not render a broken 0 / 0 party frame; wait for real HP data.
-                    if (remote.MaxLife <= 0)
+                    if (remote.MaxLife <= 0 && !remote.Downed)
                         continue;
 
                     var slot = _slots[slotIndex];
@@ -288,10 +293,7 @@ namespace SeamlessCoop.MultiplayerModUI.lifeUI
                     if (string.IsNullOrWhiteSpace(displayName))
                         displayName = "Guest";
                     UpdateSlotLabel(slot, displayName);
-                    if (WorldSync.IsRemotePlayerDowned(remote.Id))
-                        UpdateLifeBar(slot, 0, remote.MaxLife, 0, 0, 0, downed: true);
-                    else
-                        UpdateLifeBar(slot, remote.Life, remote.MaxLife, remote.Lif, remote.BonusLife, remote.Recover);
+                    UpdateLifeBar(slot, remote.Life, remote.MaxLife, remote.Lif, remote.BonusLife, remote.Recover, remote.Downed);
                     _slotActive[slotIndex] = true;
                 }
             }

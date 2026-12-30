@@ -17,6 +17,7 @@ public partial class MobsSynchronization
     private static readonly ConditionalWeakTable<Mob, WorldOrigin> s_worldOrigins = new();
     private static readonly ConditionalWeakTable<Level, Dictionary<WorldSpawn, WorldVisit<Mob>>> s_worldVisits = new();
     private static readonly ConditionalWeakTable<Level, HashSet<WorldVisit<Mob>>> s_worldDeaths = new();
+    private static readonly WorldSpawnHealth s_waitingWorldHealth = new();
     private static readonly ConditionalWeakTable<Mob, object> s_personalWorldSpawns = new();
     private sealed class AltarAnnouncement { public long NextSend; }
     private static readonly ConditionalWeakTable<Level, AltarAnnouncement> s_altarAnnouncements = new();
@@ -228,20 +229,12 @@ public partial class MobsSynchronization
 
     private static WorldSpawn DescriptorCell(Level level, dc.level.Mob descriptor)
     {
-        var cell = new WorldSpawn(descriptor.inStone ? WorldSpawnKind.Statue : WorldSpawnKind.Egg,
+        var key = (descriptor.HashlinkPointer, descriptor.__uid);
+        if (ReplicaSites.TryGetValue(level, out var sites) && sites.TryGetValue(key, out var assigned))
+            return assigned;
+        if (NativeSites.GetValue(level, IndexNativeSites).TryGetValue(key, out var native)) return native;
+        return new WorldSpawn(descriptor.inStone ? WorldSpawnKind.Statue : WorldSpawnKind.Egg,
             descriptor.cx, descriptor.cy);
-        // MobsGen.fillPlacementData can append several pack members at the
-        // same coordinates. Room.mobs order is stable after an egg has opened.
-        if (level.map?.getRoomAt(cell.X, cell.Y)?.mobs is not { } mobs) return cell;
-        int ordinal = 0;
-        for (int i = 0; i < mobs.length; i++)
-        {
-            if (mobs.getDyn(i) is not dc.level.Mob other || other.cx != cell.X || other.cy != cell.Y ||
-                other.inStone != descriptor.inStone || other.inEgg != descriptor.inEgg) continue;
-            if (WorldSync.SameRuntimeObject(descriptor, other)) return cell with { Ordinal = ordinal };
-            ordinal++;
-        }
-        return cell;
     }
 
     private static bool MatchesWorldDescriptor(Level level, WorldSpawn cell, dc.level.Mob descriptor) =>
@@ -257,6 +250,7 @@ public partial class MobsSynchronization
 
     private static void ConsumeWorldSpawns(NetNode net)
     {
+        if (!net.IsHost) ConsumeSpawnSites(net);
         UpdateStoryWatch(net);
         UpdateCastleEntrances(net);
         if (currentLevel is { } levelRoot)
@@ -394,9 +388,11 @@ public partial class MobsSynchronization
                         {
                             if (net.IsHost) net.SendWorldSpawn(pulse);
                         }
-                        // The native ATSwitch handler attaches instant statues
-                        // directly, without queuing a second release animation.
-                        else if (!descriptor.outOfStoneInstantly)
+                        // The main floor's ATSwitch attaches instant statues
+                        // itself. A side room only inherits the light in
+                        // onResume. Every remaining statue there, including
+                        // an "instant" one, wakes by proximity in fixedUpdate.
+                        else if (!descriptor.outOfStoneInstantly || level.isSubLevel)
                         {
                             if (!net.IsHost || (statue.canBeReleased && level.atManager?.isOpened == true &&
                                 WorldSync.SameRuntimeObject(level, hero._level)))
@@ -444,10 +440,30 @@ public partial class MobsSynchronization
         }
     }
 
+    internal static void InheritTempleSwitch(Level? level)
+    {
+        // A teammate may have pressed the last switch while we were in a
+        // branch. Only the visible branch needs the normal resume effects.
+        // Leave the main floor's cinematic and instant spawns to its manager.
+        if (level is not { isSubLevel: true, atManager: { isOpened: false } manager,
+                lDisp: dc.level.disp.AncientTemple } || WorldSession == null || !TempleUnlocked(level)) return;
+        manager.isOpened = true;
+        manager.onResume();
+    }
+
     private static bool TempleUnlocked(Level level)
     {
         if (level.atManager == null) return false;
         if (level.atManager.isOpened) return true;
+        // Match AncientTempleManager.onResume without resuming the host's
+        // suspended room or changing its colours, music or cinematic queue.
+        if (level.isSubLevel)
+        {
+            if (level.game?.subLevels is not { length: > 0 } layers ||
+                layers.getDyn(0) is not Level { isSubLevel: false, atManager: { } manager } main) return false;
+            if (manager.isOpened) return true;
+            level = main;
+        }
         // The manager sets isOpened in a cinematic callback. A suspended
         // layer can already have all its native switches latched.
         bool found = false;
@@ -514,8 +530,9 @@ public partial class MobsSynchronization
         altar.activateLight();
     }
 
-    private static string TagWorldSpawn(Mob mob, string type) =>
-        s_worldOrigins.TryGetValue(mob, out var origin) ? origin.Cell.Tag(type) : type;
+    private static string TagWorldSpawn(Mob mob, string type, HostSpawn? spawn) =>
+        s_worldOrigins.TryGetValue(mob, out var origin) ? origin.Cell.Tag(type) :
+        spawn is { RaisedFrom: > 0 } ? RaisedSpawn.Tag(spawn.RaisedFrom, type) : type;
 
     private static bool HandleWorldRegistrationLocked(ref NetNode.MobRegistryEntry entry, bool dead)
     {
@@ -527,6 +544,7 @@ public partial class MobsSynchronization
         if (!visit.Register(entry.NetId, deathOnly || dead)) return true;
         if (visit.DeathOnly)
         {
+            s_waitingWorldHealth.Take(entry.NetId);
             if (!visit.Started && cell.Kind == WorldSpawnKind.Egg)
                 MarkEggSpent(level, cell);
             visit.Started = true;
@@ -544,8 +562,10 @@ public partial class MobsSynchronization
             // The native trigger guards its own animation. Keep the next
             // registration usable until an actual actor has been attached.
             ActivateWorldEvent(net, level, new(entry.Generation, cell, entry.Room));
+            RestoreReleasedSite(level, cell, visit, entry);
             visit.Started = visit.Actor is { destroyed: false };
         }
+        if (visit.Actor == null) s_waitingWorldHealth.Reserve(entry.NetId);
         BindWorldActorLocked(visit);
         if (visit.Actor != null) s_registryBindReservedScratch.Add(visit.Actor);
         return true;
@@ -579,7 +599,14 @@ public partial class MobsSynchronization
         }
         TryLockClientMobAiAuthority(mob);
         TryRebindTrackedMobSyncIdLocked(mob, id);
-        if (dead && MappingOwnsSyncIdLocked(mob, id))
+        if (!MappingOwnsSyncIdLocked(mob, id)) return;
+        var health = s_waitingWorldHealth.Take(id);
+        if (dead)
             QueueReplicaDeath(mob, id);
+        else if (health.MaxLife > 0)
+        {
+            clientMobHealth[mob] = health;
+            ApplyAuthoritativeLifeState(mob, health.Life, health.MaxLife);
+        }
     }
 }

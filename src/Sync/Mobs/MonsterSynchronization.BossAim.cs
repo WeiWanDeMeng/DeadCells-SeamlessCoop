@@ -97,6 +97,8 @@ public partial class MobsSynchronization
             return;
         if (mob is Dooku d && id is "shootGrid" or "magmaBall" && direction is 1 or -1)
             d.lockedDir = direction;
+        if (mob is GardenerBoss && id == "hoe" && direction is 1 or -1)
+            mob.dir = direction;
         if (mob is Death death && id is "bigScytheAtkDown" or "bigScytheAtkUp" or "scytheThrow")
         {
             if (direction is -1 or 1) death.dir = direction;
@@ -149,6 +151,7 @@ public partial class MobsSynchronization
                     Gazes.GetOrCreateValue(medusa).Sequence = sequence;
                 // The one-shot release permission is consumed before the native
                 // area iterator runs. Keep its reply id through the contacts.
+                if (mob is Queen cutter && id == QueenCutSkill && !ChooseCutTarget(cutter)) return;
                 if (mob is Queen && IsQueenBlade(id))
                 {
                     var prior = _queenStrike;
@@ -158,6 +161,18 @@ public partial class MobsSynchronization
                 }
                 else if (mob is Medusa snake && id is "frenzy" or "frenzyFollowUp")
                     ReplayFrenzy(snake, skill, sequence);
+                else if (mob is Dooku vampire && DraculaDelay(id) is { } delay)
+                    CaptureDraculaRows(vampire, skill, delay, sequence);
+                else if (mob is DookuBeast dragon && id == "phaseAttack")
+                    ReplayMagmaBall(dragon, skill);
+                else if (mob is DookuBeast swarm && id == "batVolley")
+                    CaptureSwarm(swarm, skill, sequence);
+                else if (mob is KingsHand king && IsThroneCast(id) && data is > 0)
+                {
+                    int start = king._level.entities.length;
+                    skill.execute(null);
+                    SyncThroneCast(king, id, start, sequence, data);
+                }
                 else skill.execute(null);
                 if (mob is Dooku { destroyed: false, grabbedHero: { } held } dracula && id == "grab" &&
                     WorldSync.SameRuntimeObject(held, WorldSync.me))
@@ -180,6 +195,21 @@ public partial class MobsSynchronization
 
     private static void InstallBossAimHooks()
     {
+        InstallSwordRain();
+        InstallDraculaVolley();
+        InstallBeastFloors();
+        InstallBeastProjectiles();
+        dc.Hook_Fx.berserkEndSmokeBomb += (orig, fx, x, y, radius, color) =>
+        {
+            // The landing puff is emitted inside execute, before the normal
+            // post-release position correction. Leave the takeoff cloud alone.
+            if (_smokeLanding is { } landing)
+            {
+                x = landing.X;
+                y = landing.Y;
+            }
+            orig(fx, x, y, radius, color);
+        };
         Hook_TimeKeeper.behaviourAi += RunTimeKeeperAi;
         Hook_Mob.hasSkillCharging += CheckTimeKeeperMovement;
         Hook_OldMobSkill.prepare += PrepareScriptedSkill;
@@ -201,22 +231,7 @@ public partial class MobsSynchronization
             }
             return point!;
         };
-        Hook_DeathSickle.init += (orig, sickle) =>
-        {
-            if (sickle.parent is Death death && ScriptTarget(death) is { } target)
-                sickle.target = target;
-            orig(sickle);
-        };
-        Hook_DeathSickle.fixedUpdate += (orig, sickle) =>
-        {
-            // A sickle flies several legs. Keep its committed trajectory and
-            // pick up the shared focus at the next waypoint.
-            if (sickle.parent is Death death && sickle.move?.hasTarget() != true &&
-                ScriptTarget(death) is { } replacement &&
-                !WorldSync.SameRuntimeObject(sickle.target, replacement))
-                sickle.target = replacement;
-            orig(sickle);
-        };
+        InstallDeathSickles();
         Hook_DookuBeast.createFirePillar += (orig, beast) =>
         {
             // A phase transition can cancel local kindleFire callbacks. Leave
@@ -251,6 +266,7 @@ public partial class MobsSynchronization
             orig(pillar);
         };
         InstallDraculaGrip();
+        InstallDraculaBackdrop();
         InstallKeeperHook();
         InstallDeathChains();
         Hook_Death.hoverHero += AimDeathHover;
@@ -462,12 +478,15 @@ public partial class MobsSynchronization
                 return false;
             if (!net.IsHost && UsesHostRelease(owner, action) && !IsClientNetworkAttackReplayAllowed(owner))
                 return false;
+            if (owner is DookuBeast bats && action == "batVolley")
+                return PrepareSwarm(orig, skill, bats, data, net);
             if (UsesDirectPrepare(owner, action) || owner is Pitcher && action == "throwHardy" ||
                 SendsDirectCue(owner, action))
             {
                 if (owner is DookuBeast beast)
                 {
-                    // Only the return from the background samples game.hero.cx.
+                    if (action == "screenFlight") return PrepareFlight(orig, beast, skill, data, net);
+                    // The return from the background samples game.hero.cx.
                     // Choose before the telegraph and retain the same platform
                     // through impact, even if the boss changes focus.
                     if (net.IsHost && action == "platformStompFromBg" &&
@@ -594,6 +613,30 @@ public partial class MobsSynchronization
         finally { if (!boss.destroyed) boss.frenzyDirToHero = before; }
         if (!boss.destroyed && side == before && boss.frenzyMissed >= boss.frenzyMissedMax)
             TrySendHostMobAttack(boss, ContactChange, false, (int)ContactSignal.StopFrenzy);
+    }
+
+    private const int KeeperCircleTimer = 1759510528;
+    private const string KeeperSmoke = OldSkillExecutePacketPrefix + "smokeBomb";
+    [ThreadStatic] private static (double X, double Y)? _smokeLanding;
+
+    // Smoke rolls both a new cell and a delay. Keep the native sword effects
+    // and cooldown, including the native cancellation on level-up and death.
+    private static void ReplayKeeperSmoke(TimeKeeper keeper, NetNode.MobAttack cue, ClientMobAttackIntent intent)
+    {
+        if (!keeper.ready || keeper.isBeaten || KeeperChangingPhase(keeper) || !ValidSkillOrigin(keeper, cue) ||
+            cue.Data is not int value || (value >> 20) != keeper.bossLevel ||
+            (value & 0xfffff) is <= 0 or > 600000 || keeper._level?.fx == null ||
+            (IsMobCulledLocally(keeper) && !IsInitializedArenaActor(keeper))) return;
+
+        var prior = _smokeLanding;
+        _smokeLanding = (cue.X, cue.Y - keeper.hei * .5);
+        try { WithClientNetworkAttackReplayContext(keeper, () => TryReplayPlainCharge(keeper, intent)); }
+        finally { _smokeLanding = prior; }
+        if (keeper.destroyed || keeper.isBeaten ||
+            keeper.cd?.fastCheck?.get(KeeperCircleTimer) is not dc.tool._Cooldown.CdInst { frames: > 0 } timer) return;
+        var foot = MobFoot.FromPixels(cue.X, cue.Y);
+        keeper.setPosCase(foot.Cx, foot.Cy, foot.Xr, foot.Yr);
+        timer.frames = (value & 0xfffff) / 1000d;
     }
 
     // TimeKeeper.startShuriken rolls the volley size once. Each release

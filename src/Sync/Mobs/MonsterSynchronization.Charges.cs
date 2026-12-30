@@ -60,10 +60,11 @@ public partial class MobsSynchronization
 
     private static bool IsPlainCharge(Mob mob, string? id) =>
         mob is BatDasher && id is "multiCharge2" or "multiCharge3" ||
-        mob is Beholder && id == "dash" ||
+        mob is Beholder && id is "dash" or Spikes or MegaSpikes ||
+        mob is TimeKeeper && id == "smokeBomb" ||
         mob is TimeKeeperBot && id is "dash" or "smokeBomb";
 
-    private static bool HasPlainCharge(Mob? mob) => mob is BatDasher or TimeKeeperBot or Beholder;
+    private static bool HasPlainCharge(Mob? mob) => mob is BatDasher or TimeKeeperBot or TimeKeeper or Beholder;
 
     private static bool IsReplicaPlainCharge(Mob? mob, OldSkill? skill) =>
         mob != null && HasPlainCharge(mob) && skill is not OldMobSkill &&
@@ -111,7 +112,7 @@ public partial class MobsSynchronization
         RegisterClientNetworkAttackExecuted(mob);
         TrySetClientMobAttackTarget(mob, intent.TargetUserId, intent.AttackDir, forceRetarget: true);
         bool needStart = prepare;
-        if (mob is Beholder eye)
+        if (mob is Beholder eye && id == "dash")
         {
             if (!ReadSkillCell(eye, intent.Data, out _, out _)) return true;
             needStart |= !EyeDashes.TryGetValue(eye, out var dash) || dash.Cell != intent.Data;
@@ -140,9 +141,9 @@ public partial class MobsSynchronization
         if (needStart)
         {
             skill.resetCoolDown();
-            if (!skill.prepare(mob is Beholder ? intent.Data : null) || prepare) return true;
+            if (!skill.prepare(mob is Beholder && id == "dash" ? intent.Data : null) || prepare) return true;
         }
-        if (mob is Beholder released) EyeDashes.Remove(released);
+        if (mob is Beholder released && id == "dash") EyeDashes.Remove(released);
         if (!CanUpdateCharge(mob) || !CanUseAttack(skill, skill.owner, mob)) return true;
         var previous = _bossRelease;
         _bossRelease = skill;
@@ -150,7 +151,12 @@ public partial class MobsSynchronization
         {
             skill.chargeF = 0;
             TryInvokeOldSkillChargeComplete(skill);
-            if (CanUpdateCharge(mob) && CanUseAttack(skill, skill.owner, mob)) skill.execute(null);
+            if (CanUpdateCharge(mob) && CanUseAttack(skill, skill.owner, mob))
+            {
+                skill.execute(null);
+                if (mob is Beholder firing && id is Spikes or MegaSpikes)
+                    BeginEyeBurst(firing, intent.ReleaseSequence, id == MegaSpikes);
+            }
         }
         finally { _bossRelease = previous; }
         return true;

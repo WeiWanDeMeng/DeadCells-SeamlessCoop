@@ -76,6 +76,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             bool client = !net.IsHost;
             bool extra = IsLocalExtraHit(attack, self);
             bool local = delayed.Local != null || extra || burst || generated || IsDamageFromLocalPlayer(attack);
+            bool mapBarrel = client && !local && Interaction.InteractionSync.IsReplicatedBarrelHit(attack.source);
             // SoreLooser.tryToPreventDeath tests the actual source, not the
             // carrier. A pit can finish a monster a player previously hit.
             bool cursesKiller = client && local && self is dc.en.mob.SoreLooser &&
@@ -154,8 +155,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     return;
                 }
 
-                // Keep the existing lethal fallback for indirect player kills.
-                if (!local && life > 0) return;
+                // A synchronized map barrel already explodes on the host.
+                // Preserve the indirect kill fallback for other attacks.
+                if (!local && (life > 0 || mapBarrel)) return;
                 // The blocking reaction already ran on the actual attacker.
                 // Enforcer shield wear travels separately from body damage.
                 if (attack.isBlocked() && HasDirectionalReaction(self)) return;

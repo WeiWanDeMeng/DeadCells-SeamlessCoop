@@ -19,6 +19,7 @@ public partial class InteractionSync
     private void Hook_PressurePlate_trigger(Hook_PressurePlate.orig_trigger orig, PressurePlate self, Entity by)
     {
         if (self is PulleyAttachPoint && (_applyingRemotePressurePlateEvents || by is Ghost.GhostBase.GhostKing)) return;
+        if (self is TriggerTrapPressurePlate && by is Ghost.GhostBase.GhostKing) return;
         // An invisible spectator can briefly spawn on a plate when switching
         // layers. Still replay the living teammate's actual press.
         if (!_applyingRemotePressurePlateEvents && WorldSync.IsLocalPlayerDowned() &&
@@ -85,10 +86,17 @@ public partial class InteractionSync
              !ev.LevelId.EndsWith("@button", StringComparison.Ordinal))) return;
         var other = FindFixtureLayer(here, ev.LevelId[..ev.LevelId.LastIndexOf('@')]);
         if (other == null || !ValidCell(other, ev.X, ev.Y)) return;
+        if (ev.LevelId.EndsWith("@plate", StringComparison.Ordinal) &&
+            FixtureAt<PressurePlate>(other, (int)ev.X, (int)ev.Y) is TriggerTrapPressurePlate swing)
+        {
+            SettleSwing(swing);
+            return;
+        }
 
         // The temple switch attaches its instant statues in updateState.
-        // The host must assign their IDs while the visitors are still fighting.
-        if (LobbySession.NetRef is { IsHost: true } && other.atManager != null &&
+        // Bind them before HP and death records are consumed, even when the
+        // local player is inside a side room with its own lighting manager.
+        if (other is { isSubLevel: false, atManager: not null, lDisp: dc.level.disp.AncientTemple } &&
             ev.LevelId.EndsWith("@button", StringComparison.Ordinal) &&
             FixtureAt<ATSwitch>(other, (int)ev.X, (int)ev.Y) is { } button)
         {
@@ -96,7 +104,9 @@ public partial class InteractionSync
             {
                 button.setActivated();
                 button.onActivationSuccess(hero);
+                _buttonActivationState[button] = button.isActivated();
             }
+            Mobs.MobsSynchronization.MobsSynchronization.InheritTempleSwitch(here);
             return;
         }
         var pending = _waitingFixtures.GetOrCreateValue(other).Plates;
@@ -114,6 +124,13 @@ public partial class InteractionSync
         _lastPlateBroadcast = now;
         foreach (var plate in GetInteractionCache(level).PressurePlates)
         {
+            if (plate is TriggerTrapPressurePlate { destroyed: false, active: false } swing)
+            {
+                // A late observer inherits the resting beam, never a second strike.
+                if (swing.linkedTrap is { destroyed: false, end: true } &&
+                    (net.IsHost || LayerDevices(level).Pressed.Contains(swing))) SendDevice(swing, DeviceKind.Spent);
+                continue;
+            }
             if (plate.destroyed || plate.multiUse || plate.active || plate.lastTriggerer == null) continue;
             // A guest can be in this room before the host.
             if (net.IsHost || _pressedHere.TryGetValue(plate, out _)) TrySendActivatorEvent(plate);
@@ -123,7 +140,8 @@ public partial class InteractionSync
     private void TrySendPressurePlateEvent(PressurePlate plate)
     {
         if (_applyingRemotePressurePlateEvents) return;
-        if (!plate.multiUse) _pressedHere.GetOrCreateValue(plate);
+        if (plate is TriggerTrapPressurePlate swing) LayerDevices(plate._level).Pressed.Add(swing);
+        else if (!plate.multiUse) _pressedHere.GetOrCreateValue(plate);
         TrySendActivatorEvent(plate);
     }
 

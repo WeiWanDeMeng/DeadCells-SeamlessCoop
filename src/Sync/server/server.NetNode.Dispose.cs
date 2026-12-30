@@ -128,6 +128,7 @@ public sealed partial class NetNode
             _pendingInterDoorEvents.Clear();
             _pendingInterElevatorEvents.Clear();
             _pendingInterPressurePlateEvents.Clear();
+            _pendingDevices.Clear();
             _pendingInterTreasureChestEvents.Clear();
             _pendingInterVineLadderEvents.Clear();
             _pendingInterTeleportEvents.Clear();

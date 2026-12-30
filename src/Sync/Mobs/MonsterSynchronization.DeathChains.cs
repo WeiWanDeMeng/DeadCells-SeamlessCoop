@@ -294,6 +294,12 @@ public partial class MobsSynchronization
 
     private static bool ReceiveDeathCue(Death death, NetNode.MobAttack cue)
     {
+        if (cue.SkillId is SickleGone or SickleClear || cue.SkillId.StartsWith(SickleBirth, StringComparison.Ordinal) ||
+            cue.SkillId.StartsWith(SickleLeg, StringComparison.Ordinal))
+        {
+            ReceiveSickle(death, cue);
+            return true;
+        }
         var state = SoulFights.GetOrCreateValue(death);
         if (cue.SkillId == DeathRecovered)
         {

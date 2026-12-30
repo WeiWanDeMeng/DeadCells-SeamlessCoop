@@ -130,6 +130,7 @@ public sealed partial class NetNode
                     headAnim,
                     hasHeadAnim)
                 {
+                    Downed = state.Downed,
                     Homunculus = state.Homunculus,
                     Pets = state.Pets != null && Environment.TickCount64 < state.PetsUntil ? state.Pets : null,
                     PetSequence = state.LastPetSequence
@@ -322,10 +323,10 @@ public sealed partial class NetNode
             snapshot = RentConsumedList<RemoteHpSnapshot>(_remotes.Count);
             foreach (var state in _remotes.Values)
             {
-                if (!state.HasRemote)
+                if (!state.HasRemote && !state.Downed)
                     continue;
 
-                snapshot.Add(new RemoteHpSnapshot(state.Id, state.Life, state.MaxLife, state.Lif, state.BonusLife, state.Recover, state.Username));
+                snapshot.Add(new RemoteHpSnapshot(state.Id, state.Life, state.MaxLife, state.Lif, state.BonusLife, state.Recover, state.Username, state.Downed));
             }
 
             return snapshot.Count > 0;

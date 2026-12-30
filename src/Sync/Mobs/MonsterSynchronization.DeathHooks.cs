@@ -29,14 +29,60 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 {
     public partial class MobsSynchronization
     {
+        private static bool DeferClientDeath(Mob? mob)
+        {
+            if (mob == null || !IsClient(LobbySession.NetRef) || IsClientDeathOwner(mob) || !IsSyncMob(mob))
+                return false;
+            if (!IsPendingReplicaDeath(mob))
+            {
+                MarkSuppressedClientMobDie(mob);
+                if (mob.life <= 0)
+                    mob.life = GetClientAuthoritativeLifeFallback(mob, 1);
+            }
+            return true;
+        }
+
+        // A completed actor can already have lost its registry entry.
+        // Check before IsSyncMob excludes destroyed actors.
+        private static bool CompletedSyncedDeath(Mob? mob) =>
+            mob is { onDieDone: true } && WorldSession != null &&
+            MultiplayerSettingsStorage.EnableMobsSync && IsSyncMobByType(mob) &&
+            !IsLocalEncounter(mob) && !BossSyncHelpers.IsBossMob(mob);
+
+        // Returning early in Mob.onDie does not stop an override from
+        // affecting other actors before or after it calls the base method.
+        private static bool RunDeathOverride(Mob mob) =>
+            !CompletedSyncedDeath(mob) && !DeferClientDeath(mob);
+
+        private static void InstallDeathReleases()
+        {
+            dc.en.mob.Hook_Worm.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Arbiter.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_U28_VacuumCleaner.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Pitcher.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_AxeStatue.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Tick.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+
+            // Flock reactions, parent formation, and the next summon timer.
+            dc.en.mob.Hook_Fly.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_S_Fly.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_S_ZombieFly.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Harpy.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+
+            // Remove attachments, end revivals, update nearby morph timers
+            // or release the nest's burst only once the kill is final.
+            dc.en.mob.Hook_Mage360.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_AnchorGuy.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Necromant.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Morpher.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+            dc.en.mob.Hook_Spawner.onDie += (orig, m) => { if (RunDeathOverride(m)) orig(m); };
+        }
+
         private static void Hook_Mob_onDie(Hook_Mob.orig_onDie orig, Mob self)
         {
             // Native Mob.onDie increments UserStats before it inspects
-            // onDieDone. A completed actor may already be destroyed, so
-            // check before IsSyncMob excludes it from the live registry.
-            if (self is { onDieDone: true } && WorldSession != null &&
-                MultiplayerSettingsStorage.EnableMobsSync && IsSyncMobByType(self) &&
-                !IsLocalEncounter(self) && !BossSyncHelpers.IsBossMob(self)) return;
+            // onDieDone.
+            if (CompletedSyncedDeath(self)) return;
 
             if (OwnsOutro(self) && IsClient(LobbySession.NetRef) && authoritativeClientMobDieDepth == 0)
             {
@@ -91,17 +137,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 return;
             }
 
-            if (self != null && LobbySession.NetRef is { IsAlive: true } sessionNet && IsSyncMob(self))
-            {
-                if (IsClient(sessionNet) && !IsClientDeathOwner(self))
-                {
-                    if (IsPendingReplicaDeath(self)) return;
-                    MarkSuppressedClientMobDie(self);
-                    if (self.life <= 0)
-                        self.life = GetClientAuthoritativeLifeFallback(self, 1);
-                    return;
-                }
-            }
+            if (DeferClientDeath(self)) return;
 
             var shouldSendDie = false;
             var dieSyncId = -1;
@@ -156,10 +192,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                             {
                                 var room = MobRoom(owner._level);
                                 if (room >= 0)
+                                {
+                                    int summoner = GetSummonerIdLocked(owner, out var summon);
                                     deathRegistration = new NetNode.MobRegistryEntry(dieSyncId, s_levelIdentityToken,
-                                        TagWorldSpawn(owner, EarlyMobDeaths<Mob>.Marker + dieType), spawn.X, spawn.Y,
-                                        GetSummonerIdLocked(owner), owner.elite, s_hostSummons.TryGetValue(owner, out var summon),
-                                        room, campCells: summon?.CampCells ?? 0);
+                                        TagWorldSpawn(owner, EarlyMobDeaths<Mob>.Marker + dieType, summon), spawn.X, spawn.Y,
+                                        summoner, owner.elite, summon != null, room, campCells: summon?.CampCells ?? 0);
+                                }
                             }
                         }
                     }
@@ -184,6 +222,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var previous = _deathCredit;
             var previousOtherKill = _otherPlayersKill;
             var previousSources = _deathSources;
+            var previousSoul = _soulSource;
+            _soulSource = shouldSendDie ? dieSyncId : authoritativeClientDeath ? lifecycleNetId : 0;
             _deathCredit = credit;
             _otherPlayersKill = killer > 0 && LobbySession.NetRef is { } session && session.id != killer;
             // Parting Gift belongs to the killer. An explosive affix may
@@ -193,6 +233,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             try { orig(self); }
             finally
             {
+                _soulSource = previousSoul;
                 _deathSources = previousSources;
                 _otherPlayersKill = previousOtherKill;
                 _deathCredit = previous;

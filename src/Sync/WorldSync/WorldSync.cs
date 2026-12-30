@@ -383,7 +383,7 @@ namespace SeamlessCoop
                 var head = clientHeads[i];
                 if (head != null)
                 {
-                    head.dispose();
+                    head.ReleaseRemote();
                     clientHeads[i] = null;
                 }
                 clients[i] = null!;
@@ -444,6 +444,11 @@ namespace SeamlessCoop
             InstallBankChallengeHooks();
             Hook_Game.loadMainLevel += Hook_Game_loadMainLevel;
             Hook_Game.activateSubLevel += Hook_Game_activateSubLevel;
+            Hook_Game.onReload += (orig, game) =>
+            {
+                using var loading = new LoadingScope(this);
+                orig(game);
+            };
             Hook_Level.onActivation += Hook_Level_onActivation_SubLevelRenderGuard;
             Hook_User.newGame += GameDataSync.user_hook_new_game;
             Hook_User.unserialize += Hook_User_unserialize;
@@ -457,19 +462,24 @@ namespace SeamlessCoop
                 // before LevelGen derives room seeds. The later RNG/graph hook cannot fix
                 // the seed stored on LevelMap or the seeds of its child maps.
                 var parent = s_generating;
+                using var loading = new LoadingScope(this);
                 s_generating = generator;
                 try
                 {
-                    if (_net is { IsAlive: true } net)
+                    if (_net is { IsAlive: true } net && s_levelGeneration?.Aborted != true)
                     {
                         var retry = SameRuntimeObject(parent, generator) ? generator.countTryWithDifferentSeed : 0;
                         seed = ResolveMapSeed(net, info.id.ToString(), retry, seed);
                     }
                     return orig(generator, user, seed, info, reset);
                 }
-                finally { s_generating = parent; }
+                finally
+                {
+                    s_generating = parent;
+                }
             };
             Hook_LevelGen.generateGraph += Hook_LevelGen_generateGraph;
+            Hook_Boot.forceRender += Hook_Boot_forceRender;
             Hook_Boot.update += hook_boot_update;
             Hook_Boot.onExit += OnBootExit;
             Hook_Game.pause += Hook_Game_pause;
@@ -961,7 +971,10 @@ namespace SeamlessCoop
                 hostSeed is >= int.MinValue and <= int.MaxValue && hostSeed == System.Math.Truncate(hostSeed))
                 seed = (int)hostSeed;
             else
-                LobbySession.AbortClientWorldSync($"map seed timeout: {level}");
+            {
+                AbortLevelGeneration($"map seed timeout: {level}");
+                return seed;
+            }
             Logger.Information("[LevelSync] Map seed level={Level} retry={Retry} seed={Seed}", level, retry, seed);
             return seed;
         }
@@ -972,7 +985,8 @@ namespace SeamlessCoop
         Rand rng)
         {
             levelId = l.id.ToString();
-            if (EndingSync.LocalEpilogue(levelId)) return orig(user, l, rng);
+            if (s_levelGeneration?.Aborted == true || EndingSync.LocalEpilogue(levelId))
+                return orig(user, l, rng);
             var net = _net;
             Logger.Information("[NetMod] _LevelStruct.get hook role={Role} level={LevelId}", _netRole, levelId);
             // Generation can visit side rooms (e.g. Challenge) after the main map.
@@ -996,7 +1010,7 @@ namespace SeamlessCoop
                         "[NetMod][LevelSync] authoritative level seed for {LevelId} was not received within {Timeout}ms",
                         levelId,
                         levelSeedSyncWaitMs);
-                    LobbySession.AbortClientWorldSync($"level seed timeout: {levelId}");
+                    AbortLevelGeneration($"level seed timeout: {levelId}");
                 }
             }
 
@@ -1022,6 +1036,7 @@ namespace SeamlessCoop
             Logger.Information("[NetMod] LevelGen.generateGraph hook role={Role} level={LevelId}", _netRole, graphLevelId);
 
             var root = orig(self, user, l, rng);
+            if (s_levelGeneration?.Aborted == true) return root;
             var graph = root?.@struct;
             if (graph == null &&
                 _levelStructForGraphSync != null &&
@@ -1084,7 +1099,7 @@ namespace SeamlessCoop
                     // that payload cached for the retry. If no payload exists at all, there is no
                     // safe recovery path: leave rather than knowingly continue on a different map.
                     if (!GameDataSync.HasPendingRemoteLevelGraph(graphLevelId))
-                        LobbySession.AbortClientWorldSync($"level graph unavailable: {graphLevelId} ({reason})");
+                        AbortLevelGeneration($"level graph unavailable: {graphLevelId} ({reason})");
                 }
             }
 
@@ -1643,7 +1658,7 @@ namespace SeamlessCoop
             return hero;
         }
 
-        private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero, bool allowInteraction = false)
+        private static bool IsHeroRuntimeReadyForCoop(dc.pr.Game localGame, Hero hero, bool allowCinematic = false)
         {
             try
             {
@@ -1675,7 +1690,7 @@ namespace SeamlessCoop
                 if (cooldown == null || cooldown.fastCheck == null)
                     return false;
 
-                return localGame.curCine == null || (allowInteraction && IsPersonalInteraction(localGame.curCine));
+                return localGame.curCine == null || allowCinematic;
             }
             catch
             {

@@ -8,6 +8,7 @@ using dc.tool.atk;
 using dc.tool.skill;
 using HaxeProxy.Runtime;
 using SeamlessCoop.Ghost;
+using Garden = dc.en.mob.boss.gardener;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
@@ -33,6 +34,7 @@ public partial class MobsSynchronization
     {
         internal ArenaSnapshot? Last;
         internal bool Opening;
+        internal long NextSummonSweep;
     }
 
     private static readonly BossStateTable<Boss, ArenaMemory> ArenaStates = new();
@@ -40,6 +42,7 @@ public partial class MobsSynchronization
 
     private static void InstallArenaPhases()
     {
+        InstallGardenerSpores();
         // Death overrides bossLevelUp without calling the base implementation.
         Hook_Death.bossLevelUp += (orig, death) =>
         {
@@ -68,6 +71,7 @@ public partial class MobsSynchronization
             orig(tick);
             ObserveArena(tick);
         };
+        Hook_GardenerBoss.onDie += FinishGardenerFight;
         Hook_GardenerBoss.postUpdate += (orig, gardener) =>
         {
             orig(gardener);
@@ -107,6 +111,52 @@ public partial class MobsSynchronization
             else
                 orig(gardener);
         };
+    }
+
+    private static void FinishGardenerFight(Hook_GardenerBoss.orig_onDie orig, GardenerBoss boss)
+    {
+        if (WorldSession == null || boss.destroyed || boss.isBeaten)
+        {
+            orig(boss);
+            return;
+        }
+
+        // Each native kill removes its own entry during a forward walk. The
+        // boss then replaces the arrays, leaving every skipped hazard alive.
+        var mushrooms = boss.mushes;
+        var seeds = boss.seeds;
+        var sickles = boss.sicklesAr;
+        orig(boss);
+        if (!boss.isBeaten || boss._level?.entitiesGC == null) return;
+
+        Retire(seeds, boss.seeds);
+        Retire(sickles, boss.sicklesAr);
+        Retire(mushrooms, boss.mushes);
+
+        void Retire(dc.hl.types.ArrayObj? old, dc.hl.types.ArrayObj? current)
+        {
+            if (old == null || WorldSync.SameRuntimeObject(old, current)) return;
+            for (int i = old.length - 1; i >= 0; --i)
+            {
+                if (old.getDyn(i) is not dc.Entity { destroyed: false } entity ||
+                    !WorldSync.SameRuntimeObject(entity._level, boss._level)) continue;
+                // Destroy silently. Replaying kill could trigger another
+                // explosion. Never touch a permanent platform or another boss.
+                switch (entity)
+                {
+                    case Garden.GardenerSeed seed when WorldSync.SameRuntimeObject(seed.coll, boss):
+                        seed.destroy();
+                        break;
+                    case Garden.Sickle sickle when WorldSync.SameRuntimeObject(sickle.from, boss):
+                        sickle.destroy();
+                        break;
+                    case Garden.Mushroom { unKillable: false, sideOfTheRoom: 0 } mushroom
+                        when WorldSync.SameRuntimeObject(mushroom.coll, boss):
+                        mushroom.destroy();
+                        break;
+                }
+            }
+        }
     }
 
     private static bool IsGuestGardenerStrike(Mob mob, AttackData attack) =>
@@ -230,6 +280,18 @@ public partial class MobsSynchronization
         if (WorldSession is not { } session || boss.destroyed || boss.life <= 0 ||
             OwnsOutro(boss) || WorldSync.IsLocalBossIntroCineActive()) return;
         var state = ArenaStates.GetOrCreateValue(boss);
+        if (boss is GardenerBoss { ready: true, isBeaten: false } gardener &&
+            Environment.TickCount64 >= state.NextSummonSweep)
+        {
+            state.NextSummonSweep = Environment.TickCount64 + 1000;
+            // Native onDie walks this list to destroy surviving adds. Both the
+            // native spawner and the guest replica keep past waves until then.
+            // Run after postUpdate, outside the spawn and death callbacks.
+            if (gardener.mobs is { } summons)
+                for (int i = summons.length - 1; i >= 0; --i)
+                    if (summons.getDyn(i) is Mob { destroyed: true } expired)
+                        summons.remove(expired);
+        }
         if (session.IsHost)
         {
             var now = ReadArena(boss);

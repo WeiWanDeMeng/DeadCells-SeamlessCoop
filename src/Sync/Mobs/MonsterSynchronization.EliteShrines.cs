@@ -164,6 +164,19 @@ public partial class MobsSynchronization
         MarkShrineSpent(shrine);
         if (dead) return true;
         var visit = s_shrineVisits.GetOrCreateValue(shrine);
+        if (visit.Attached) return true;
+
+        // Random shrines choose their monster from the local placement RNG.
+        // The cell can agree while the species differs. Keep the local rune,
+        // item and tier data but feed the host's kind into native attachMob.
+        var spawn = shrine.lMob;
+        if (!spawn.disableEliteSkill && TrySplitStateTypeSignature(type, out var kind, out _) &&
+            kind.Length != 0 && spawn.kind?.ToString() != kind)
+        {
+            var key = kind.AsHaxeString();
+            if (!dc.Data.Class.mob.byId.exists(key)) return true;
+            spawn.kind = key;
+        }
         if (!visit.TryAttach(dead)) return true;
 
         // Replay the native attach exactly once. Its map descriptor provides

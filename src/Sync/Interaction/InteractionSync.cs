@@ -104,6 +104,7 @@ public partial class InteractionSync :
 
         Hook_Door.init += Hook_Door_init;
         InstallTumulusHooks();
+        InstallDeviceHooks();
         dc.en.inter.door.Hook_BankNpcDoor.openAndUnlock += (orig, door, duration) =>
         {
             var wasLocked = door.locked;
@@ -227,6 +228,7 @@ public partial class InteractionSync :
         LegendaryAltars.Tick(net);
 
         EnsureInteractionRuntimeLevel(WorldSync.me?._level);
+        UpdateDevices(net, WorldSync.me?._level);
         ApplyWaitingFixtures(WorldSync.me?._level);
         UpdateRemoteAmbushes(net);
         PollLocalButtonActivations(WorldSync.me?._level);

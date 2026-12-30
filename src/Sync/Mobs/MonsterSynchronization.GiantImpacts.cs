@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using dc.en.mob.boss;
 using dc.en.mob.boss.giant;
 using ModCore.Utilities;
 
@@ -10,6 +11,7 @@ public partial class MobsSynchronization
     private const string GiantStomp = "@giant:stomp";
     private const string GiantDouble = "@giant:double";
     private const string GiantWave = "@giant:wave";
+    private const string GiantRock = "@giant:stalactite";
     private static bool IsGiantImpact(string packet) =>
         packet is GiantSwipe or GiantStomp or GiantDouble or GiantWave;
 
@@ -41,6 +43,20 @@ public partial class MobsSynchronization
 
     private static void InstallGiantImpacts()
     {
+        // The right fist schedules two shuffled waves in its local landing
+        // callback. A replica follows hand snapshots and never reaches it.
+        // Relay only the actual drops, so a canceled wave stays canceled.
+        Hook_Giant.createStalactite += (orig, giant, x, y) =>
+        {
+            if (WorldSession is { } net && IsSyncMob(giant))
+            {
+                if (!net.IsHost && !IsClientNetworkAttackReplayAllowed(giant)) return;
+                if (net is { IsHost: true, HasRemote: true } && CanDropRock(giant))
+                    TrySendHostMobAttack(giant, GiantRock, false,
+                        SkillCell((int)(x / MobFoot.Cell), (int)(y / MobFoot.Cell)));
+            }
+            orig(giant, x, y);
+        };
         Hook_HandBase.checkSwipeDamages += (orig, hand) =>
         {
             if (GiantContact(hand, GiantSwipe)) orig(hand);
@@ -61,6 +77,19 @@ public partial class MobsSynchronization
             }
             orig(hand, x, y, power);
         };
+    }
+
+    private static bool CanDropRock(Giant giant) =>
+        giant is { ready: true, destroyed: false, life: > 0 } &&
+        giant._level?.game?.hasCinematic() == false && !OwnsOutro(giant);
+
+    private static void ReceiveGiantRock(Giant giant, NetNode.MobAttack cue)
+    {
+        if (!CanDropRock(giant) || !IsInHeroRoom(giant) || !DoesLevelMatchCurrentIdentityLocked(giant._level) ||
+            !ReadSkillCell(giant, cue.Data, out int x, out int y) || y != giant.combatZoneCYMin ||
+            x < giant.combatZoneCXMin || x > giant.combatZoneCXMax) return;
+        WithClientNetworkAttackReplayContext(giant, () =>
+            giant.createStalactite(x * MobFoot.Cell, y * MobFoot.Cell));
     }
 
     private static void ReceiveGiantImpact(HandBase hand, NetNode.MobAttack cue)

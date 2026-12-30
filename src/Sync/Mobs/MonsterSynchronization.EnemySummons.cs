@@ -107,24 +107,7 @@ public partial class MobsSynchronization
             };
         };
 
-        Hook_NecromancySpot.activateByNecromant += (orig, spot, caster) =>
-        {
-            if (LobbySession.NetRef is not { IsAlive: true, IsHost: false, HasRemote: true })
-            {
-                var child = orig(spot, caster);
-                if (child is Mob mob) MarkHostSummon(mob, caster);
-                return child;
-            }
-            if (!spot.canStartNecromancy()) return null!;
-            spot.activator = caster;
-            spot._level?.fx?.risingMob((spot.cx + spot.xr) * 24, (spot.cy + spot.yr) * 24,
-                0.5, 14305573, 1501552);
-            spot.smallSoul?.destroy();
-            spot.destroy();
-            // The caster checks for null before adding a locally raised enemy
-            // to revivedEntities. Only the host owns that lifetime and loot.
-            return null!;
-        };
+        InstallNecromancyHooks();
     }
 
     private static void RunEnemyFixedUpdate(Hook_Mob.orig_fixedUpdate orig, Mob self)

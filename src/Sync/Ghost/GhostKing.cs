@@ -1062,8 +1062,7 @@ namespace SeamlessCoop.Ghost.GhostBase
             }
             RemoteSkinId = resolvedSkinId;
 
-            if(scarf != null)
-                scarf.dispose();
+            DisposeScarf();
 
             var item = skinInfo.item;
             if (item == null)
@@ -1079,6 +1078,18 @@ namespace SeamlessCoop.Ghost.GhostBase
             }
             newScarf.owner = this;
             scarf = newScarf;
+            SyncScarfVisibility();
+        }
+
+        // These batches belong to the level, not to the body sprite. The
+        // level can stay alive long after a replica leaves a side room.
+        private void SyncScarfVisibility()
+        {
+            if (scarf == null) return;
+            bool show = !_networkTransitionRetired && !destroyed && visible &&
+                        spr is { visible: true, alpha: > 0 } && Homunculus is not { Attached: false };
+            if (scarf.sbFront is { } front && front.visible != show) front.set_visible(show);
+            if (scarf.sbBack is { } back && back.visible != show) back.set_visible(show);
         }
 
         public void DisposeScarf()
@@ -1111,9 +1122,11 @@ namespace SeamlessCoop.Ghost.GhostBase
         internal void PrepareForNetworkTransition()
         {
             _networkTransitionRetired = true;
+            _poseScene = null;
             ClearPets();
             WorldSync.ReleaseTemporaryCameraTarget(this);
             ClearHomunculus();
+            DisposeScarf();
             // A suspended floor does not run the normal entity GC. Remove
             // this replica from the native opponent list before destroying
             // it, otherwise it can coexist with its off-floor replacement.
@@ -1354,10 +1367,53 @@ namespace SeamlessCoop.Ghost.GhostBase
             scarf?.push(0.0, Ref<bool>.Null);
         }
 
+        // The engine may run Entity.postUpdate before or after the frame
+        // listener. Reapply just the sprite transform while this script owns it.
+        private GameCinematic? _poseScene;
+        private double _sceneX, _sceneY;
+        private int _sceneDir;
+        private bool _sceneHidden;
+
+        internal void PresentScenePose(double x, double y, int dir, bool hidden)
+        {
+            _poseScene = _level.game.curCine;
+            (_sceneX, _sceneY, _sceneDir, _sceneHidden) = (x, y, dir, hidden);
+            ApplySceneTransform();
+            SyncScarfVisibility();
+        }
+
+        private void ApplySceneTransform()
+        {
+            if (_poseScene == null) return;
+            if (_networkTransitionRetired || destroyed || _poseScene.destroyed ||
+                !WorldSync.SameRuntimeObject(_level.game.curCine, _poseScene))
+            {
+                ClearScenePose();
+                return;
+            }
+            if (spr == null || !visible) return;
+            if (spr.visible == _sceneHidden) spr.set_visible(!_sceneHidden);
+            spr.x = _sceneX;
+            spr.y = _sceneY;
+            if (_sceneDir is 1 or -1) spr.scaleX = System.Math.Abs(spr.scaleX) * _sceneDir;
+            spr.posChanged = true;
+        }
+
+        internal void ClearScenePose()
+        {
+            if (_poseScene == null) return;
+            _poseScene = null;
+            if (_sceneHidden && !_networkTransitionRetired && !destroyed && visible && spr != null)
+                spr.set_visible(true);
+            _sceneHidden = false;
+        }
+
         public override void postUpdate()
         {
             base.postUpdate();
+            ApplySceneTransform();
             scarf?.postUpdate();
+            SyncScarfVisibility();
         }
 
         public override double get_headX()

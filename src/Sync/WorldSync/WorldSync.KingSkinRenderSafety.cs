@@ -42,6 +42,7 @@ namespace SeamlessCoop
         private void Hook_Game_loadMainLevel(Hook_Game.orig_loadMainLevel orig, Game self,
             dc.cine.LevelTransition transition, dc.String destination, Ref<bool> flag, int? linkId)
         {
+            using var loading = new LoadingScope(this);
             if (!IsMainLevelTransitionActive)
             {
                 orig(self, transition, destination, flag, linkId);
@@ -76,6 +77,7 @@ namespace SeamlessCoop
             HaxeProxy.Runtime.Ref<bool> shouldSave,
             HaxeProxy.Runtime.Ref<bool> outAnim)
         {
+            using var loading = new LoadingScope(this);
             var outermost = ++s_activateSubLevelRuntimeHookDepth == 1;
             var guardActiveForCall = false;
             var callFailed = false;
@@ -102,6 +104,7 @@ namespace SeamlessCoop
                 }
 
                 orig(self, levelMap, linkId, shouldSave, outAnim);
+                if (outermost) Mobs.MobsSynchronization.MobsSynchronization.InheritTempleSwitch(self.curLevel);
             }
             catch
             {

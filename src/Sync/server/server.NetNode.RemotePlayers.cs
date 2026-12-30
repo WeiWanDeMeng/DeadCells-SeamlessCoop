@@ -27,6 +27,8 @@ public sealed partial class NetNode
         public int ConsecutiveAnims;
         public int Life;
         public int MaxLife;
+        // Party HUD only. The body and rescue logic have their own room checks.
+        public bool Downed;
         public int Lif;
         public int BonusLife;
         public int Recover;

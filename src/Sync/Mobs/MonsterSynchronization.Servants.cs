@@ -152,6 +152,21 @@ public partial class MobsSynchronization
     private static bool InServantFight(AmazonBase sister) =>
         sister.inFirstBossFight || sister.inSecondBossFight || sister.inThirdBossFight;
 
+    // In the native AI the teleport out of the wall spin clears dashPhase.
+    // Replicas follow the host's position and skip that teleport. While the
+    // flag survives, getChargingOldSkill reports dashAtk even with no timer
+    // and rejects every blade hit. Only a confirmed melee cue ends the spin.
+    private static void EndPreviousServantDash(AmazonBrutal sister, NetNode.MobAttack cue)
+    {
+        if (!sister.dashPhase || sister.playingDeathAnim || sister.playingPotionAnim ||
+            !(cue.SkillId.StartsWith(OldSkillPreparePacketPrefix, StringComparison.Ordinal) ||
+              cue.SkillId.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal)) ||
+            OldSkillAction(cue.SkillId) is not ("atkA" or "atkB" or "atkC") ||
+            !IsInitializedArenaActor(sister) || !ValidSkillOrigin(sister, cue) ||
+            sister.move == null || sister.cd?.fastCheck == null || sister.spr?.get_anim() == null) return;
+        sister.stopDashPhase();
+    }
+
     private static void UpdateBladesEntrance(Hook_AmazonBrutal.orig_cineDashPhaseSpinning orig, AmazonBrutal sister)
     {
         // Only the third entrance sets this cinematic dash. A fall return

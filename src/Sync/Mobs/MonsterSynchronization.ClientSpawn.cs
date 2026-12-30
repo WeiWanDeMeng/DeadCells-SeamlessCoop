@@ -199,9 +199,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             for (var i = 3; i < parameters.Length; i++)
             {
-                // Tier/kind arguments only seed local stats and visuals. The replica's AI is locked
-                // and the host overwrites life/maxLife on the first authoritative state, so defaults
-                // never decide anything the second player can observe.
+                // Constructors with gameplay switches (including hidden or
+                // alternate forms) are handled explicitly by the caller.
                 var parameter = parameters[i];
                 if (parameter.HasDefaultValue)
                 {
@@ -283,6 +282,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     ? new dc.en.mob.S_Worm(level, cx, cy, "S_Worm".AsHaxeString(), level.map.mobDmgTier, level.map.mobLifeTier)
                     : miniWolf
                     ? new dc.en.mob.Werewolf(level, cx, cy, level.map.mobDmgTier, level.map.mobLifeTier, true)
+                    // The native map factory creates this variant already
+                    // alive. Passing false leaves it awaiting necromancy.
+                    : mobType == typeof(dc.en.mob.BootlegHomunculus)
+                    ? new dc.en.mob.BootlegHomunculus(level, cx, cy, level.map.mobDmgTier, level.map.mobLifeTier, true)
                     : ctor!.Invoke(BuildMobReplicaConstructorArgs(ctor, level, cx, cy)) as Mob;
                 if (created == null)
                 {

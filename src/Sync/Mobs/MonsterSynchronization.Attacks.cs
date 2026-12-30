@@ -175,6 +175,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 !EncodeDraculaState(mob, skillId, ref dataVal, ref dir)) return;
             if (mob is dc.en.mob.boss.TimeKeeper keeper && skillId == OldSkillPreparePacketPrefix + "shuriken")
                 dataVal = keeper.curShurikenAttk;
+            if (mob is dc.en.mob.boss.TimeKeeper smoke && skillId == KeeperSmoke &&
+                smoke.cd?.fastCheck?.get(KeeperCircleTimer) is dc.tool._Cooldown.CdInst { frames: > 0 and <= 600 } ring)
+                dataVal = (smoke.bossLevel << 20) | (int)System.Math.Round(ring.frames * 1000);
             if (mob is dc.en.mob.boss.giant.HandBase hand && IsGiantVolley(skillId))
             {
                 dataVal = VolleyPatternId(hand.shootGrid);
@@ -188,6 +191,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             var attackSeq = mob is dc.en.mob.JavelinSnake launcher && skillId == JavelinRelease
                 ? JavelinFlights.GetOrCreateValue(launcher).Sequence
                 : skillId is FocusEvent or SpikePulse ? 0 : NextCueSequence(mob, skillId);
+            if (mob is dc.en.mob.boss.KingsHand king && data is int start &&
+                skillId is OldSkillChargeCompletePacketPrefix + "castMegaBomb" or OldSkillChargeCompletePacketPrefix + "grenade")
+                dataVal = SyncThroneCast(king, OldSkillAction(skillId), start, attackSeq, null);
             if (mob is dc.en.mob.boss.Collector && skillId == StompStart ||
                 mob is dc.en.mob.Spiker && skillId == SpikeStart ||
                 mob is dc.en.mob.U28_VacuumCleaner && skillId == GorgerStart)
@@ -201,7 +207,18 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 skillId is OldSkillChargeCompletePacketPrefix + "frenzy" or OldSkillChargeCompletePacketPrefix + "frenzyFollowUp")
                 TrackFrenzy(snakeBoss, attackSeq);
             if (mob is dc.en.mob.boss.Dooku dracula)
+            {
                 StampDraculaGrip(dracula, skillId, attackSeq, ref targetUserId);
+                if (net.HasRemote && skillId.StartsWith(OldSkillChargeCompletePacketPrefix, StringComparison.Ordinal) &&
+                    DraculaDelay(OldSkillAction(skillId)) is { } delay)
+                    TrackDraculaRows(dracula, delay, attackSeq);
+            }
+            if (net.HasRemote && mob is dc.en.mob.boss.DookuBeast swarm &&
+                skillId == OldSkillChargeCompletePacketPrefix + "batVolley")
+                TrackSwarm(swarm, attackSeq);
+            if (net.HasRemote && mob is dc.en.mob.boss.Beholder firing &&
+                skillId is OldSkillExecutePacketPrefix + Spikes or OldSkillExecutePacketPrefix + MegaSpikes)
+                BeginEyeBurst(firing, attackSeq, skillId == OldSkillExecutePacketPrefix + MegaSpikes);
             if (mob is dc.en.mob.boss.TimeKeeper clock && skillId is KeeperHookStart or KeeperStrike)
             {
                 int aimed = ResolveHostTargetUserId(clock.nemesisTarget, net.id);
@@ -219,7 +236,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 mobSyncId, skillId, targetUserId, attackSeq);
             
             // For bosses, force a state sync immediately after attack to sync spawned entities
-            if (skillId != SpikePulse && BossSyncHelpers.IsBossMob(mob))
+            if (skillId != SpikePulse && BossSyncHelpers.IsBossMob(mob) &&
+                !skillId.StartsWith(PortableCore.BeastShot.Prefix, StringComparison.Ordinal) &&
+                !skillId.StartsWith(PortableCore.DraculaRow.Prefix, StringComparison.Ordinal))
             {
                 lock (Sync)
                 {

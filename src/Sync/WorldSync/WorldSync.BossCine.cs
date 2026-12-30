@@ -158,11 +158,12 @@ namespace SeamlessCoop
                 marker.trigger(hero);
                 return marker.used ? requested : 0;
             }
-            // A pulley still owns this hero's position until the pull ends.
-            // Keep the cue pending instead of snapping back to the rope.
+            // A long pull can outlive the control lock. Moving to the arena
+            // then unloads the pulley before it restores normal collision.
             // Spectating refreshes this same lock every tick. The body must
             // follow a party entrance without releasing the spectator's lock.
-            if (!_localFakeDead && hero.cd?.fastCheck?.exists(GameConstants.HeroControlLockCooldownKey) == true) return 0;
+            if (!_localFakeDead && (hero.collisionMode is CollisionMode.Pully ||
+                hero.cd?.fastCheck?.exists(GameConstants.HeroControlLockCooldownKey) == true)) return 0;
             // The fight constructor reads bossRoomFireStop from the manager's
             // current room. Multiple network frames can precede a fixed update.
             // Let the level activate the marker after updating that room.

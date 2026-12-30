@@ -43,7 +43,7 @@ public partial class MobsSynchronization
         var candidates = new List<EarlyMobDeaths<Mob>.Candidate>();
         foreach (var (mob, pos) in s_unboundSpawnPositions)
             if (IsUnboundDeathCandidateLocked(mob, die.Type))
-                candidates.Add(new(mob, pos.X, pos.Y, MobRoom(mob._level)));
+                candidates.Add(new(mob, pos.X, pos.Y, MobRoom(mob._level), IsInitialElite(mob)));
 
         s_earlyMobDeaths.Confirm(die, candidates, Environment.TickCount64);
     }

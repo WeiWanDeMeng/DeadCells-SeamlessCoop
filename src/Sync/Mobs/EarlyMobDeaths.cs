@@ -13,7 +13,7 @@ internal sealed class EarlyMobDeaths<T> where T : class
     internal const string Marker = "!dead:";
     private const int RetainMs = 3000;
     private const int Capacity = 128;
-    internal readonly record struct Candidate(T Mob, double X, double Y, int Room = 0);
+    internal readonly record struct Candidate(T Mob, double X, double Y, int Room = 0, bool InitialElite = false);
 
     private sealed class Pending(string type, long now)
     {
@@ -100,7 +100,8 @@ internal sealed class EarlyMobDeaths<T> where T : class
             foreach (var candidate in item.AtDeath)
             {
                 // Subpixel rounding only. Sharing a tile or being closest is insufficient.
-                if (candidate.Room != entry.Room || !(Math.Abs(candidate.X - entry.X) <= 0.01 && Math.Abs(candidate.Y - entry.Y) <= 0.01) ||
+                if ((candidate.InitialElite && !entry.Elite) || candidate.Room != entry.Room ||
+                    !(Math.Abs(candidate.X - entry.X) <= 0.01 && Math.Abs(candidate.Y - entry.Y) <= 0.01) ||
                     boundElsewhere(candidate.Mob))
                     continue;
                 if (unique != null)

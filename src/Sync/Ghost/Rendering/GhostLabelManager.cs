@@ -106,7 +106,7 @@ public sealed class GhostLabelManager : IGhostRenderer
 
         // Counter the sprite flip, then center the actual glyph run in sprite space.
         var scale = System.Math.Abs(label.scaleX);
-        label.scaleX = entity.dir < 0 ? -scale : scale;
+        label.scaleX = entity.spr.scaleX < 0 ? -scale : scale;
         label.x = -0.5 * label.textWidth * label.scaleX;
         label.y = LabelYOffset;
     }

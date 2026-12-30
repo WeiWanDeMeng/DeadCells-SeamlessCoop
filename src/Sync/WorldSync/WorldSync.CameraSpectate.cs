@@ -471,6 +471,13 @@ namespace SeamlessCoop
             }
         }
 
+        internal static Entity? SpectatedTeammate()
+        {
+            if (Instance is not { _spectatedRemoteCameraId: > 0 } sync ||
+                !sync.TryResolveRemoteCameraTarget(sync._spectatedRemoteCameraId, out var actor)) return null;
+            return actor;
+        }
+
         private bool TryResolveRemoteCameraTarget(int remoteId, out Entity? target)
         {
             target = null;

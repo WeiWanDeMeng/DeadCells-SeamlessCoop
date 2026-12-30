@@ -136,10 +136,21 @@ public partial class MobsSynchronization
 
     private static void InstallEliteEntrances()
     {
+        Hook_Game.loadMainLevel += (orig, game, transition, destination, flag, linkId) =>
+        {
+            // Clear before native placement. The registry resets again after
+            // placement, when we still need the tags for the first snapshot.
+            RoamingElites.Clear();
+            orig(game, transition, destination, flag, linkId);
+        };
         Hook_Level.attachMob += (orig, level, spawn) =>
         {
             var actor = orig(level, spawn);
-            if (actor != null && WorldSession != null) RememberCastleGuard(level, spawn, actor);
+            if (actor != null && WorldSession is { } net)
+            {
+                RememberCastleGuard(level, spawn, actor);
+                if (!net.IsHost) RememberRoamingElite(level, spawn, actor);
+            }
             return actor!;
         };
         Hook_ForceField.close += (orig, field, sound) =>

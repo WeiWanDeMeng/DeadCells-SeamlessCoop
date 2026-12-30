@@ -572,14 +572,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             InstallAttackWarningHooks();
             InstallControlHooks();
             InstallBossOutros();
-            dc.en.mob.Hook_S_Fly.tryToFlee += (orig, fly) =>
-            {
-                // A nearby fly can be in its native disposal frame during a group hit.
-                if (fly.destroyed || fly.life <= 0 || fly.cd?.fastCheck == null ||
-                    fly.flee == null || IsPendingReplicaDeath(fly)) return false;
-                return orig(fly);
-            };
             Hook_Mob.onDie += Hook_Mob_onDie;
+            InstallDeathReleases();
             InstallRoomDeathHooks();
             Hook_Mob.contactAttack += Hook_Mob_contactAttack;
             Hook_Mob.onTouch += Hook_Mob_onTouch;

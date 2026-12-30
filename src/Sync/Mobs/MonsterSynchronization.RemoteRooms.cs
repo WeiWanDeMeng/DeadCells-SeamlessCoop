@@ -271,6 +271,7 @@ public partial class MobsSynchronization
         _steppingRemoteRoom = true;
         try
         {
+            StepRemoteSouls(here);
             foreach (var mob in RemoteRoomMobs)
             {
                 if (mob.destroyed || mob.life <= 0) continue;

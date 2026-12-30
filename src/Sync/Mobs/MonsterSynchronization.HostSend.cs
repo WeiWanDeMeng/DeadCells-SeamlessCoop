@@ -606,7 +606,30 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
 
             var skillId = self?.id?.ToString() ?? string.Empty;
-            if (WorldSession != null && (ownerMob is dc.en.mob.boss.Queen && skillId == "grabHero" ||
+            if (ownerMob is dc.en.mob.boss.Queen queen && skillId == QueenCutSkill &&
+                net is { IsHost: true, HasRemote: true } && self != null)
+            {
+                ExecuteQueenCut(orig, queen, self, a);
+                return;
+            }
+            int? cast = IsHost(net) && ownerMob is dc.en.mob.boss.GardenerBoss gardener && self != null && IsGardenerCast(skillId)
+                ? CaptureGardenerCast(gardener, self) : null;
+            if (ownerMob is dc.en.mob.boss.KingsHand && IsThroneCast(skillId) && net is { IsHost: true, HasRemote: true })
+                cast = ownerMob._level?.entities?.length;
+            if (ownerMob is dc.en.mob.boss.Dooku step && skillId == "shadowStep" && WorldSession != null)
+            {
+                var prior = _landingStep;
+                _landingStep = step;
+                try
+                {
+                    orig(self, a);
+                    // A cooldown may prevent resetAction from choosing another
+                    // skill. In that case the normal release below is still due.
+                    if (_landingStep == null && IsHost(net)) return;
+                }
+                finally { _landingStep = prior; }
+            }
+            else if (WorldSession != null && (ownerMob is dc.en.mob.boss.Queen && skillId == "grabHero" ||
                                         ownerMob is dc.en.mob.boss.Dooku && skillId == "grab"))
             {
                 // Both callbacks test the current nemesis against the already
@@ -640,7 +663,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             // Replayed at the start of the telegraph, with the host's laser
             // target. Replaying execute again would hit the same platform twice.
             if (ownerMob is dc.en.mob.boss.DookuBeast && IsBeastLaser(skillId)) return;
-            TrySendHostMobAttack(ownerMob, OldSkillChargeCompletePacketPrefix + skillId, false, null);
+            TrySendHostMobAttack(ownerMob, OldSkillChargeCompletePacketPrefix + skillId, false, cast);
             // A charge that starts against a wall can also finish in this
             // physics step, before the first postUpdate observation.
             if (skillId == "shieldCharge") ObserveHostContact(ownerMob);
@@ -735,6 +758,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             if (IsLocalSatyrTurn(ownerMob, self)) return;
             if (IsReplicaPlainCharge(ownerMob, self) && !WorldSync.SameRuntimeObject(_bossRelease, self))
                 return;
+
+            // The smoke callback reads nemesisTarget.cx even when the
+            // target has vanished during the wind-up.
+            if (net is { IsAlive: true, HasRemote: true } && ownerMob is dc.en.mob.boss.TimeKeeper clock &&
+                self?.id?.ToString() == "smokeBomb" && !HasShurikenTarget(clock)) return;
 
             if (WorldSession is { IsHost: false } && ownerMob is dc.en.mob.Boss && self is not OldMobSkill &&
                 IsContactSkill(ownerMob, self?.id?.ToString()) && !WorldSync.SameRuntimeObject(self, _bossRelease))
@@ -844,6 +872,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             Entity? explicitTarget = null;
             try { explicitTarget = ownerMob.aTarget; } catch { }
             // Some AI calls prepare directly. Its inner hook already sent the cue.
+            if (ownerMob is dc.en.mob.boss.GardenerBoss gardener && self != null && IsGardenerCast(skillId))
+                e = CaptureGardenerCast(gardener, self);
             if (!SendsDirectCue(ownerMob, skillId))
                 TrySendHostMobAttack(ownerMob, OldSkillPreparePacketPrefix + skillId, false, e, explicitTarget);
             return true;

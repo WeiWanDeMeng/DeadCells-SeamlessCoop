@@ -6,6 +6,76 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 public partial class NetworkReplayTests
 {
     [Fact]
+    public void WorldSpawnHealthKeepsTheNewerHitWhileWaitingForTheTempleSwitch()
+    {
+        var pending = new WorldSpawnHealth();
+        var state = new NetNode.MobStateSnapshot(7, 20, 30, 1, 3600, 3600, "", "Duelist") { HealthOrder = 3 };
+        var hit = new NetNode.MobHit(1, 7, 2700, 20, 30) { HostMaxLife = 3600, HealthOrder = 4 };
+        Assert.False(pending.Hold(state));
+        pending.Reserve(7);
+        Assert.True(pending.Hold(hit));
+        pending.Reserve(7);
+        Assert.True(pending.Hold(state));
+        Assert.Equal(new ClientMobHealth(2700, 3600, 4), pending.Take(7));
+        Assert.False(pending.Hold(hit));
+        Assert.Equal(default, pending.Take(7));
+    }
+
+    [Fact]
+    public void WorldSpawnHealthDoesNotCarryOverAcrossRoomsIdsOrLevels()
+    {
+        var pending = new WorldSpawnHealth();
+        var state = new NetNode.MobStateSnapshot(7, 20, 30, 1, 3600, 3600, "", "Duelist") { HealthOrder = 5 };
+        pending.Reserve(7);
+        Assert.True(pending.Hold(state));
+        Assert.False(pending.Hold(new NetNode.MobHit(1, 8, 0, 20, 30)));
+        Assert.True(pending.Hold(new NetNode.MobHit(1, 7, 0, 20, 30) { GuardOnly = true, HealthOrder = 6 }));
+        Assert.Equal(new ClientMobHealth(3600, 3600, 5), pending.Take(7));
+        pending.Reserve(7);
+        Assert.True(pending.Hold(state));
+        pending.Clear();
+        Assert.Equal(default, pending.Take(7));
+        Assert.False(pending.Hold(state));
+    }
+
+    [Fact]
+    public void WorldSpawnSitesAreHostOnlyAndPreserveCoLocatedEggs()
+    {
+        using var host = Peer(1);
+        using var client = Peer(2);
+        var cell = new WorldSpawn(WorldSpawnKind.Egg, 145, 222);
+        var plan = new SpawnSites(412, 0, cell.Kind,
+            [new(cell, "S_WallEggWorm", false, false, 142, 218),
+             new(cell with { Ordinal = 1 }, "S_WallEggWorm", false, false, 151, 218)]);
+        var wire = plan.Pack();
+        Receive(host, wire, 2);
+        Receive(client, wire, 3);
+        Assert.False(host.TryConsumeSpawnSites(out _));
+        Assert.False(client.TryConsumeSpawnSites(out _));
+        Receive(client, wire);
+        Assert.True(client.TryConsumeSpawnSites(out var messages));
+        Assert.Equal(wire, Assert.Single(messages).Pack());
+        NetNode.ReleaseConsumedList(messages);
+
+        Assert.False(SpawnSites.TryRead(wire.Replace(",1,S_", ",0,S_"), out _));
+        Assert.False(SpawnSites.TryRead(wire.Replace("S_WallEggWorm", "Zombie"), out _));
+        Assert.False(SpawnSites.TryRead(wire.Replace("145,", "-1,"), out _));
+    }
+
+    [Fact]
+    public void WorldSpawnSitesDistinguishAnAwakenedTempleFromAnInvalidTable()
+    {
+        var cell = new WorldSpawn(WorldSpawnKind.Statue, 7, 39);
+        var plan = new SpawnSites(42, 17, cell.Kind, [new(cell, "Duelist", true, true, 7, 39)]);
+        Assert.True(SpawnSites.TryRead(plan.Pack(), out var copy));
+        Assert.Equal(plan.Sites, copy.Sites);
+        Assert.False(SpawnSites.TryRead(plan.Pack().Replace("Duelist", "Dooku"), out _));
+        Assert.False(SpawnSites.TryRead(plan.Pack() + "|", out _));
+        Assert.True(SpawnSites.TryRead((plan with { Sites = [] }).Pack(), out var spent));
+        Assert.Empty(spent.Sites);
+    }
+
+    [Fact]
     public void WorldWaveDefersBothImpsUntilTheOuterFactoryReturns()
     {
         WorldWave<object> wave = new();

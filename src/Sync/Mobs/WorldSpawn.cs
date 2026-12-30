@@ -119,3 +119,31 @@ internal sealed class WorldVisit<T> where T : class
 
     internal bool CanBind(bool dead) => Actor != null && NetId > 0 && (!DeathOnly || dead);
 }
+
+// A switch or release animation can trail the host's first HP snapshot.
+// Reserve only IDs from a live world registration. Until attachMob runs, a
+// nearby same-kind monster must not take this actor's state or hit instead.
+internal sealed class WorldSpawnHealth
+{
+    private readonly Dictionary<int, ClientMobHealth> waiting = new();
+
+    internal void Clear() => waiting.Clear();
+    internal void Reserve(int id) => waiting.TryAdd(id, default);
+    internal ClientMobHealth Take(int id) => waiting.Remove(id, out var value) ? value : default;
+
+    internal bool Hold(in NetNode.MobStateSnapshot state)
+    {
+        if (waiting.Count == 0 || !waiting.TryGetValue(state.Index, out var previous)) return false;
+        waiting[state.Index] = previous.WithState(state);
+        return true;
+    }
+
+    internal bool Hold(in NetNode.MobHit hit)
+    {
+        if (waiting.Count == 0 || !waiting.TryGetValue(hit.MobIndex, out var previous)) return false;
+        if (!hit.GuardOnly && !hit.Control.Valid && !(hit.DamageHint == 0 && hit.Source.Push.Valid) &&
+            (hit.HostMaxLife > 0 || previous.MaxLife > 0) && previous.TryHit(hit, 0, out var health))
+            waiting[hit.MobIndex] = health;
+        return true;
+    }
+}

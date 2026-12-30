@@ -70,7 +70,7 @@ public partial class MobsSynchronization
 
     private static bool UsesDirectPrepare(Mob owner, string id) =>
         owner is Dooku && id == "shadowStep" ||
-        owner is DookuBeast && id is "platformStomp" or "platformStompFromBg";
+        owner is DookuBeast && id is "platformStomp" or "platformStompFromBg" or "screenFlight";
 
     // RandDeck is shuffled independently. Match the original local pattern
     // by dimensions and cells without changing the order of the deck.
@@ -91,6 +91,12 @@ public partial class MobsSynchronization
     private static bool EncodeDraculaState(Mob owner, string packet, ref int data, ref int dir)
     {
         var id = OldSkillAction(packet);
+        if (owner is DookuBeast swarm && id == "batVolley")
+        {
+            if (!Swarms.TryGetValue(swarm, out var cast) || cast.ChargeSeed < 0) return false;
+            data = cast.ChargeSeed + 1;
+            return true;
+        }
         if (owner is Dooku d && id is "shootGrid" or "magmaBall")
         {
             data = id == "shootGrid"
@@ -106,7 +112,8 @@ public partial class MobsSynchronization
             data = (human.tcy << 15) | human.tcx;
             return true;
         }
-        var floor = ((DookuBeast)owner).targetStpPf;
+        var beast = (DookuBeast)owner;
+        var floor = id == "screenFlight" ? Flights.GetOrCreateValue(beast).Selected : beast.targetStpPf;
         if (floor is not { destroyed: false } || floor.get_leftX() is < 0 or > 0x7fff ||
             floor.get_rightX() is <= 0 or > 0x7fff) return false;
         data = (floor.get_rightX() << 15) | floor.get_leftX();
@@ -116,6 +123,13 @@ public partial class MobsSynchronization
     private static bool ApplyDraculaState(Mob owner, string packet, ref int? data)
     {
         var id = OldSkillAction(packet);
+        if (owner is DookuBeast swarm && id == "batVolley")
+        {
+            if (data is not > 0) return false;
+            Swarms.GetOrCreateValue(swarm).ChargeSeed = data.Value - 1;
+            data = null;
+            return true;
+        }
         if (owner is Dooku d && id is "shootGrid" or "magmaBall")
         {
             var deck = id == "shootGrid" ? d.shootGridPatterns : d.magmaBallPatterns;
@@ -140,6 +154,14 @@ public partial class MobsSynchronization
         if (owner is Dooku human)
         {
             if (a == 0 || human._level?.map is not { } map || a >= map.wid || b >= map.hei) return false;
+            // A phase change can cancel a volley in the frame it starts.
+            // A retried shadowStep can then arrive while that old wind-up
+            // still owns the replica. Its vanilla interrupt only cancels
+            // the corresponding delayed projectiles, never a player grab.
+            if (human.delayer != null && IsInitializedArenaActor(human) &&
+                human.getChargingOldSkill() is { destroyed: false } charge &&
+                charge.id?.ToString() is { } prior && DraculaDelay(prior) != null)
+                charge.interrupt();
             (human.tcx, human.tcy) = (a, b);
             return true;
         }
@@ -152,7 +174,8 @@ public partial class MobsSynchronization
         {
             if (floors.getDyn(i) is not DookuBreakableFloor { destroyed: false, enabled: true } local ||
                 local.get_leftX() != a || local.get_rightX() != b) continue;
-            beast.targetStpPf = local;
+            if (id == "screenFlight") Flights.GetOrCreateValue(beast).Selected = local;
+            else beast.targetStpPf = local;
             return true;
         }
         return false;

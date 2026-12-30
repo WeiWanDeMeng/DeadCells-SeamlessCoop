@@ -5,6 +5,53 @@ namespace SeamlessCoop.ProtocolReplay.Tests;
 
 public partial class NetworkReplayTests
 {
+    [Fact]
+    public void DownedPlateUsesReliableStateDuringCinematicWithoutConsumingTheRescue()
+    {
+        using var host = Peer(1);
+        using var guest = Peer(2);
+        using var observer = Peer(3);
+        var down = guest.BuildPlayerDownLine(new(2, true, 10, 20, "Challenge", bodyRoom: 0));
+        Receive(observer, Receive(host, down, 2)!);
+        foreach (var peer in new[] { host, observer })
+        {
+            Assert.True(peer.TryGetRemoteHpSnapshots(out var first));
+            Assert.True(Assert.Single(first).Downed);
+            NetNode.ReleaseConsumedList(first);
+        }
+
+        // The client uses a non-zero internal HP floor while waiting for help.
+        Receive(observer, Receive(host, "HP|2|80|100|80|1|3", 2)!);
+        foreach (var peer in new[] { host, observer })
+        {
+            Assert.True(peer.TryGetRemoteHpSnapshots(out var shown));
+            var plate = Assert.Single(shown);
+            Assert.Equal((true, 0, 100, 0, 0, 0),
+                (plate.Downed, plate.Life, plate.MaxLife, plate.Lif, plate.BonusLife, plate.Recover));
+            NetNode.ReleaseConsumedList(shown);
+            Assert.True(peer.TryConsumePlayerDownStates(out var pending));
+            Assert.True(Assert.Single(pending).IsDowned);
+            NetNode.ReleaseConsumedList(pending);
+        }
+
+        var up = guest.BuildPlayerDownLine(new(2, false, 10, 20, "Challenge", revivedBy: 3, bodyRoom: 0));
+        Receive(observer, Receive(host, up, 2)!);
+        Receive(observer, Receive(host, "HP|2|35|100|35|0|0", 2)!);
+        Assert.True(observer.TryGetRemoteHpSnapshots(out var awake));
+        Assert.False(Assert.Single(awake).Downed);
+        Assert.Equal(35, awake[0].Life);
+        NetNode.ReleaseConsumedList(awake);
+
+        Receive(observer, down);
+        observer.BeginRetry();
+        Receive(observer, down);
+        Receive(observer, "HP|2|100|100|100|0|0");
+        Assert.True(observer.TryGetRemoteHpSnapshots(out var next));
+        Assert.False(Assert.Single(next).Downed);
+        Assert.Equal(100, next[0].Life);
+        NetNode.ReleaseConsumedList(next);
+    }
+
     [Theory]
     [InlineData("Challenge", "PrisonStart", "PrisonStart", true)]
     [InlineData("Castle", "Challenge", "Castle", true)]

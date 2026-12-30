@@ -266,6 +266,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (state.Index <= 0 || s_clientMobLifecycle.IsDead(state.Generation, state.Index) ||
                         !s_latestPacketSyncIdsScratch.Add(state.Index))
                         continue;
+                    if (s_waitingWorldHealth.Hold(state)) continue;
 
                     s_batchMetadata.TryGetValue(state.Index, out var metadata);
                     hostMobTypeBySyncId.TryGetValue(state.Index, out var cachedType);
@@ -1183,6 +1184,47 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 ReceiveBossPulse(mob, attack);
                 return;
             }
+            if (mob is dc.en.mob.boss.DookuBeast dragon && ReceiveBeastAttack(dragon, attack)) return;
+            if (skillId == GiantRock)
+            {
+                if (mob is dc.en.mob.boss.Giant giant) ReceiveGiantRock(giant, attack);
+                return;
+            }
+            if (skillId == KeeperSword)
+            {
+                if (mob is dc.en.mob.boss.TimeKeeper keeper) ReceiveKeeperSword(keeper, attack);
+                return;
+            }
+            if (skillId == CollectorDrop)
+            {
+                if (mob is dc.en.mob.boss.Collector collector) ReceiveCollectorDrop(collector, attack);
+                return;
+            }
+            if (mob is dc.en.mob.boss.KingsHand king && skillId.StartsWith(ThroneBanner, StringComparison.Ordinal))
+            {
+                ReceiveBanner(king, attack);
+                return;
+            }
+            if (skillId is SporeLaunch or MushroomPlant or MushroomArm or MushroomToss)
+            {
+                if (mob is dc.en.mob.boss.GardenerBoss planter)
+                {
+                    if (skillId == SporeLaunch) ReceiveGardenerSpore(planter, attack);
+                    else ReceiveFloorMushroom(planter, attack);
+                }
+                return;
+            }
+            if (skillId.StartsWith(PortableCore.EyeBurst.Prefix, StringComparison.Ordinal))
+            {
+                if (mob is dc.en.mob.boss.Beholder firing) ReceiveEyeBurst(firing, attack);
+                return;
+            }
+            if (skillId == EyeVolleyStop)
+            {
+                if (mob is dc.en.mob.boss.Beholder eye && data == eye.bossLevel)
+                    StopEyeVolley(eye);
+                return;
+            }
             if (skillId == GolemPull)
             {
                 if (mob is dc.en.mob.Golem golem) ReceiveGolemPull(golem, targetUserId, data);
@@ -1195,6 +1237,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             }
             if (mob is dc.en.mob.Pitcher thrower && !DecodeMushroomThrow(thrower, ref skillId)) return;
             if (mob is dc.en.mob.boss.death.Death reaper && ReceiveDeathCue(reaper, attack)) return;
+            if (mob is dc.en.mob.boss.Dooku vampire && skillId.StartsWith(PortableCore.DraculaRow.Prefix, StringComparison.Ordinal))
+            {
+                ReceiveDraculaRow(vampire, attack);
+                return;
+            }
             if (mob is dc.en.mob.boss.Dooku dracula && SkipDraculaGrip(dracula, attack)) return;
             if (mob is dc.en.mob.boss.TimeKeeper clock && skillId == KeeperHookStart)
                 BeginKeeperHook(clock, attack.AttackSeq);
@@ -1230,6 +1277,14 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 mob is dc.en.mob.U28_VacuumCleaner && skillId == GorgerRelease)
                 EndSpikeWarning(mob, attack.AttackSeq);
             if (ReceiveMovementOrAnchor(mob, attack, afterWake)) return;
+            if (mob is dc.en.mob.boss.Beholder shooter && skillId == OldSkillExecutePacketPrefix + Spikes)
+            {
+                // Normal volleys fire their first row inside execute itself.
+                if (!IsInitializedArenaActor(shooter) || shooter.isDying ||
+                    !DoesLevelMatchCurrentIdentityLocked(shooter._level) || !ValidSkillOrigin(shooter, attack)) return;
+                var origin = MobFoot.FromPixels(attack.X, attack.Y);
+                shooter.setPosCase(origin.Cx, origin.Cy, origin.Xr, origin.Yr);
+            }
             if (mob is dc.en.mob.boss.Collector stomper &&
                 skillId is StompStart or StompRelease &&
                 !AlignStomp(stomper, attack)) return;
@@ -1246,8 +1301,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     mob.setPosCase(foot.Cx, foot.Cy, foot.Xr, foot.Yr);
             }
             if (mob is dc.en.mob.Fugitive lancer && !AlignFugitiveAttack(lancer, attack)) return;
+            if (mob is dc.en.mob.AmazonBrutal blades) EndPreviousServantDash(blades, attack);
             if (mob is dc.en.mob.boss.Dooku or dc.en.mob.boss.DookuBeast &&
                 !ApplyDraculaState(mob, skillId, ref data)) return;
+            if (mob is dc.en.mob.boss.GardenerBoss gardener && !ApplyGardenerCast(gardener, attack, ref data)) return;
             if (mob is dc.en.mob.boss.giant.HandBase hand && IsGiantVolley(skillId))
             {
                 // Every stage carries the key so even an isolated release can be replayed.
@@ -1270,6 +1327,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 // Force boss entity sync when attack starts to ensure projectiles/tentacles are in sync
                 if (TryGetMobSyncId(mob, out var mobSyncId))
                     EnqueueHostMobDirtyLocked(mobSyncId, HostMobDirtyFlags.State | HostMobDirtyFlags.ForceState);
+            }
+            if (mob is dc.en.mob.boss.TimeKeeper timeKeeper && skillId == KeeperSmoke)
+            {
+                ReplayKeeperSmoke(timeKeeper, attack, intent);
+                return;
             }
             if (mob is dc.en.mob.boss.MamaTick tick &&
                 skillId is OldSkillPreparePacketPrefix + "change side" or OldSkillChargeCompletePacketPrefix + "change side" or
@@ -1317,6 +1379,9 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 MobSyncTrace.LogClientAttackRoute("skipped_culled_" + traceRoute, traceSyncId, skillId);
                 return;
             }
+
+            if (ReceiveFlee(mob, skillId)) return;
+            if (mob is dc.en.mob.boss.Queen queen && ReplayQueenCut(queen, intent)) return;
 
             // JavelinSnake teleports to its own spear. Only this exact pair of
             // cues can restore and validate the anchor before running vanilla.
@@ -1475,7 +1540,11 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                 if (TryGetChargingOldSkillId(mob, out var chargingOldSkillId))
                 {
-                    if (!string.Equals(chargingOldSkillId, normalizedSkillId, StringComparison.Ordinal))
+                    // Grabbing a wall also shakes loose rocks. This instant
+                    // effect neither replaces nor interrupts the wall grab.
+                    if (!string.Equals(chargingOldSkillId, normalizedSkillId, StringComparison.Ordinal) &&
+                        !(mob is dc.en.mob.boss.DookuBeast && normalizedSkillId == "wallRocks" &&
+                          chargingOldSkillId == "grabWall"))
                     {
                         // The host can interrupt its previous skill to grab.
                         // A stale replica wind-up must not swallow that release.
@@ -1492,7 +1561,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (ResolveClientAttackTargetEntity(mob, intent.TargetUserId) == null)
                     TrySetClientMobAttackTarget(mob, 0, intent.AttackDir, forceRetarget: true);
 
-                if (!TryResolveClientExecuteTargetEntity(mob, intent.TargetUserId, out _))
+                bool anchored = HasBeastAnchor(mob, normalizedSkillId);
+                if (!anchored && !TryResolveClientExecuteTargetEntity(mob, intent.TargetUserId, out _))
                     return;
 
                 bool timerFinished = false;
@@ -1502,6 +1572,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         timerFinished = clientQueuedOldSkillMarkers.TryGetValue(mob, out var fired) && fired == normalizedSkillId;
                 }
                 int? nativeData = mob is dc.en.mob.boss.giant.HandBase && normalizedSkillId == "chargeSuper" ||
+                                  mob is dc.en.mob.boss.KingsHand && IsThroneCast(normalizedSkillId) ||
                                   mob is dc.en.mob.boss.death.Death && normalizedSkillId == "scytheThrow" ||
                                   mob is dc.en.mob.AmazonSurvival && normalizedSkillId == "wreckingBallThrow"
                     ? null : intent.Data;
@@ -1513,7 +1584,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     }
                     else if (normalizedSkillId == "rotor") PrepareRotor(oldSkill, intent.Data);
                     else if (IsLinkedWeapon(mob, normalizedSkillId)) PrepareWeaponReplay(oldSkill);
-                    else if (UsesDirectPrepare(mob, normalizedSkillId) ||
+                    else if (anchored || UsesDirectPrepare(mob, normalizedSkillId) ||
                              !TryExecuteClientOldSkillNativeLike(oldSkill, nativeData))
                         oldSkill.prepare(nativeData);
                 }
@@ -1623,7 +1694,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 if (ResolveClientAttackTargetEntity(mob, intent.TargetUserId) == null)
                     TrySetClientMobAttackTarget(mob, 0, intent.AttackDir, forceRetarget: true);
 
-                if (!TryResolveClientExecuteTargetEntity(mob, intent.TargetUserId, out _))
+                bool anchored = HasBeastAnchor(mob, normalizedSkillId);
+                if (!anchored && !TryResolveClientExecuteTargetEntity(mob, intent.TargetUserId, out _))
                     return;
 
                 if (oldSkill is OldMobSkill charged && WaitForHostRelease(mob, normalizedSkillId, charged))
@@ -1663,7 +1735,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         PrepareRotor(rotor, intent.Data);
                         return;
                     }
-                    if (UsesDirectPrepare(mob, normalizedSkillId))
+                    if (anchored || UsesDirectPrepare(mob, normalizedSkillId))
                     {
                         oldSkill.prepare(null);
                         return;

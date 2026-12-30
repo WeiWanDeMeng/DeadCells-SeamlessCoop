@@ -649,6 +649,7 @@ namespace SeamlessCoop
                     var client = EnsureClientKingSlot(index);
                     if (client == null)
                         continue;
+                    client.ClearScenePose();
                     if (!hadClientBefore)
                     {
                         createdSlots++;
@@ -1395,10 +1396,7 @@ namespace SeamlessCoop
 
             var head = clientHeads[slot];
             clientHeads[slot] = null;
-            if (head != null && !TryDisposeRuntimeProcessImmediately(head))
-            {
-                try { head.dispose(); } catch { }
-            }
+            head?.ReleaseRemote();
             pendingClientHeadRecreate[slot] = false;
             ResetGhostHeadRuntimeState(slot);
 
@@ -1493,17 +1491,7 @@ namespace SeamlessCoop
             _pendingClientDisposeTicks.Remove(slot);
             var head = clientHeads[slot];
             clientHeads[slot] = null;
-            if (head != null)
-            {
-                try
-                {
-                    if (!TryDisposeRuntimeProcessImmediately(head))
-                        head.dispose();
-                }
-                catch
-                {
-                }
-            }
+            head?.ReleaseRemote();
             clients[slot] = null!;
             pendingClientHeadRecreate[slot] = false;
             ResetGhostHeadRuntimeState(slot);
@@ -1527,7 +1515,7 @@ namespace SeamlessCoop
             var head = clientHeads[slot];
             if (head != null)
             {
-                head.dispose();
+                head.ReleaseRemote();
                 clientHeads[slot] = null;
             }
             pendingClientHeadRecreate[slot] = false;
@@ -1765,24 +1753,25 @@ namespace SeamlessCoop
             RuntimeHitchWatch.LogSlow(Logger, key, stepMs, details);
         }
 
-        private void PlayGhostAnim(GhostKing client, string anim, int? queueAnim, bool? g)
+        private void PlayGhostAnim(GhostKing client, string anim, int? queueAnim, bool? g, bool visualOnly = false)
         {
             if (client?.spr?._animManager == null) return;
             if (string.IsNullOrWhiteSpace(anim)) return;
-            if (InteractionReplay.TryPlay(client, anim, queueAnim, g)) return;
+            if (InteractionReplay.TryPlay(client, anim, queueAnim, g, visualOnly)) return;
             if (SeamlessCoop.Ghost.KingWeaponSupport.IsUnsafeRemoteGhostAnimation(anim)) return;
-            if (anim == "idle" && client.kingWeaponsManager?.DeferBowIdle() == true) return;
+            if (!visualOnly && anim == "idle" && client.kingWeaponsManager?.DeferBowIdle() == true) return;
             var animManager = client.spr._animManager;
             if (anim is FountainReplay.Start or FountainReplay.End)
             {
-                FountainReplay.Play(client, anim);
+                FountainReplay.Play(client, anim, visualOnly);
                 return;
             }
+            if (visualOnly && client.spr.lib?.groups?.exists(anim.AsHaxeString()) != true) return;
             if (SeamlessCoop.Ghost.RemoteWeaponReplay.IsShieldPose(anim))
             {
                 // The sender may have queued block behind a custom sequence.
                 // Play it directly on the ghost, which has no such sequence.
-                client.kingWeaponsManager?.StopReplayingWeapon();
+                if (!visualOnly) client.kingWeaponsManager?.StopReplayingWeapon();
                 var group = anim.AsHaxeString();
                 if (client.spr.lib?.groups?.exists(group) == true)
                     animManager.play(group, null, null).stopOnLastFrame(Ref<bool>.Null);
@@ -1801,7 +1790,7 @@ namespace SeamlessCoop
             // queued return to idle without clipping the last bottle frames.
             if (anim == "idle" && current is FountainReplay.Loop or FountainReplay.End)
             {
-                FountainReplay.Play(client, FountainReplay.End);
+                FountainReplay.Play(client, FountainReplay.End, visualOnly);
                 return;
             }
 

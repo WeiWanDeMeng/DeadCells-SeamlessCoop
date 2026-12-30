@@ -18,7 +18,7 @@ internal static class InteractionReplay
         manager is { destroyed: false, stack: { length: > 0 } stack }
             ? stack.getDyn(0) as AnimInstance : null;
 
-    internal static bool TryPlay(GhostKing ghost, string pose, int? value, bool? reverse)
+    internal static bool TryPlay(GhostKing ghost, string pose, int? value, bool? reverse, bool visualOnly = false)
     {
         if (pose == InTransit) return true;
         if (pose is not (Carry or Arrival or Door)) return false;
@@ -28,7 +28,7 @@ internal static class InteractionReplay
         if (manager == null || manager.destroyed || sprite?.lib?.groups?.exists(group) != true)
             return true;
 
-        ghost.kingWeaponsManager?.StopReplayingWeapon();
+        if (!visualOnly) ghost.kingWeaponsManager?.StopReplayingWeapon();
         manager.play(group, null, null).stopOnLastFrame(Ref<bool>.Null);
         if (Current(manager) is not { } action) return true;
         if (pose == Door)

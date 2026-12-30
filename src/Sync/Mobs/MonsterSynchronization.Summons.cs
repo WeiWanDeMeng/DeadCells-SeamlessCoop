@@ -28,9 +28,31 @@ public partial class MobsSynchronization
             for (int i = first, end = entities.length; i < end; i++)
                 if (entities.getDyn(i) is Skull child) MarkHostSummon(child, mage);
         };
-        Hook_S_ZombieFly.tryToFlee += (orig, fly) =>
-            !fly.destroyed && fly.life > 0 && fly.cd?.fastCheck != null &&
-            fly.flee != null && !IsPendingReplicaDeath(fly) && orig(fly);
+        Hook_Fly.tryToFlee += (orig, fly) => CanRollFlee(fly, fly.flee) && orig(fly);
+        Hook_S_Fly.tryToFlee += (orig, fly) => CanRollFlee(fly, fly.flee) && orig(fly);
+        Hook_S_ZombieFly.tryToFlee += (orig, fly) => CanRollFlee(fly, fly.flee) && orig(fly);
+        Hook_Harpy.tryToFlee += (orig, fly) => CanRollFlee(fly, fly.flee) && orig(fly);
+    }
+
+    // Group damage can find a neighbour in its disposal frame. A live
+    // replica must not roll again and interrupt a different attacker.
+    private static bool CanRollFlee(Mob fly, OldSkill? flee) =>
+        fly.life > 0 && CanUseAttack(flee, fly) && !IsPendingReplicaDeath(fly) &&
+        !(WorldSession is { IsHost: false } && IsSyncMob(fly));
+
+    private static bool ReceiveFlee(Mob mob, string packet)
+    {
+        if (packet is not (OldSkillExecutePacketPrefix + "flee" or OldSkillPreparePacketPrefix + "flee") ||
+            mob is not (Fly or S_Fly or S_ZombieFly or Harpy)) return false;
+
+        // This instant skill executes before its prepare marker. The native
+        // callback picks a random impulse, already in the host's movement.
+        if (packet == OldSkillExecutePacketPrefix + "flee" && CanUpdateCharge(mob) && IsInHeroRoom(mob))
+        {
+            mob.interruptSkills();
+            mob.unlockAi();
+        }
+        return true;
     }
 
     private static bool IsSummonRelease(Mob? owner, OldSkill skill) => owner switch
@@ -82,15 +104,16 @@ public partial class MobsSynchronization
         return true;
     }
 
-    private static int GetSummonerIdLocked(Mob child)
+    private static int GetSummonerIdLocked(Mob child, out HostSpawn? origin)
     {
+        s_hostSummons.TryGetValue(child, out origin);
         Mob? parent = child switch
         {
             S_Fly or S_ZombieFly or S_Worm => child.parent as Mob,
             Spawnling spawn => spawn.source,
             _ => null
         };
-        if (parent == null && s_hostSummons.TryGetValue(child, out var origin)) parent = origin.Owner;
+        parent ??= origin?.Owner;
         return parent != null && MobToId.TryGetValue(CanonicalSpawnLocked(parent), out int id) ? id : 0;
     }
 

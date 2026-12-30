@@ -64,14 +64,66 @@ public partial class MobsSynchronization
         Hook_Collector.initSkills += (orig, boss) =>
         {
             orig(boss);
-            if (boss.bigStompSkill is { } stomp) WatchSpikeCharge(boss, stomp);
+            if (boss.bigStompSkill is { } stomp)
+            {
+                WatchSpikeCharge(boss, stomp);
+                if (stomp.dynOnExecute is { } impact)
+                    stomp.dynOnExecute = ratio =>
+                    {
+                        if (WorldSession is not { IsHost: false })
+                        {
+                            impact.Invoke(ratio);
+                            return;
+                        }
+                        // The stomp schedules its ceiling drops on the boss
+                        // delayer. Preserve its spikes and impact, but leave
+                        // the delayed random launches on the host timeline.
+                        var timeline = boss.delayer;
+                        var local = new dc.libs.Delayer(60);
+                        try
+                        {
+                            boss.delayer = local;
+                            impact.Invoke(ratio);
+                        }
+                        finally
+                        {
+                            boss.delayer = timeline;
+                            local.destroy();
+                        }
+                    };
+            }
             if (boss.throwBombSkill is not { dynOnCharging: { } aim } bomb) return;
+            if (bomb.dynOnExecute is { } release)
+                bomb.dynOnExecute = ratio =>
+                {
+                    var previous = _throwingBomb;
+                    _throwingBomb = boss;
+                    try { release.Invoke(ratio); }
+                    finally { _throwingBomb = previous; }
+                };
             // A disconnect clears the target before the old level stops
             // ticking. No active session does not imply a valid target.
             bomb.dynOnCharging = ratio =>
             {
                 if (HasBombTarget(boss)) aim.Invoke(ratio);
             };
+        };
+        // Later summoning rooms also have periodic ceiling drops independent
+        // of bigStomp. Aimed throws already carry their own landing cell.
+        Hook_Collector.spawnBomb += (orig, boss) =>
+        {
+            if (WorldSession is not { IsHost: false }) orig(boss);
+        };
+        Hook_CollectorBomb.init += (orig, bomb) =>
+        {
+            orig(bomb);
+            if (WorldSession is not { IsHost: true, HasRemote: true } || bomb.destroyed ||
+                bomb.collector is not { ready: true, destroyed: false, phase: >= 1 and <= 4 } owner ||
+                WorldSync.SameRuntimeObject(owner, _throwingBomb) ||
+                bomb.cx is < 0 or >= 1024 || bomb.cy is < 0 or >= 1024) return;
+            var fraction = Math.Clamp((int)Math.Round(bomb.xr * 511), 0, 511);
+            TrySendHostMobAttack(owner, CollectorDrop, false,
+                ((owner.phase - 1) << 29) | (bomb.cx << 19) | (bomb.cy << 9) | fraction);
         };
         Hook_CollectorBomb.throwUsingFakePhysics += (orig, bomb, x, y) =>
         {
@@ -117,6 +169,18 @@ public partial class MobsSynchronization
     }
 
     [ThreadStatic] private static int? _bombCell;
+    [ThreadStatic] private static Collector? _throwingBomb;
+    private const string CollectorDrop = "@collector:ceiling";
+
+    private static void ReceiveCollectorDrop(Collector boss, NetNode.MobAttack cue)
+    {
+        if (!boss.ready || boss.life <= 0 || !IsInHeroRoom(boss) || !DoesLevelMatchCurrentIdentityLocked(boss._level) ||
+            cue.Data is not int raw || raw <= 0 || (raw >> 29) + 1 != boss.phase) return;
+        int x = (raw >> 19) & 1023, y = (raw >> 9) & 1023;
+        if (boss._level.map is not { } map || x >= map.wid || y >= map.hei) return;
+        var bomb = new CollectorBomb(boss, x, y) { xr = (raw & 511) / 511d };
+        bomb.init();
+    }
 
     private static bool HasBombTarget(Collector boss) =>
         !boss.destroyed && boss.aTarget is { destroyed: false } target && boss._level?.map != null &&

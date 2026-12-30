@@ -269,7 +269,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     if (!ShouldAcceptPacketGenerationLocked(hit.Generation, ref rejectedCount, ref rejectedGeneration))
                         continue;
 
-                    if (!isHost && s_clientMobLifecycle.IsDead(hit.Generation, hit.MobIndex)) continue;
+                    if (!isHost && (s_clientMobLifecycle.IsDead(hit.Generation, hit.MobIndex) ||
+                        s_waitingWorldHealth.Hold(hit))) continue;
                     if (isHost && !IsKnownRemoteHitSenderOnHost(net, hit.UserId))
                         continue;
 

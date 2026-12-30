@@ -14,7 +14,7 @@ public partial class MobsSynchronization
         mob is dc.en.pet.PetMob or dc.en.pet.AdeleScytheGhost or Decoy or
             S_HeroWorm or S_HeroChicken or FlyingCrow or ShopMimic or MariaCat || IsPersonalWorldSpawn(mob);
 
-    private sealed record HostSpawn(Mob? Owner, int CampCells);
+    private sealed record HostSpawn(Mob? Owner, int CampCells, int RaisedFrom);
     private static readonly ConditionalWeakTable<Mob, HostSpawn> s_hostSummons = new();
 
     private static Mob CanonicalSpawnLocked(Mob actor)
@@ -23,7 +23,7 @@ public partial class MobsSynchronization
         return index >= 0 ? trackedMobs[index] : actor;
     }
 
-    private static void MarkHostSummon(Mob child, Mob? summoner = null, int campCells = 0)
+    private static void MarkHostSummon(Mob child, Mob? summoner = null, int campCells = 0, int raisedFrom = 0)
     {
         if (!IsHost(LobbySession.NetRef) || child.destroyed || IsLocalEncounter(child)) return;
         if (summoner is { destroyed: false } && WorldSync.SameRuntimeObject(summoner._level, child._level))
@@ -32,7 +32,7 @@ public partial class MobsSynchronization
         lock (Sync)
         {
             s_hostSummons.AddOrUpdate(CanonicalSpawnLocked(child),
-                new(summoner == null ? null : CanonicalSpawnLocked(summoner), campCells));
+                new(summoner == null ? null : CanonicalSpawnLocked(summoner), campCells, raisedFrom));
         }
     }
 

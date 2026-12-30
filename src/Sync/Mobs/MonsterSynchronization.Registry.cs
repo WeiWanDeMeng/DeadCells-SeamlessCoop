@@ -128,6 +128,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
             var frame = GetCurrentFrame(null);
             bool complete;
+            bool sendSites;
             lock (Sync)
             {
                 if (s_lastHostMobRegistryToken != identityToken)
@@ -146,6 +147,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 var newOnly = frame - s_lastHostMobRegistrySendFrame < HostAuthoritativeBootstrapResyncIntervalFrames;
                 if (newOnly && s_unannouncedHostMobIds.Count == 0)
                     return;
+                sendSites = !newOnly && s_hostMobRegistryResendsRemaining == HostAuthoritativeBootstrapResyncCount;
                 if (!newOnly)
                 {
                     s_lastHostMobRegistrySendFrame = frame;
@@ -154,6 +156,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                 complete = BuildHostMobRegistryEntriesLocked(identityToken, s_mobRegistryScratch, newOnly);
             }
 
+            if (sendSites) PublishSpawnSites(net, identityToken);
             if (s_mobRegistryScratch.Count == 0)
                 return;
 
@@ -197,11 +200,12 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     continue;
                 }
                 var type = BuildMobStateTypeSignature(mob);
+                int summoner = GetSummonerIdLocked(mob, out var summon);
                 if (s_shrineOrigins.TryGetValue(mob, out var shrine))
                     type = shrine.Tag(type);
-                else type = TagWorldSpawn(mob, type);
+                else type = TagWorldSpawn(mob, type, summon);
                 dst.Add(new NetNode.MobRegistryEntry(netId, generation, type, x, y,
-                    GetSummonerIdLocked(mob), mob.elite, s_hostSummons.TryGetValue(mob, out var summon), room,
+                    summoner, mob.elite, summon != null, room,
                     campCells: summon?.CampCells ?? 0));
                 if (s_unannouncedHostMobIds.Remove(netId))
                     s_unboundSpawnPositions.Remove(mob);
@@ -237,6 +241,15 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
 
                         if (s_clientMobRooms.TryGetValue(entry.NetId, out var priorRoom) && priorRoom != entry.Room)
                             continue;
+                        if (entry.Type.StartsWith(RaisedSpawn.Marker, StringComparison.Ordinal))
+                        {
+                            if (!RaisedSpawn.TryRead(ref entry, out int source) ||
+                                s_clientMobRooms.TryGetValue(source, out int sourceRoom) && sourceRoom != entry.Room)
+                                continue;
+                            // LinkSummonLocked also needs the plain type in its second pass.
+                            entries[i] = entry;
+                            ConsumeRaisedSoul(source, entry.NetId);
+                        }
                         s_clientMobRooms[entry.NetId] = entry.Room;
 
                         // A death-only registration is evidence for MOBDIE, never a spawn
@@ -266,6 +279,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                                 entry.Type,
                                 entry.X,
                                 entry.Y,
+                                entry.Elite,
                                 reservedMobs: s_registryBindReservedScratch,
                                 out var bound) &&
                             bound != null)
@@ -289,7 +303,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                         // Duplicate guard: if an UNBOUND same-type candidate still sits near this
                         // entry, a later MOBREG burst can bind it — spawning a replica now would
                         // double the enemy on this client. Defer instead.
-                        if (!entry.RequiresReplica && HasUnboundSameTypeCandidateNearLocked(entry.NetId, entry.Type, entry.X, entry.Y))
+                        if (!entry.RequiresReplica && HasUnboundSameTypeCandidateNearLocked(entry.NetId, entry.Type, entry.X, entry.Y, entry.Elite))
                         {
                             MobSyncTrace.LogBindSyncId(
                                 "mobreg_defer_unbound_candidate",
@@ -344,7 +358,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
         /// True when an unbound, type-matching tracked mob sits within the registry bind radius of
         /// (x,y) — i.e. a future MOBREG bind can still claim this entry without a replica spawn.
         /// </summary>
-        private static bool HasUnboundSameTypeCandidateNearLocked(int netId, string? type, double x, double y)
+        private static bool HasUnboundSameTypeCandidateNearLocked(int netId, string? type, double x, double y, bool elite)
         {
             if (string.IsNullOrWhiteSpace(type) || !double.IsFinite(x) || !double.IsFinite(y))
                 return false;
@@ -357,7 +371,8 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     continue;
                 if (MobToId.ContainsKey(mob))
                     continue;
-                if (!DoesMobMatchStateType(mob, type) || !HasRegisteredRoomLocked(netId, mob))
+                if (!DoesMobMatchStateType(mob, type) || !HasRegisteredRoomLocked(netId, mob) ||
+                    (!elite && IsInitialElite(mob)))
                     continue;
 
                 try
@@ -384,6 +399,7 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
             string? type,
             double x,
             double y,
+            bool elite,
             HashSet<Mob>? reservedMobs,
             out Mob? bound)
         {
@@ -411,7 +427,10 @@ namespace SeamlessCoop.Mobs.MobsSynchronization
                     continue;
                 if (!IsStateRebindCandidateLocked(mob))
                     continue;
-                if (!DoesMobMatchStateType(mob, type) || !HasRegisteredRoomLocked(netId, mob))
+                // A regular registration must neither consume a key guardian
+                // nor turn a locally rolled elite into an ordinary monster.
+                if (!DoesMobMatchStateType(mob, type) || !HasRegisteredRoomLocked(netId, mob) ||
+                    (!elite && IsInitialElite(mob)))
                     continue;
 
                 double dx;

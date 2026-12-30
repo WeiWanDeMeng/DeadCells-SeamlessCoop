@@ -123,6 +123,22 @@ public partial class MobsSynchronization
             // onBossLevelUp. Those actions have their own host-owned messages.
             Bosses.BossReflection.TryInterruptMobSkills(boss);
             boss.bossLevel = target;
+            if (boss is Beholder eye && target is >= 1 and <= 7)
+            {
+                // A full snapshot can arrive before the interrupt cue.
+                StopEyeVolley(eye);
+                // Mirror only the attack parameters from Beholder.onBossLevelUp.
+                // Even phases keep the previous set during the tentacle wave.
+                // A late snapshot can skip that phase. Never replay the camera
+                // lock, spawn tentacles or restart an in-flight volley here.
+                (eye.numSpikesThrowed, eye.numShootSpikes, eye.speedBreathing) = target switch
+                {
+                    1 or 2 => (4, 1, 10),
+                    3 or 4 => (4, 2, 8),
+                    5 or 6 => (5, 3, 6),
+                    _      => (6, 4, 3)
+                };
+            }
             if (boss is Dooku dooku && target >= 3 &&
                 dooku.getOldSkill("shadowStep".AsHaxeString()) is { } step)
                 step.chargeMul = dooku.speedMultiplier;

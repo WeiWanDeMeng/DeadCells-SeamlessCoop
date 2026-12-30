@@ -26,9 +26,11 @@ public sealed partial class NetNode : IDisposable
             Attempt++;
             ClearRemoteRoomMarkers();
             ClearMobSyncQueues();
+            _pendingDevices.Clear();
             _pendingExitReadyStates.Clear();
             _pendingExitTransitionCommits.Clear();
             _pendingPlayerDownStates.Clear();
+            foreach (var player in _remotes.Values) player.Downed = false;
             _pendingPlayerReviveRequests.Clear();
             _pendingAttacks.Clear();
             _latestHostSpawnAnchor = null;

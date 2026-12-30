@@ -6,7 +6,7 @@
 
 **本 MOD 仅支持 Steam 版《死亡细胞》（Windows x64）。** 当前适配的游戏版本为 build `23762174`。
 
-**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 2.1.5 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.5/SeamlessCoop-2.1.5-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.5/SeamlessCoop-2.1.5-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
+**[Steam 创意工坊订阅](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[下载 2.1.7 完整包](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.7/SeamlessCoop-2.1.7-win-x64.zip)** · [SHA-256 校验文件](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.7/SeamlessCoop-2.1.7-win-x64.zip.sha256) · [中文操作说明](QuickStart.txt)
 
 ## 安装与开局
 
@@ -275,7 +275,7 @@ Team up with Steam friends in a party of **2–6 players**. Bring your own saves
 
 **This mod supports only the Steam version of Dead Cells on Windows x64.** The supported game build is `23762174`.
 
-**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 2.1.5 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.5/SeamlessCoop-2.1.5-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.5/SeamlessCoop-2.1.5-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
+**[Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861553814)** · **[Download the full 2.1.7 package](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.7/SeamlessCoop-2.1.7-win-x64.zip)** · [SHA-256 checksum](https://github.com/WeiWanDeMeng/DeadCells-SeamlessCoop/releases/download/v2.1.7/SeamlessCoop-2.1.7-win-x64.zip.sha256) · [Quick start guide in Chinese](QuickStart.txt)
 
 ## Getting started
 

@@ -32,6 +32,7 @@ public partial class MobsSynchronization
 
     private static void InstallPylonHooks()
     {
+        InstallThroneBanners();
         Hook_Entity.init += (orig, entity) =>
         {
             orig(entity);
@@ -82,6 +83,7 @@ public partial class MobsSynchronization
 
         Hook_Entity.applyAttackResult += (orig, entity, attack) =>
         {
+            if (entity is KingsHandBomb flag && ReportBannerHit(flag, attack)) return;
             if (entity is not ShieldPylon crystal || LobbySession.NetRef is not { IsAlive: true, IsHost: false } net ||
                 FindPylon(crystal) is not { } link)
             {
@@ -117,6 +119,21 @@ public partial class MobsSynchronization
                 foreach (var hit in hits)
                 {
                     if (!IsKnownRemoteHitSenderOnHost(net, hit.Sender)) continue;
+                    if (hit.Id >= BannerId)
+                    {
+                        ApplyBannerHit(hit, generation);
+                        continue;
+                    }
+                    if (hit.Id >= MushroomId)
+                    {
+                        ApplyMushroomHit(hit, generation);
+                        continue;
+                    }
+                    if (hit.Id >= SickleId)
+                    {
+                        ApplySickleHit(hit, generation);
+                        continue;
+                    }
                     foreach (var link in Pylons)
                     {
                         var p = link.Crystal;

@@ -23,6 +23,7 @@ public sealed partial class NetNode
             _pylonHits.Clear();
             _goldPickups.Clear();
             _pendingWorldSpawns.Clear();
+            _pendingSpawnSites.Clear();
             _pendingHunts.Clear();
             _pendingExitReadyStates.Clear();
             _pendingExitTransitionCommits.Clear();
@@ -34,6 +35,7 @@ public sealed partial class NetNode
             _pendingInterDoorEvents.Clear();
             _pendingInterElevatorEvents.Clear();
             _pendingInterPressurePlateEvents.Clear();
+            _pendingDevices.Clear();
             _pendingInterTreasureChestEvents.Clear();
             _pendingInterVineLadderEvents.Clear();
             _pendingInterTeleportEvents.Clear();

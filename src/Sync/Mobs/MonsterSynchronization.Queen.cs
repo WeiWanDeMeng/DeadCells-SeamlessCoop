@@ -19,6 +19,7 @@ public partial class MobsSynchronization
 
     private static void InstallQueenLevels()
     {
+        InstallQueenCuts();
         InstallQueenCombat();
         dc.cine.Hook_FakeHeroDeath.hitQueenFor += (orig, scene, amount) =>
         {
@@ -32,11 +33,15 @@ public partial class MobsSynchronization
         };
         Hook_Queen.fixedUpdate += (orig, queen) =>
         {
+            bool finalCut = queen.lastCutReady && queen.bossLevel == 6 && WorldSession != null;
+            if (finalCut && WorldSession is { IsHost: false }) queen.lastCutReady = false;
             orig(queen);
             if (WorldSession is { IsHost: false } client && !queen.destroyed && queen.ready && queen.life > 0)
                 ObserveQueenThreat(client, queen);
             if (WorldSession is not { IsHost: true } net || queen.destroyed || queen.life <= 0 ||
                 !queen.ready || OwnsOutro(queen)) return;
+            if (finalCut && !queen.lastCutReady && queen.bossLevel == 6)
+                TrySendHostMobAttack(queen, QueenCutNow, false, 6);
             if (TryGetCurrentLevelIdentityToken(out int generation) && net.TakeQueenStrikes(generation) is > 0 and var strikes)
             {
                 queen.life = (int)Math.Max(1L, queen.life - strikes * (long)(queen.maxLife * 0.02));

@@ -50,6 +50,10 @@ public partial class MobsSynchronization
         Hook_Bullet.initOrigin += (orig, bullet, x, y) =>
         {
             orig(bullet, x, y);
+            if (bullet is dc.en.bu.DookuBFireBall { speed: > 0 } fire &&
+                fire.parent is dc.en.mob.boss.DookuBeast beast && WorldSession is { IsHost: true } &&
+                Math.Abs(y - beast.skyBallYSpawnPos) < .01)
+                SendBeastShot(beast, fire, PortableCore.BeastShot.Rain, fire.speed);
             if (bullet.parent is not AmazonTactic { destroyed: false, airShoot: true, telejumping: true } archer ||
                 WorldSession is not { IsHost: true }) return;
             int shot = ServantArrow.Encode(archer.angle, archer.airShootIsDownAnim);

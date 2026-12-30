@@ -17,6 +17,7 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
         private readonly MMTracker?[] _teammates = new MMTracker?[CoopParty.Capacity];
         private MiniMap? _owner;
         private MapPlayerNames? _names;
+        private readonly TeammateDirections _directions = new();
         public Minimapreveal() => EventSystem.AddReceiver(this);
 
         void IOnAdvancedModuleInitializing.OnAdvancedModuleInitializing(WorldSync entry)
@@ -30,6 +31,7 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
                 {
                     _owner = null;
                     _names = null;
+                    _directions.Reset();
                     Array.Clear(_markers);
                     Array.Clear(_teammates);
                 }
@@ -42,6 +44,7 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
             orig(self, max);
             _owner = self;
             _names = null;
+            _directions.Reset();
             Array.Clear(_teammates);
             for (var i = 0; i < _markers.Length; i++)
             {
@@ -104,11 +107,25 @@ namespace SeamlessCoop.MultiplayerModUI.Minimap
                 if (!marker.visible) marker.set_visible(true);
             }
 
-            orig(self);
+            // Use the camera target only for the native corner map's pan.
+            // Fullscreen focus, teleport selection and the local tracker stay local.
+            var previous = self.followEntity;
+            var spectated = active && !self.isFullscreen &&
+                WorldSync.IsLocalPlayerDowned() && WorldSync.SameRuntimeObject(previous, WorldSync.me)
+                ? WorldSync.SpectatedTeammate() : null;
+            if (spectated != null) self.followEntity = spectated;
+            try { orig(self); }
+            finally
+            {
+                if (spectated != null && WorldSync.SameRuntimeObject(self.followEntity, spectated))
+                    self.followEntity = previous;
+            }
             if (active && self.isFullscreen && self.mask.visible)
                 (_names ??= new MapPlayerNames(self.mask)).Update(self, local, _teammates);
             else
                 _names?.Hide();
+            if (active) _directions.Update(self, local);
+            else _directions.Hide();
         }
     }
 }

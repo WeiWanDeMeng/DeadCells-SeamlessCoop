@@ -8,7 +8,21 @@ namespace SeamlessCoop.Mobs.MobsSynchronization;
 public partial class MobsSynchronization
 {
     private const string BossPulse = "@boss:pulse";
+    private const string EyeVolleyStop = "@beholder:stop-volley";
     [ThreadStatic] private static Beholder? _levellingEye;
+
+    // Native spikesShoot / megaSpikesShoot schedule each follow-up on the
+    // boss's cooldown list, independently of the initiating OldSkill.
+    private static bool HasEyeVolley(Beholder eye) =>
+        HasWallTimer(eye, SpikesTimer) || HasWallTimer(eye, MegaSpikesTimer);
+
+    private static void StopEyeVolley(Beholder eye)
+    {
+        if (eye is { ready: true, isDying: false, life: > 0, destroyed: false } &&
+            HasEyeVolley(eye) && IsInHeroRoom(eye) && DoesLevelMatchCurrentIdentityLocked(eye._level) &&
+            !WorldSync.IsLocalBossIntroCineActive() && !OwnsOutro(eye))
+            eye.onStun();
+    }
 
     // The client advances these phases without running the host AI, hand
     // resets or tentacle spawns. Send the actual cast once, never a snapshot.
@@ -31,6 +45,17 @@ public partial class MobsSynchronization
             orig(boss);
             // The last tentacle advances the phase. Earlier ones only roar.
             SendBossPulse(boss, WorldSync.SameRuntimeObject(_levellingEye, boss));
+        };
+        Hook_Beholder.onCooldownEnd += FireEyeBurst;
+        Hook_Beholder.onStun += (orig, eye) =>
+        {
+            // prepareLevelUp interrupts the volley before the trip back to
+            // centre. The scream at the end of that trip clears live spikes.
+            bool firing = WorldSession is { IsHost: true, HasRemote: true } && HasEyeVolley(eye);
+            orig(eye);
+            if (eye.destroyed || !HasEyeVolley(eye)) EyeBursts.Remove(eye);
+            if (firing && !eye.destroyed && eye.life > 0 && !HasEyeVolley(eye) && !OwnsOutro(eye))
+                TrySendHostMobAttack(eye, EyeVolleyStop, false, eye.bossLevel);
         };
     }
 

@@ -6,7 +6,9 @@ using SeamlessCoop.Network;
 
 public sealed partial class NetNode
 {
-    internal const int PetLimit = 6;
+    // Pollo Power can display the transformed player and eight eggs at
+    // once, alongside existing pets. Keep the one-datagram byte cap.
+    internal const int PetLimit = 16;
     private long _nextPetSample;
     private int _petClears;
 

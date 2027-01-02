@@ -187,13 +187,49 @@ public partial class NetworkReplayTests
     }
 
     [Fact]
-    public void RemoteBoltIsJustOneFxEventEvenIfNoInterruptFollows()
+    public void EggExplosionReachesAnotherGuestOnlyAsASameRoomEffect()
+    {
+        using var host = Peer(1);
+        using var observer = Peer(3);
+        var burst = new EggBurst(600, 155);
+        Receive(observer, Receive(host, $"ATK|2|{burst.Pack()}|-1|409|8|ATK", 2)!);
+        foreach (var peer in new[] { host, observer })
+        {
+            Assert.True(peer.TryConsumeRemoteAttacks(out var attacks));
+            var fx = Assert.Single(attacks);
+            Assert.Equal(2, fx.Id);
+            Assert.True(EggBurst.TryRead(fx, 409, 8, out var received));
+            Assert.Equal(burst, received);
+            Assert.False(EggBurst.TryRead(fx, 409, 0, out _));
+            Assert.False(EggBurst.TryRead(fx, 410, 8, out _));
+            Assert.False(peer.TryConsumeRemoteAttacks(out _));
+            Assert.False(peer.TryConsumeRemoteWeaponSnapshots(out _));
+        }
+    }
+
+    [Theory]
+    [InlineData("__sc_egg,1,")]
+    [InlineData("__sc_egg,0,1,2")]
+    [InlineData("__sc_egg,100001,2")]
+    [InlineData("__sc_egg,0,-100001")]
+    public void InvalidEggExplosionsAreIgnored(string text) =>
+        Assert.False(EggBurst.TryRead(new(2, text, -1, 25, 0, RemoteAttackAction.Attack), 25, 0, out _));
+
+    [Theory]
+    [InlineData((int)LightningEffect.Beam)]
+    [InlineData((int)LightningEffect.Whip)]
+    [InlineData((int)LightningEffect.WhipFront)]
+    [InlineData((int)LightningEffect.ThunderShield)]
+    [InlineData((int)LightningEffect.AreaShield)]
+    public void RemoteBoltIsJustOneFxEventEvenIfNoInterruptFollows(int effectId)
     {
         using var host = Peer(1);
         using var guest = Peer(2);
         var baseline = Receive(host, "HP|6|93|120|93|0|0", 6);
         Receive(guest, baseline!);
-        var arc = new LightningArc(15, -18, 121, -23, -12, 0xE4F6FF, 0x68BDFF);
+        var effect = (LightningEffect)effectId;
+        int start = effect == LightningEffect.WhipFront ? 164 : 15;
+        var arc = new LightningArc(start, -18, 121, -23, -12, 0xE4F6FF, 0x68BDFF, effect);
         var forwarded = Receive(host, $"ATK|1|{arc.Pack()}|-1|833|9|ATK", 6);
         Assert.NotNull(forwarded);
         Receive(guest, forwarded);
@@ -219,6 +255,8 @@ public partial class NetworkReplayTests
     [InlineData("__sc_arc,0,0,0,0,8,12,45")]
     [InlineData("__sc_arc,0,0,100000,0,8,12,45")]
     [InlineData("__sc_arc,0,0,-23,0,8,12,45,13")]
+    [InlineData("__sc_arc,0,0,-23,0,8,12,45,5")]
+    [InlineData("__sc_arc,721,0,-23,0,8,12,45,2")]
     [InlineData("__sc_arc,0,0,0,12,-9,broken")]
     [InlineData("Lightning")]
     public void OnlyBoundedNonEmptyParticleSegmentsAreAccepted(string text) =>

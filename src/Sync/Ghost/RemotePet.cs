@@ -6,6 +6,7 @@ using dc.libs.heaps.slib;
 using dc.pr;
 using HaxeProxy.Runtime;
 using ModCore.Utilities;
+using SeamlessCoop.Core.Services;
 using SeamlessCoop.PortableCore;
 
 namespace SeamlessCoop.Ghost.GhostBase;
@@ -25,10 +26,16 @@ internal sealed class RemotePet
     {
         List<PetPose>? result = null;
         var level = owner._level;
+        // Pollo Power hides the hero and animates a separate entity. Send
+        // its pose first so the datagram always has room for the player.
+        Read(WorldSync.EntityBucket(level, dc.pow.PolloPower.Class.__eclids), false);
         // These are the same two class buckets that Hero.clearPets iterates.
         Read(WorldSync.EntityBucket(level, PetMob.Class.__eclids), false);
         Read(WorldSync.EntityBucket(level, Pet.Class.__eclids), false);
         Read(owner.sideKicks, true);
+        // Eggs outlive the transformation. Their concrete class isn't
+        // indexed, so use the common grenade bucket and the explicit owner.
+        Read(WorldSync.EntityBucket(level, Grenade.Class.__eclids), false);
         return result;
 
         void Read(dc.hl.types.ArrayObj? bucket, bool sideKick)
@@ -38,10 +45,17 @@ internal sealed class RemotePet
             {
                 if (bucket.getDyn(i) is not Entity { destroyed: false, life: > 0, visible: true,
                         spr: { destroyed: false, visible: true, parent: not null } sprite } pet ||
-                    !WorldSync.SameRuntimeObject(level, pet._level) ||
-                    !sideKick && !WorldSync.SameRuntimeObject(owner, pet.parent)) continue;
+                    !WorldSync.SameRuntimeObject(level, pet._level)) continue;
+                if (!sideKick && !WorldSync.SameRuntimeObject(owner, pet switch
+                    {
+                        dc.pow.PolloPower power => power.pHero,
+                        dc.en.gr.ChickenGrenade egg => egg.parentHero,
+                        _ => pet.parent
+                    })) continue;
                 PetKind? kind = pet switch
                 {
+                    dc.pow.PolloPower => PetKind.Pollo,
+                    dc.en.gr.ChickenGrenade => PetKind.PolloEgg,
                     S_LilStaphy => PetKind.Leghugger,
                     S_ProtectorMushroom => PetKind.Mushroom,
                     S_Cat cat => cat.item?.hasAffix("MaineCoon".AsHaxeString()) == true ? PetKind.BigCat : PetKind.Cat,
@@ -96,15 +110,29 @@ internal sealed class RemotePet
         return sprite;
     }
 
-    private RemotePet(Level level, PetPose pose, SpriteLib lib, dc.String name)
+    private RemotePet(Level level, PetPose pose, SpriteLib lib, dc.String name, string nickname)
     {
         _kind = pose.Kind;
-        Body = Sprite(lib, name, pose.Frame, 0.5, _kind is PetKind.HeroWorm or PetKind.HeroChicken ? 0.9 : 0.5);
+        Body = Sprite(lib, name, pose.Frame, 0.5, _kind switch
+        {
+            PetKind.HeroWorm or PetKind.HeroChicken => 0.9,
+            PetKind.Pollo or PetKind.PolloEgg => 1,
+            _ => 0.5
+        });
         _root.addChild(Body);
-        level.scroller.addChildAt(_root, Const.Class.DP_ROOM_MAIN);
+        if (_kind == PetKind.Pollo)
+        {
+            var color = dc.ui.Text.Class.COLORS.get("ST".AsHaxeString());
+            var label = Assets.Class.makeText(nickname.AsHaxeString(), color, null, _root);
+            label.customScale = new DisplayScaleProvider().GetNicknameScale();
+            label.onResize();
+            label.x = -0.5 * label.textWidth * label.scaleX;
+            label.y = -49;
+        }
+        level.scroller.addChildAt(_root, _kind == PetKind.Pollo ? Const.Class.DP_ROOM_FRONT_HERO : Const.Class.DP_ROOM_MAIN);
     }
 
-    internal static void Update(GhostKing owner, NetNode.RemoteSnapshot remote, bool hidden, long now)
+    internal static void Update(GhostKing owner, NetNode.RemoteSnapshot remote, bool hidden, long now, string nickname)
     {
         if (hidden || remote.Pets == null || owner.destroyed)
         {
@@ -112,6 +140,7 @@ internal sealed class RemotePet
             return;
         }
         var current = owner.Pets ??= [];
+        bool transformed = false;
         foreach (var pose in remote.Pets)
         {
             if (current.TryGetValue(pose.Id, out var pet) &&
@@ -126,9 +155,10 @@ internal sealed class RemotePet
                 var lib = Library(pose.Kind);
                 var name = pose.Group.AsHaxeString();
                 if (lib == null || lib.isDestroyed() || !Valid(lib, name, pose.Frame)) continue;
-                current.Add(pose.Id, pet = new RemotePet(owner._level, pose, lib, name));
+                current.Add(pose.Id, pet = new RemotePet(owner._level, pose, lib, name, nickname));
             }
             pet.Draw(pose, remote, now);
+            if (pet._kind == PetKind.Pollo && pet._sequence == remote.PetSequence) transformed = true;
         }
         foreach (var (id, pet) in current)
         {
@@ -136,6 +166,7 @@ internal sealed class RemotePet
             pet.Remove();
             current.Remove(id);
         }
+        owner.SetPolloForm(transformed);
     }
 
     private static bool SetFrame(HSprite sprite, string group, int frame)

@@ -21,7 +21,9 @@ public sealed partial class NetNode
         // A guest can request an existing encounter. Only the host confirms it.
         if ((_role == NetRole.Host ? CoopParty.IsGuest(senderId ?? 0) : senderId is null or 1) &&
             line.Length <= 52 && WorldSpawnPulse.TryParse(line[8..], out var pulse) &&
-            !(_role == NetRole.Host && pulse.Cell.Kind == WorldSpawnKind.CastleCleared))
+            (_role == NetRole.Host
+                ? pulse.Cell.Kind is not (WorldSpawnKind.CastleCleared or WorldSpawnKind.TempleSwitch)
+                : pulse.Cell.Kind != WorldSpawnKind.RequestSites))
         {
             lock (_sync) _pendingWorldSpawns.AddBounded(pulse, PendingInteractionLimit);
         }

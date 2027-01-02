@@ -4,7 +4,8 @@ namespace SeamlessCoop.Ghost.GhostBase;
 
 internal enum PetKind : byte
 {
-    Leghugger, Mushroom, Cat, BigCat, Owl, Sword, Chicken, Runner, HeroWorm, HeroChicken
+    Leghugger, Mushroom, Cat, BigCat, Owl, Sword, Chicken, Runner, HeroWorm, HeroChicken,
+    Pollo, PolloEgg
 }
 
 // Only the owner's final draw pose goes on the wire. No entity, skill, asset
@@ -22,7 +23,8 @@ internal sealed class PetPose
          "rise", "run", "shield", "stun", "stunIdle", "walk"],
         CatGroups, CatGroups, ["owl"], ["atkA", "atkB", "atkC", "idle", "stun", "walk"],
         ["chickenFlyFront", "chickenFlySide", "chickenIdleFront", "chickenIdleLook", "chickenIdleSide", "chickenPick"],
-        ["shard"], ["friendlyWorm", "friendlyWormAtk", "friendlyWormAtkLoad"], ["chickenBlue_fly"]
+        ["shard"], ["friendlyWorm", "friendlyWormAtk", "friendlyWormAtkLoad"], ["chickenBlue_fly"],
+        ["chicken_idle", "chicken_run", "chicken_jump"], ["chicken_egg"]
     ];
 
     private const int Header = 20, Segment = 4, MaxSegments = 80;

@@ -27,7 +27,7 @@ public partial class MobsSynchronization
 
     private static WorldVisit<Mob> WorldVisitAt(Level level, WorldSpawn cell)
     {
-        var visits = s_worldVisits.GetOrCreateValue(level);
+        var visits = s_worldVisits.GetOrCreateValue(SiteLayer(level));
         if (!visits.TryGetValue(cell, out var visit)) visits.Add(cell, visit = new());
         return visit;
     }
@@ -186,6 +186,7 @@ public partial class MobsSynchronization
             TriggerCastleArena(trigger, net, start, () => orig(trigger, by));
             if (trigger.used && net.IsHost) net.SendWorldSpawn(start);
         };
+        Hook_AncientTempleManager.updateState += WaitForTempleSites;
         Hook_ATStatue.release += (orig, statue) =>
         {
             if (WorldSession is not { } net || statue.lMob is not { inStone: true, boss: false } descriptor)
@@ -229,6 +230,7 @@ public partial class MobsSynchronization
 
     private static WorldSpawn DescriptorCell(Level level, dc.level.Mob descriptor)
     {
+        level = SiteLayer(level);
         var key = (descriptor.HashlinkPointer, descriptor.__uid);
         if (ReplicaSites.TryGetValue(level, out var sites) && sites.TryGetValue(key, out var assigned))
             return assigned;
@@ -250,14 +252,19 @@ public partial class MobsSynchronization
 
     private static void ConsumeWorldSpawns(NetNode net)
     {
-        if (!net.IsHost) ConsumeSpawnSites(net);
+        if (!net.IsHost)
+        {
+            ConsumeSpawnSites(net);
+            CheckSpawnSites(net);
+            ResumeTempleSwitch();
+        }
         UpdateStoryWatch(net);
         UpdateCastleEntrances(net);
         if (currentLevel is { } levelRoot)
             PublishImpAltar(net, levelRoot);
         if (!net.IsHost && WorldSync.me?._level is { } active)
         {
-            if (s_worldDeaths.TryGetValue(active, out var deaths) && deaths.Count != 0)
+            if (s_worldDeaths.TryGetValue(SiteLayer(active), out var deaths) && deaths.Count != 0)
                 lock (Sync)
                 {
                     deaths.RemoveWhere(static visit =>
@@ -275,6 +282,16 @@ public partial class MobsSynchronization
             foreach (var pulse in pulses)
             {
                 if (pulse.Generation != generation || LevelForMobRoom(pulse.Room) is not { } level) continue;
+                if (pulse.Cell.Kind == WorldSpawnKind.RequestSites)
+                {
+                    AnswerSpawnSites(net, level, generation);
+                    continue;
+                }
+                if (pulse.Cell.Kind == WorldSpawnKind.TempleSwitch)
+                {
+                    ReceiveTempleSwitch(net, level, pulse.Cell);
+                    continue;
+                }
                 if (pulse.Cell.Kind == WorldSpawnKind.DarkCamp)
                 {
                     // A single authored "repop" event, never the other lore
@@ -552,7 +569,7 @@ public partial class MobsSynchronization
             // This exact site already owns the evidence. Do not let the
             // generic death matcher choose an unrelated same-kind neighbour.
             // The animation may finish between this marker and MOBDIE.
-            else s_worldDeaths.GetOrCreateValue(level).Add(visit);
+            else s_worldDeaths.GetOrCreateValue(SiteLayer(level)).Add(visit);
             return true;
         }
         if (IdToMob.ContainsKey(entry.NetId)) return true;
@@ -594,7 +611,7 @@ public partial class MobsSynchronization
         bool dead = s_clientMobLifecycle.IsDead(s_levelIdentityToken, id);
         if (!visit.CanBind(dead))
         {
-            s_worldDeaths.GetOrCreateValue(mob._level).Add(visit);
+            s_worldDeaths.GetOrCreateValue(SiteLayer(mob._level)).Add(visit);
             return;
         }
         TryLockClientMobAiAuthority(mob);

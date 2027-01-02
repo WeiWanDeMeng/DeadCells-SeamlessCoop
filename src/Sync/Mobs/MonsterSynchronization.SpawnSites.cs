@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using dc.en.inter;
+using dc.en.inter.button;
 using dc.pr;
 using ModCore.Utilities;
 using NativeSpawn = dc.level.Mob;
@@ -12,6 +13,131 @@ public partial class MobsSynchronization
     // outside Room.mobs, so remember the original ordinal for its callbacks.
     private static readonly ConditionalWeakTable<Level, Dictionary<(IntPtr, int), WorldSpawn>> ReplicaSites = new();
     private static readonly ConditionalWeakTable<Level, Dictionary<(IntPtr, int), WorldSpawn>> NativeSites = new();
+
+    // The manager, hero and registry can have different managed wrappers
+    // for the very same native floor. Keep the room key alive for this
+    // generation only. Never match another instance just by map name.
+    private static Level SiteLayer(Level level)
+    {
+        if (currentLevel is { } root && WorldSync.SameRuntimeObject(root, level)) return root;
+        foreach (var indexed in IndexedLayers)
+            if (WorldSync.SameRuntimeObject(indexed, level)) return indexed;
+        return level;
+    }
+
+    // A fast host can finish all bootstrap sends while a guest still consumes
+    // packets on the previous map. The mob registry alone cannot identify
+    // statues that rolled a different monster or a different position there.
+    private sealed class SiteRecovery
+    {
+        internal long NextCheck = Environment.TickCount64 + 350;
+        internal long NextReply;
+        internal int Attempts;
+        internal long SwitchDeadline;
+        internal double AlignedAt = -1;
+    }
+    private static readonly ConditionalWeakTable<Level, SiteRecovery> SiteRecoveries = new();
+
+    private static void CheckSpawnSites(NetNode net)
+    {
+        if (currentLevel is not { } level || !net.HasRemote) return;
+        var recovery = SiteRecoveries.GetOrCreateValue(level);
+        long now = Environment.TickCount64;
+        if (now < recovery.NextCheck) return;
+        recovery.NextCheck = long.MaxValue;
+        if (LevelForMobRoom(0) is not { } main) return;
+        // A delayed load can also miss every MOBREG on a floor without
+        // fixtures. Do not request anything for an empty or bound floor.
+        bool missingRoster = s_initialSpawns is { Count: > 0 } && s_clientMobRooms.Count == 0;
+        bool missingSites = SiteCategory(main) is { } category &&
+            (!ReplicaSites.TryGetValue(SiteLayer(main), out _) || IndexedLayers.Any(other =>
+                SiteCategory(other) == category && !ReplicaSites.TryGetValue(SiteLayer(other), out _)));
+        if ((!missingRoster && !missingSites) || recovery.Attempts >= 5) return;
+        recovery.NextCheck = now + (recovery.Attempts++ < 3 ? 1100 : 10000);
+        net.SendWorldSpawn(new(s_levelIdentityToken, new(WorldSpawnKind.RequestSites, 0, 0)));
+    }
+
+    private static void AnswerSpawnSites(NetNode net, Level level, int generation)
+    {
+        if (!net.IsHost || level.isSubLevel) return;
+        var recovery = SiteRecoveries.GetOrCreateValue(level);
+        long now = Environment.TickCount64;
+        if (now < recovery.NextReply) return;
+        recovery.NextReply = now + 800;
+        if (SiteCategory(level) != null) PublishSpawnSites(net, generation);
+        // The guest may also have missed the entire initial registry. Use
+        // the normal ordered flush once for live actors, then their health.
+        lock (Sync)
+        {
+            s_hostMobRegistryResendsRemaining = Math.Max(1, s_hostMobRegistryResendsRemaining);
+            s_lastHostMobRegistrySendFrame = -99999.0;
+            // One flush visits only part of a large floor. Cover the whole
+            // roster once, with the same per-frame cap as a normal load.
+            int passes = (trackedMobs.Count + HostPriorityResyncCatchUpBudgetPerFlush - 1) /
+                         HostPriorityResyncCatchUpBudgetPerFlush;
+            s_hostAuthoritativeBootstrapResyncsRemaining = Math.Max(s_hostAuthoritativeBootstrapResyncsRemaining,
+                Math.Min(HostAuthoritativeBootstrapResyncCount, passes));
+            s_lastHostAuthoritativeFullResyncFrame = -99999.0;
+        }
+    }
+
+    private static void ReceiveTempleSwitch(NetNode net, Level level, WorldSpawn cell)
+    {
+        if (net.IsHost || level.isSubLevel || level.atManager is not { isOpened: false } ||
+            SiteCategory(level) != WorldSpawnKind.Statue || level.game?.hero is not { } hero) return;
+        var entities = level.entities;
+        for (int i = 0; i < entities.length; ++i)
+        {
+            if (entities.getDyn(i) is not ATSwitch { destroyed: false } button ||
+                button.cx != cell.X || button.cy != cell.Y || button.isActivated()) continue;
+            button.setActivated();
+            button.onActivationSuccess(hero);
+            InheritTempleSwitch(hero._level);
+            return;
+        }
+    }
+
+    private static void WaitForTempleSites(Hook_AncientTempleManager.orig_updateState orig, AncientTempleManager manager)
+    {
+        // updateState traverses the class list and immediately spawns every
+        // instant statue. Let the native switch latch, but wait for the host
+        // layout and disposal of obsolete fixtures before running that loop.
+        var level = manager.lvl;
+        if (WorldSession is { IsHost: false } && !manager.isOpened && level is { isSubLevel: false } &&
+            SiteCategory(level) == WorldSpawnKind.Statue && TempleUnlocked(level))
+        {
+            level = SiteLayer(level);
+            var recovery = SiteRecoveries.GetOrCreateValue(level);
+            if (recovery.SwitchDeadline == 0)
+            {
+                recovery.SwitchDeadline = Environment.TickCount64 + 5000;
+                if (!ReplicaSites.TryGetValue(level, out _))
+                {
+                    recovery.Attempts = 0;
+                    recovery.NextCheck = 0;
+                }
+            }
+            if (!TempleReady(level, recovery)) return;
+            recovery.SwitchDeadline = 0;
+        }
+        orig(manager);
+    }
+
+    // An unknown layout or a missing reply must never lock the native
+    // switch. Fall back to the game's own layout after bounded retries.
+    private static bool TempleReady(Level level, SiteRecovery recovery) =>
+        Environment.TickCount64 >= recovery.SwitchDeadline ||
+        (ReplicaSites.TryGetValue(level, out _) && GetCurrentFrame(null) > recovery.AlignedAt);
+
+    private static void ResumeTempleSwitch()
+    {
+        if (currentLevel?.atManager == null || LevelForMobRoom(0) is not { atManager: { } manager } main) return;
+        main = SiteLayer(main);
+        if (!SiteRecoveries.TryGetValue(main, out var recovery) || recovery.SwitchDeadline == 0 ||
+            !TempleReady(main, recovery)) return;
+        if (!manager.isOpened && TempleUnlocked(main)) manager.updateState();
+        else recovery.SwitchDeadline = 0;
+    }
 
     private readonly record struct Fixture(dc.Entity Entity, NativeSpawn Spawn, SpawnSite Site);
 
@@ -76,8 +202,14 @@ public partial class MobsSynchronization
         {
             if (SiteCategory(level) is not { } category) continue;
             int room = MobRoom(level);
-            if (room < 0 || PendingFixtures(level, category) is not { } fixtures) continue;
-            net.SendSpawnSites(new(generation, room, category, fixtures.Values.Select(f => f.Site).ToArray()));
+            if (room < 0) continue;
+            if (PendingFixtures(level, category) is { } fixtures)
+                net.SendSpawnSites(new(generation, room, category, fixtures.Values.Select(f => f.Site).ToArray()));
+            if (category != WorldSpawnKind.Statue || room != 0) continue;
+            var entities = level.entities;
+            for (int i = 0; i < entities.length; ++i)
+                if (entities.getDyn(i) is ATSwitch { destroyed: false } button && button.isActivated())
+                    net.SendWorldSpawn(new(generation, new(WorldSpawnKind.TempleSwitch, button.cx, button.cy)));
         }
     }
 
@@ -88,7 +220,7 @@ public partial class MobsSynchronization
         // Only the live host registration may replace it. An outstanding
         // native statue animation still owns its future attach callback.
         if (visit.Actor != null || visit.Started || visit.DeathOnly || SiteCategory(level) != cell.Kind ||
-            !ReplicaSites.TryGetValue(level, out _) ||
+            !ReplicaSites.TryGetValue(SiteLayer(level), out _) ||
             !TrySplitStateTypeSignature(entry.Type, out var kind, out var runtime) ||
             kind != runtime || !SpawnSites.Accepts(cell.Kind, kind)) return;
         var entities = level.entities;
@@ -115,11 +247,11 @@ public partial class MobsSynchronization
             foreach (var plan in plans)
             {
                 if (plan.Generation != s_levelIdentityToken || LevelForMobRoom(plan.Room) is not { } level ||
-                    SiteCategory(level) != plan.Category || ReplicaSites.TryGetValue(level, out _) ||
+                    SiteCategory(level) != plan.Category || ReplicaSites.TryGetValue(SiteLayer(level), out _) ||
                     plan.Sites.Any(s => s.Cell.X >= level.map.wid || s.Cell.Y >= level.map.hei ||
                         s.X >= level.map.wid || s.Y >= level.map.hei) ||
                     PendingFixtures(level, plan.Category) is not { } pending) continue;
-                AlignPendingFixtures(level, pending, plan.Sites);
+                AlignPendingFixtures(SiteLayer(level), pending, plan.Sites);
             }
         }
         finally { NetNode.ReleaseConsumedList(plans); }
@@ -145,6 +277,8 @@ public partial class MobsSynchronization
             if (!visit.Started && visit.Actor == null && visit.NetId == 0) missing.Add(site);
         }
         if (missing.Count == 0 && pending.Count == 0) return;
+        if (!level.isSubLevel && level.atManager != null)
+            SiteRecoveries.GetOrCreateValue(level).AlignedAt = GetCurrentFrame(null);
 
         // Reuse each local reward list at most once, preferring the same
         // monster and elite status. The host does not supply personal loot.

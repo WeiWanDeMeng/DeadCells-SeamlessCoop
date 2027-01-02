@@ -61,6 +61,36 @@ public partial class NetworkReplayTests
     }
 
     [Fact]
+    public void PolloFormEndsWhileBombsAndPetRemainVisible()
+    {
+        using var host = Peer(1);
+        using var observer = Peer(3);
+        Receive(observer, Receive(host, NetNode.BuildPosLine(2, 150, 100, 1, "A", 1, 0, 0, 0), 2)!);
+        var chicken = PetPose.Capture(1, PetKind.Pollo, "chicken_run", 4, 150, 100, 1, 1, 0, 1)!;
+        var owl = PetPose.Capture(2, PetKind.Owl, "owl", 4, 135, 95, 1, 1, 0, 1)!;
+        var eggs = Enumerable.Range(3, 8).Select(i => PetPose.Capture(i, PetKind.PolloEgg,
+            "chicken_egg", 0, 150 - 4 * i, 100, 1, 1, 0, 1)!).ToArray();
+        PetPose[] View(int sequence, params PetPose[] poses)
+        {
+            var line = NetNode.BuildPetLine(0, 2, sequence, "A", 0, poses);
+            Assert.True(line.Length <= ProtocolWire.SteamDatagramLimit);
+            Receive(observer, Receive(host, line, 2)!);
+            Assert.True(observer.TryConsumeRemoteSnapshot(out var views));
+            var view = Assert.Single(views);
+            NetNode.ReleaseConsumedList(views);
+            return view.Pets!;
+        }
+        var all = View(2, [chicken, owl, .. eggs]);
+        Assert.Equal(10, all.Length);
+        Assert.Equal("chicken_run", all[0].Group);
+        var remaining = View(3, owl, eggs[^1]);
+        Assert.Collection(remaining, p => Assert.Equal(PetKind.Owl, p.Kind),
+            p => Assert.Equal(PetKind.PolloEgg, p.Kind));
+        Assert.Equal(PetKind.Owl, Assert.Single(View(4, owl)).Kind);
+        Assert.Null(PetPose.Capture(1, PetKind.Pollo, "chicken_egg", 0, 0, 0, 1, 1, 0, 1));
+    }
+
+    [Fact]
     public void PetFramesBoundEveryAssetAndFitOneDatagram()
     {
         Assert.Null(PetPose.Capture(1, PetKind.Owl, "unknown", 0, 0, 0, 1, 1, 0, 1));

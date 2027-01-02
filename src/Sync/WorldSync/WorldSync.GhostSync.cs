@@ -748,7 +748,7 @@ namespace SeamlessCoop
                         try
                         {
                             RemotePet.Update(client, remote, useDownedOffset || client.Homunculus is { Attached: false } ||
-                                remote.Anim == InteractionReplay.InTransit, renderTicks);
+                                remote.Anim == InteractionReplay.InTransit, renderTicks, newLabel);
                         }
                         catch (Exception ex)
                         {
@@ -1641,7 +1641,7 @@ namespace SeamlessCoop
                 foreach (var attack in attacks)
                 {
                     var attackStart = RuntimeHitchWatch.Start();
-                    if (HandleRemoteLightning(attack, localId))
+                    if (HandleRemoteLightning(attack, localId) || HandleRemoteEggBurst(attack, localId))
                         continue;
                     if (TryHandleRemoteDiveAttack(attack, localId))
                     {

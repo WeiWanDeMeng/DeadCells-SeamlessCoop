@@ -43,9 +43,22 @@ namespace SeamlessCoop.Ghost.GhostBase
         internal BodyPosePlayback BodyPlayback;
         internal RemoteHomunculus? Homunculus;
         internal Dictionary<int, RemotePet>? Pets;
+        private bool _polloForm;
+
+        // The human sprite also owns the normal head and nickname.
+        // Keep the entity alive, targetable and under normal movement sync.
+        internal void SetPolloForm(bool active)
+        {
+            if (_polloForm == active) return;
+            _polloForm = active;
+            if (_networkTransitionRetired || destroyed || !visible || _sceneHidden || spr == null) return;
+            spr.set_visible(!active);
+            SyncScarfVisibility();
+        }
 
         internal void ClearPets()
         {
+            SetPolloForm(false);
             if (Pets == null) return;
             foreach (var pet in Pets.Values)
                 try { pet.Remove(); } catch { }
@@ -1412,6 +1425,7 @@ namespace SeamlessCoop.Ghost.GhostBase
         {
             base.postUpdate();
             ApplySceneTransform();
+            if (_polloForm && spr is { visible: true }) spr.set_visible(false);
             scarf?.postUpdate();
             SyncScarfVisibility();
         }

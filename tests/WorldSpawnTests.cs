@@ -101,12 +101,13 @@ public partial class NetworkReplayTests
         using var client = Peer(2);
         foreach (var kind in Enum.GetValues<WorldSpawnKind>())
         {
-            var pulse = new WorldSpawnPulse(4242, new(kind, 7, 391));
+            var pulse = new WorldSpawnPulse(4242, kind == WorldSpawnKind.RequestSites
+                ? new(kind, 0, 0) : new(kind, 7, 391));
             Assert.Null(Receive(host, pulse.Pack(), 1));
             Assert.Null(Receive(host, pulse.Pack(), 7));
             Assert.False(host.TryConsumeWorldSpawns(out _));
             Receive(host, pulse.Pack(), 6);
-            if (kind == WorldSpawnKind.CastleCleared)
+            if (kind is WorldSpawnKind.CastleCleared or WorldSpawnKind.TempleSwitch)
                 Assert.False(host.TryConsumeWorldSpawns(out _));
             else
             {
@@ -118,6 +119,11 @@ public partial class NetworkReplayTests
             Receive(client, pulse.Pack(), 3);
             Assert.False(client.TryConsumeWorldSpawns(out _));
             Receive(client, pulse.Pack());
+            if (kind == WorldSpawnKind.RequestSites)
+            {
+                Assert.False(client.TryConsumeWorldSpawns(out _));
+                continue;
+            }
             Assert.True(client.TryConsumeWorldSpawns(out var incoming));
             Assert.Equal(pulse, Assert.Single(incoming));
             NetNode.ReleaseConsumedList(incoming);
@@ -131,6 +137,9 @@ public partial class NetworkReplayTests
     [InlineData("0|1|2|3|0")]
     [InlineData("1|0|2|3|0")]
     [InlineData("1|10|2|3|0")]
+    [InlineData("1|10|0|0|9")]
+    [InlineData("1|11|2|3|9")]
+    [InlineData("1|12|2|3|0")]
     [InlineData("1|7.1|2|3|0")]
     [InlineData("1|6.1|2|3|0")]
     [InlineData("1|1.65536|2|3|0")]

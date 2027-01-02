@@ -2,7 +2,11 @@ using System.Globalization;
 
 namespace SeamlessCoop.Mobs.MobsSynchronization;
 
-internal enum WorldSpawnKind { Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp, ImpAltarPlacement, MushroomRoom, ImpAltarAbsent, CastleCleared }
+internal enum WorldSpawnKind
+{
+    Egg = 1, Statue, CastleRoom, ImpAltar, DarkCamp, ImpAltarPlacement, MushroomRoom,
+    ImpAltarAbsent, CastleCleared, RequestSites, TempleSwitch
+}
 
 // Level.registerEntity runs inside Entity.set_level, before the level, skills
 // or final spawn point exist. Publish only after the outer factory returns.
@@ -94,6 +98,8 @@ internal readonly record struct WorldSpawnPulse(int Generation, WorldSpawn Cell,
             !int.TryParse(fields[4], NumberStyles.None, CultureInfo.InvariantCulture, out int room) ||
             !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out int generation) ||
             generation <= 0 || !WorldSpawn.TryCell(fields[1], fields[2], fields[3], out var cell)) return false;
+        if (cell.Kind == WorldSpawnKind.RequestSites && (room != 0 || cell.X != 0 || cell.Y != 0) ||
+            cell.Kind == WorldSpawnKind.TempleSwitch && room != 0) return false;
         pulse = new(generation, cell, room);
         return true;
     }

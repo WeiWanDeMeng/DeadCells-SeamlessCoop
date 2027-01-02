@@ -24,22 +24,31 @@ public partial class MobsSynchronization
     [ThreadStatic] private static Mob? _extraTarget;
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mob, NetNode.GuestBleeds> Bleeds = new();
 
-    // These counters live on the victim, but belong to one hero's weapon.
+    // These counters live on the victim, but belong to one hero's gear.
     // A presence bit can neither represent a stack count nor its owner.
-    private const int BlinkBonus = 111, HookBonus = 113;
+    private const int NetworkingMark = 87, BlinkBonus = 111, HookBonus = 113;
     private const int FlyingSwordMark = 126, HeldSwordMark = 127, HardLightMark = 128,
         ChickenCombo = 129, BibleHits = 131;
     // Entity.fixedUpdate runs these damage clocks separately from the
     // public stun/root and regular bleed. Sending a presence bit would
     // erase the guest's clock and run an empty copy on everyone else.
     private const int ElectrifiedWater = 93, RootDamage = 102, SuperBleed = 130;
-    private static bool IsPersonalAffect(int id) => id is HuntMark or BlinkBonus or HookBonus or
+    private static bool IsPersonalAffect(int id) => id is HuntMark or NetworkingMark or BlinkBonus or HookBonus or
         FlyingSwordMark or HeldSwordMark or HardLightMark or ChickenCombo or BibleHits or
         ElectrifiedWater or RootDamage or SuperBleed;
 
     private static bool IsRolledReplay(AttackData attack, dc.Entity target) =>
         _guestImpact.Source.Valid && WorldSync.SameRuntimeObject(_guestImpact.Attack, attack) &&
         WorldSync.SameRuntimeObject(_guestImpact.Target, target);
+
+    private static bool IsForeignMarkTrigger(Mob mob, AttackData attack)
+    {
+        if (WorldSession is not { } net) return false;
+        return net.IsHost
+            ? _guestImpact.AttackerId > 0 && WorldSync.SameRuntimeObject(_guestImpact.Target, mob) ||
+              attack.source is BodyPart part && BlastOwner(part).Guest > 0 || ReadCollision(mob, attack).Guest > 0
+            : attack.source is BodyPart || attack.source == null && attack.hasNoBaseDamage();
+    }
 
     // A replay can trigger a second, source-less hit (Hokuto, Root Trap).
     // Neither that hit nor a replica's zero-power display tick may spend
@@ -52,12 +61,7 @@ public partial class MobsSynchronization
         internal KeepHookBonus(AttackData attack, dc.Entity target)
         {
             if (target is not Mob mob || !mob.hasAffect(HookBonus) || attack.hasTag(12) ||
-                WorldSession is not { } net) return;
-            bool foreign = net.IsHost
-                ? _guestImpact.AttackerId > 0 && WorldSync.SameRuntimeObject(_guestImpact.Target, mob) ||
-                  attack.source is BodyPart part && BlastOwner(part).Guest > 0 || ReadCollision(mob, attack).Guest > 0
-                : attack.source is BodyPart || attack.source == null && attack.hasNoBaseDamage();
-            if (!foreign) return;
+                !IsForeignMarkTrigger(mob, attack)) return;
             _masked = attack;
             attack.addTag(12);
         }
@@ -252,6 +256,15 @@ public partial class MobsSynchronization
             finally { _extraTarget = previous; }
         };
 
+        // P_ShareDamage uses Game.hero's tier and creates real hits on the
+        // other marked targets. The owner already sends those hits. A replay
+        // must not trigger the host's own links or feed a chain back into them.
+        Hook_MobAttackTarget.applyNetworkingPerk += (orig, target, attack) =>
+        {
+            if (suppressMobHitSendDepth != 0 || KingWeaponSupport.IsInKingContext || WeaponCamera.InRemoteImpact ||
+                target.parent is Mob mob && IsForeignMarkTrigger(mob, attack)) return;
+            orig(target, attack);
+        };
         Hook_MobAttackTarget.updateAffixes += (orig, target, attack) =>
         {
             using var keep = new KeepHookBonus(attack, target.parent);

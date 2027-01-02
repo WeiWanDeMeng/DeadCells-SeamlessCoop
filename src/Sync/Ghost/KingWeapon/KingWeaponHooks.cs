@@ -193,6 +193,7 @@ internal static class KingWeaponHooks
         Hook_Weapon.updateAmmoHud += Hook_Weapon_updateAmmoHud;
         EquipmentCallbacks.Install();
         WorldSync.InstallLightningVisuals();
+        WorldSync.InstallEggVisuals();
 
         Hook_BaseBow.dynOnAttackAnim += Hook_BaseBow_dynOnAttackAnim;
         Hook_BaseBow.fixedUpdate += Hook_BaseBow_fixedUpdate;
